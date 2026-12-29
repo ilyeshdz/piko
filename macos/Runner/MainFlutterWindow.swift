@@ -4,33 +4,64 @@ import WebKit
 
 class MainFlutterWindow: NSWindow {
   private var browserBridge: PikoNativeBrowserBridge?
+  private var windowChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
-    let desiredSize = NSSize(width: 1280, height: 800)
-    var windowFrame = self.frame
-    windowFrame.size = desiredSize
     self.contentViewController = flutterViewController
-    self.title = "Piko"
+
+    // Native macOS full-size content view with integrated traffic lights.
+    self.styleMask.insert(.fullSizeContentView)
+    self.titleVisibility = .hidden
+    self.titlebarAppearsTransparent = true
+    self.isMovableByWindowBackground = false
+    self.toolbarStyle = .unifiedCompact
+
+    self.setContentSize(NSSize(width: 1280, height: 800))
     self.minSize = NSSize(width: 900, height: 600)
     self.backgroundColor = NSColor(
-      calibratedRed: 0.055,
-      green: 0.059,
-      blue: 0.067,
+      calibratedRed: 0.02,
+      green: 0.02,
+      blue: 0.025,
       alpha: 1.0
     )
-    self.setFrame(windowFrame, display: true)
     self.center()
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
-    let channel = FlutterMethodChannel(
-      name: "dev.piko/native_browser",
-      binaryMessenger: flutterViewController.engine.binaryMessenger
+    let messenger = flutterViewController.engine.binaryMessenger
+
+    let winChannel = FlutterMethodChannel(
+      name: "dev.piko/window",
+      binaryMessenger: messenger
     )
-    let bridge = PikoNativeBrowserBridge(hostWindow: self, channel: channel)
+    winChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(nil)
+        return
+      }
+      switch call.method {
+      case "startDragging":
+        if let event = NSApp.currentEvent {
+          self.performDrag(with: event)
+        }
+        result(nil)
+      case "zoom":
+        self.performZoom(nil)
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    self.windowChannel = winChannel
+
+    let browserChannel = FlutterMethodChannel(
+      name: "dev.piko/native_browser",
+      binaryMessenger: messenger
+    )
+    let bridge = PikoNativeBrowserBridge(hostWindow: self, channel: browserChannel)
     self.browserBridge = bridge
-    channel.setMethodCallHandler { [weak bridge] call, result in
+    browserChannel.setMethodCallHandler { [weak bridge] call, result in
       bridge?.handle(call, result: result)
     }
 
@@ -122,9 +153,9 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
     window.title = title
     window.minSize = NSSize(width: 420, height: 520)
     window.backgroundColor = NSColor(
-      calibratedRed: 0.055,
-      green: 0.059,
-      blue: 0.067,
+      calibratedRed: 0.02,
+      green: 0.02,
+      blue: 0.025,
       alpha: 1.0
     )
     window.isReleasedWhenClosed = false

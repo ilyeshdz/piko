@@ -4,6 +4,13 @@ import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
 import '../../core/realtime/realtime_models.dart';
 
+/// Top-level rail navigation mode.
+enum WorkspaceNavSection {
+  server,
+  dms,
+  favorites,
+}
+
 /// Immutable snapshot of the active Piko desktop workspace.
 class WorkspaceState {
   const WorkspaceState({
@@ -12,6 +19,7 @@ class WorkspaceState {
     this.errorMessage,
     this.currentUserId = '',
     this.connectionState = RealtimeConnectionState.disconnected,
+    this.navSection = WorkspaceNavSection.server,
     this.profiles = const <String, YapinProfile>{},
     this.servers = const <YapinServer>[],
     this.categories = const <ChannelCategory>[],
@@ -20,8 +28,7 @@ class WorkspaceState {
     this.membersByServer = const <String, List<String>>{},
     this.memberNicknames = const <String, Map<String, String>>{},
     this.rolesByServer = const <String, List<YapinRole>>{},
-    this.memberRolesByServer =
-        const <String, Map<String, List<String>>>{},
+    this.memberRolesByServer = const <String, Map<String, List<String>>>{},
     this.presenceByUser = const <String, String>{},
     this.unreadByChannel = const <String, int>{},
     this.unreadBannerByChannel = const <String, int>{},
@@ -45,6 +52,7 @@ class WorkspaceState {
   final String? errorMessage;
   final String currentUserId;
   final RealtimeConnectionState connectionState;
+  final WorkspaceNavSection navSection;
 
   final Map<String, YapinProfile> profiles;
   final List<YapinServer> servers;
@@ -61,7 +69,6 @@ class WorkspaceState {
   final Map<String, int> mentionsByChannel;
   final Set<String> mutedChannelIds;
 
-  /// `null` means Home / Direct Messages view.
   final String? activeServerId;
   final String? activeChannelId;
 
@@ -87,6 +94,11 @@ class WorkspaceState {
     return null;
   }
 
+  List<YapinChannel> get allChannels => <YapinChannel>[
+        ...channels,
+        ...dmChannels,
+      ];
+
   YapinChannel? get activeChannel {
     final cid = activeChannelId;
     if (cid == null) return null;
@@ -103,6 +115,10 @@ class WorkspaceState {
     final cid = activeChannelId;
     if (cid == null) return const <YapinMessage>[];
     return messagesByChannel[cid] ?? const <YapinMessage>[];
+  }
+
+  List<YapinMessage> get pinnedActiveMessages {
+    return activeMessages.where((m) => m.pinnedAt != null).toList();
   }
 
   List<YapinMessage> get filteredActiveMessages {
@@ -122,24 +138,22 @@ class WorkspaceState {
     return unreadBannerByChannel[cid] ?? 0;
   }
 
-  YapinRole? primaryRoleForMember(String serverId, String userId) {
+  List<YapinRole> rolesForMember(String serverId, String userId) {
     final roles = rolesByServer[serverId];
     final assignedIds = memberRolesByServer[serverId]?[userId];
     if (roles == null ||
         roles.isEmpty ||
         assignedIds == null ||
         assignedIds.isEmpty) {
-      return null;
+      return const <YapinRole>[];
     }
-    YapinRole? best;
-    for (final role in roles) {
-      if (assignedIds.contains(role.id)) {
-        if (best == null || role.position > best.position) {
-          best = role;
-        }
-      }
-    }
-    return best;
+    return roles.where((r) => assignedIds.contains(r.id)).toList()
+      ..sort((a, b) => b.position.compareTo(a.position));
+  }
+
+  YapinRole? primaryRoleForMember(String serverId, String userId) {
+    final assigned = rolesForMember(serverId, userId);
+    return assigned.isEmpty ? null : assigned.first;
   }
 
   List<String> get activeTypingUsers {
@@ -203,15 +217,24 @@ class WorkspaceState {
   }
 
   List<String> get activeMemberIds {
-    final sid = activeServerId;
+    final active = activeChannel;
+    if (navSection == WorkspaceNavSection.dms ||
+        (active != null && active.isDm)) {
+      return active?.memberIds ?? const <String>[];
+    }
+    final sid = activeServerId ?? active?.serverId;
     if (sid != null) {
       return membersByServer[sid] ?? const <String>[];
     }
-    final active = activeChannel;
-    if (active != null && active.isDm) {
-      return active.memberIds;
-    }
     return const <String>[];
+  }
+
+  String serverNameFor(String? serverId) {
+    if (serverId == null) return 'Direct Messages';
+    for (final s in servers) {
+      if (s.id == serverId) return s.name;
+    }
+    return 'Server';
   }
 
   WorkspaceState copyWith({
@@ -221,6 +244,7 @@ class WorkspaceState {
     bool clearError = false,
     String? currentUserId,
     RealtimeConnectionState? connectionState,
+    WorkspaceNavSection? navSection,
     Map<String, YapinProfile>? profiles,
     List<YapinServer>? servers,
     List<ChannelCategory>? categories,
@@ -254,6 +278,7 @@ class WorkspaceState {
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       currentUserId: currentUserId ?? this.currentUserId,
       connectionState: connectionState ?? this.connectionState,
+      navSection: navSection ?? this.navSection,
       profiles: profiles ?? this.profiles,
       servers: servers ?? this.servers,
       categories: categories ?? this.categories,

@@ -1,0 +1,90 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'piko_tooltip.dart';
+import 'tokens.dart';
+
+/// Compact square desktop icon button with optional shortcut tooltip.
+class PikoIconButton extends StatefulWidget {
+  const PikoIconButton({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.shortcuts = const <String>[],
+    this.active = false,
+    this.danger = false,
+    this.size = 28,
+    this.iconSize = 17,
+    this.color,
+    this.preferTooltipAbove = true,
+  });
+
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final List<String> shortcuts;
+  final bool active;
+  final bool danger;
+  final double size;
+  final double iconSize;
+  final Color? color;
+  final bool preferTooltipAbove;
+
+  @override
+  State<PikoIconButton> createState() => _PikoIconButtonState();
+}
+
+class _PikoIconButtonState extends State<PikoIconButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final fg = widget.danger
+        ? colors.danger
+        : (widget.color ??
+            (widget.active || _hovered
+                ? colors.textPrimary
+                : colors.textSecondary));
+    final bg = _hovered || widget.active
+        ? (widget.danger
+            ? colors.danger.withValues(alpha: 0.14)
+            : colors.activeItemBg)
+        : Colors.transparent;
+
+    final button = MouseRegion(
+      cursor: widget.onPressed != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onPressed,
+        child: Semantics(
+          button: true,
+          label: widget.tooltip,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 100),
+            width: widget.size,
+            height: widget.size,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+            ),
+            child: Icon(widget.icon, size: widget.iconSize, color: fg),
+          ),
+        ),
+      ),
+    );
+
+    if (widget.tooltip == null) return button;
+    return PikoTooltip(
+      label: widget.tooltip!,
+      shortcuts: widget.shortcuts,
+      preferAbove: widget.preferTooltipAbove,
+      child: button,
+    );
+  }
+}

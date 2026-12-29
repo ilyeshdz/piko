@@ -1,20 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/models/server.dart';
+import '../../../core/network/yapin_media_url.dart';
+import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
 
 class MemberListPane extends StatelessWidget {
-  const MemberListPane({super.key, required this.state});
+  const MemberListPane({
+    super.key,
+    required this.state,
+    required this.onMemberTap,
+  });
 
   final WorkspaceState state;
+  final void Function(String userId, Offset globalPosition) onMemberTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final memberIds = state.activeMemberIds;
-    final serverId = state.activeServerId;
+    final serverId = state.activeServerId ?? state.activeChannel?.serverId;
     final nicknames = serverId != null
         ? (state.memberNicknames[serverId] ?? const <String, String>{})
         : const <String, String>{};
@@ -115,12 +121,14 @@ class MemberListPane extends StatelessWidget {
     return _MemberRow(
       name: name,
       initials: profile?.initials ?? '?',
+      avatarUrl: YapinMediaUrlBuilder.resolve('avatars', profile?.avatarPath),
       subtitle: profile?.customStatus,
       status: status,
       roleColor: roleColor,
       avatarColor: parseHexColor(profile?.accentColor),
       isBot: profile?.badges.contains('bot') ?? false,
       dimmed: dimmed,
+      onTapDown: (details) => onMemberTap(uid, details.globalPosition),
     );
   }
 }
@@ -173,11 +181,13 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _MemberRow extends StatelessWidget {
+class _MemberRow extends StatefulWidget {
   const _MemberRow({
     required this.name,
     required this.initials,
     required this.status,
+    required this.onTapDown,
+    this.avatarUrl,
     this.subtitle,
     this.roleColor,
     this.avatarColor,
@@ -187,111 +197,90 @@ class _MemberRow extends StatelessWidget {
 
   final String name;
   final String initials;
+  final String? avatarUrl;
   final String? subtitle;
   final String? status;
   final Color? roleColor;
   final Color? avatarColor;
   final bool isBot;
   final bool dimmed;
+  final GestureTapDownCallback onTapDown;
+
+  @override
+  State<_MemberRow> createState() => _MemberRowState();
+}
+
+class _MemberRowState extends State<_MemberRow> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final tint = avatarColor ?? colors.accent;
 
-    return Opacity(
-      opacity: dimmed ? 0.5 : 1,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Row(
-          children: <Widget>[
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: Stack(
-                children: <Widget>[
-                  CircleAvatar(
-                    radius: 15,
-                    backgroundColor: tint.withValues(alpha: 0.25),
-                    child: Text(
-                      initials,
-                      style: TextStyle(
-                        color: tint,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: colors.presenceColor(status),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: colors.sidebarBg, width: 2),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTapDown: widget.onTapDown,
+        child: Opacity(
+          opacity: widget.dimmed && !_hovered ? 0.52 : 1,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            decoration: BoxDecoration(
+              color: _hovered ? colors.hoverBg : Colors.transparent,
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
             ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
+            child: Row(
+              children: <Widget>[
+                PikoAvatar(
+                  initials: widget.initials,
+                  imageUrl: widget.avatarUrl,
+                  radius: 15,
+                  tint: widget.avatarColor,
+                  presenceStatus: widget.status ?? 'off',
+                  cutoutColor: _hovered ? colors.hoverBg : colors.sidebarBg,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Flexible(
-                        child: Text(
-                          name,
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              widget.name,
+                              style: TextStyle(
+                                color: widget.roleColor ?? colors.textPrimary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (widget.isBot) ...<Widget>[
+                            const SizedBox(width: 5),
+                            const PikoBotBadge(),
+                          ],
+                        ],
+                      ),
+                      if (widget.subtitle != null &&
+                          widget.subtitle!.isNotEmpty)
+                        Text(
+                          widget.subtitle!,
                           style: TextStyle(
-                            color: roleColor ?? colors.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                            color: colors.textMuted,
+                            fontSize: 11,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      if (isBot) ...<Widget>[
-                        const SizedBox(width: 5),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.accent,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: const Text(
-                            'APP',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
-                  if (subtitle != null && subtitle!.isNotEmpty)
-                    Text(
-                      subtitle!,
-                      style: TextStyle(
-                        color: colors.textMuted,
-                        fontSize: 11,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

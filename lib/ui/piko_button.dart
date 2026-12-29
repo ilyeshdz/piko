@@ -1,0 +1,136 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'tokens.dart';
+
+enum PikoButtonVariant {
+  primary,
+  secondary,
+  ghost,
+  danger,
+}
+
+enum PikoButtonSize {
+  sm,
+  md,
+}
+
+/// Crisp desktop button primitive with a flat, bordered desktop identity.
+class PikoButton extends StatefulWidget {
+  const PikoButton({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.variant = PikoButtonVariant.primary,
+    this.size = PikoButtonSize.md,
+    this.icon,
+    this.loading = false,
+    this.expand = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final PikoButtonVariant variant;
+  final PikoButtonSize size;
+  final IconData? icon;
+  final bool loading;
+  final bool expand;
+
+  @override
+  State<PikoButton> createState() => _PikoButtonState();
+}
+
+class _PikoButtonState extends State<PikoButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final disabled = widget.onPressed == null || widget.loading;
+
+    final (Color bg, Color fg, Color border) = switch (widget.variant) {
+      PikoButtonVariant.primary => (
+          _hovered && !disabled ? colors.accentHover : colors.accent,
+          Colors.white,
+          Colors.transparent,
+        ),
+      PikoButtonVariant.secondary => (
+          _hovered && !disabled ? colors.activeItemBg : colors.surfaceElevated,
+          colors.textPrimary,
+          colors.borderStrong,
+        ),
+      PikoButtonVariant.ghost => (
+          _hovered && !disabled ? colors.hoverBg : Colors.transparent,
+          colors.textSecondary,
+          Colors.transparent,
+        ),
+      PikoButtonVariant.danger => (
+          _hovered && !disabled
+              ? colors.danger
+              : colors.danger.withValues(alpha: 0.14),
+          _hovered && !disabled ? Colors.white : colors.danger,
+          colors.danger.withValues(alpha: 0.35),
+        ),
+    };
+
+    final verticalPad = widget.size == PikoButtonSize.sm ? 6.0 : 10.0;
+    final horizontalPad = widget.size == PikoButtonSize.sm ? 11.0 : 16.0;
+    final fontSize = widget.size == PikoButtonSize.sm ? 12.5 : 13.5;
+
+    final content = Row(
+      mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: <Widget>[
+        if (widget.loading) ...<Widget>[
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+          ),
+          const SizedBox(width: 8),
+        ] else if (widget.icon != null) ...<Widget>[
+          Icon(widget.icon, size: fontSize + 2.5, color: fg),
+          const SizedBox(width: 7),
+        ],
+        Flexible(
+          child: Text(
+            widget.label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: fg,
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return MouseRegion(
+      cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: disabled ? null : widget.onPressed,
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 120),
+          opacity: disabled ? 0.52 : 1,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            width: widget.expand ? double.infinity : null,
+            padding: EdgeInsets.symmetric(
+              horizontal: horizontalPad,
+              vertical: verticalPad,
+            ),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(PikoRadii.sm + 1),
+              border: Border.all(color: border),
+            ),
+            child: content,
+          ),
+        ),
+      ),
+    );
+  }
+}

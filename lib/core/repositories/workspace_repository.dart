@@ -48,6 +48,16 @@ abstract class WorkspaceRepository {
     required String userId,
   });
 
+  Future<String> openOrCreateDm(String otherUserId);
+
+  Future<YapinProfile> updateProfile({
+    String? displayName,
+    String? pronouns,
+    String? bio,
+    String? customStatus,
+    String? accentColor,
+  });
+
   Future<void> markRead(String channelId);
   Future<void> noteDevice(String deviceId);
 
@@ -57,6 +67,7 @@ abstract class WorkspaceRepository {
   Future<void> connectRealtime(String accessToken);
   void updateSubscriptions(Set<String> topics);
   void sendTyping(String channelId);
+  void sendPresence(String status);
   void updateAccessToken(String token);
   Future<void> disconnectRealtime();
   Future<void> dispose();
@@ -162,8 +173,6 @@ class LiveYapinRepository implements WorkspaceRepository {
       );
       return _extractSingleMessage(result);
     } on YapinApiException catch (err) {
-      // Unique violation means the message was already inserted on an earlier
-      // attempt (matches Yapin's idempotent retry handling for `23505`).
       if (err.code == '23505') {
         final existing = await httpClient.restGet(
           'messages',
@@ -233,6 +242,47 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<String> openOrCreateDm(String otherUserId) async {
+    final raw = await httpClient.rpc(
+      'get_or_create_dm',
+      params: <String, dynamic>{'other': otherUserId},
+    );
+    if (raw is String && raw.isNotEmpty) return raw;
+    throw const YapinApiException('Could not open direct message.');
+  }
+
+  @override
+  Future<YapinProfile> updateProfile({
+    String? displayName,
+    String? pronouns,
+    String? bio,
+    String? customStatus,
+    String? accentColor,
+  }) async {
+    final body = <String, dynamic>{
+      'display_name': ?displayName,
+      'pronouns': ?pronouns,
+      'bio': ?bio,
+      'custom_status': ?customStatus,
+      'accent_color': ?accentColor,
+    };
+    final result = await httpClient.restPatch(
+      'profiles',
+      body: body,
+      queryParameters: <String, dynamic>{'id': 'eq.$currentUserId'},
+    );
+    if (result is List && result.isNotEmpty && result.first is Map) {
+      return YapinProfile.fromJson(
+        Map<String, dynamic>.from(result.first as Map),
+      );
+    }
+    if (result is Map) {
+      return YapinProfile.fromJson(Map<String, dynamic>.from(result));
+    }
+    throw const YapinApiException('No profile row returned by server.');
+  }
+
+  @override
   Future<void> markRead(String channelId) async {
     await httpClient.rpc(
       'mark_read',
@@ -269,6 +319,11 @@ class LiveYapinRepository implements WorkspaceRepository {
   @override
   void sendTyping(String channelId) {
     realtimeClient.sendTyping(channelId);
+  }
+
+  @override
+  void sendPresence(String status) {
+    realtimeClient.sendPresence(status);
   }
 
   @override
@@ -319,7 +374,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       StreamController<RealtimeConnectionState>.broadcast();
   final List<Timer> _timers = <Timer>[];
 
-  late final BootstrapPayload _bootstrap;
+  late BootstrapPayload _bootstrap;
+  final Map<String, YapinProfile> _profiles = <String, YapinProfile>{};
+  final List<YapinChannel> _dmChannels = <YapinChannel>[];
   final Map<String, List<YapinMessage>> _messages =
       <String, List<YapinMessage>>{};
   final Map<String, List<YapinReaction>> _reactions =
@@ -339,55 +396,103 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     const samId = '00000000-0000-4000-8000-000000000004';
     const priyaId = '00000000-0000-4000-8000-000000000005';
     const botId = '00000000-0000-4000-8000-000000000006';
+    const lucasId = '00000000-0000-4000-8000-000000000007';
+    const noahId = '00000000-0000-4000-8000-000000000008';
 
-    final profiles = <String, YapinProfile>{
-      demoUserId: const YapinProfile(
+    _profiles.addAll(<String, YapinProfile>{
+      demoUserId: YapinProfile(
         id: demoUserId,
-        username: 'you',
-        displayName: 'You (Demo)',
-        customStatus: 'Testing Piko on desktop',
-        accentColor: '#6366f1',
+        username: 'kari',
+        discriminator: '0001',
+        displayName: 'Kari',
+        pronouns: 'he/him',
+        bio: 'Building Piko — a crisp native desktop client for Yapin\'.',
+        customStatus: 'Writing code',
+        accentColor: '#4E5CF6',
+        createdAt: DateTime.utc(2026, 12, 5),
       ),
-      alexId: const YapinProfile(
+      alexId: YapinProfile(
         id: alexId,
         username: 'alex',
+        discriminator: '1337',
         displayName: 'Alex Chen',
+        pronouns: 'they/them',
+        bio: 'Desktop architecture, Swift/macOS integration, and realtime gateways.',
         customStatus: 'Shipping Flutter desktop builds',
-        accentColor: '#10b981',
+        accentColor: '#10B981',
+        createdAt: DateTime.utc(2026, 2, 19),
       ),
-      mayaId: const YapinProfile(
+      mayaId: YapinProfile(
         id: mayaId,
         username: 'maya',
+        discriminator: '0420',
         displayName: 'Maya Patel',
-        customStatus: 'Designing message grouping',
-        accentColor: '#f59e0b',
+        pronouns: 'she/her',
+        bio: 'UI systems, typography, OLED themes, and micro-interactions.',
+        customStatus: 'Tuning OLED surfaces',
+        accentColor: '#F59E0B',
+        createdAt: DateTime.utc(2026, 4, 11),
       ),
-      samId: const YapinProfile(
+      samId: YapinProfile(
         id: samId,
         username: 'sam',
+        discriminator: '0088',
         displayName: 'Sam Rivera',
-        customStatus: 'Reading yapper-db SQL migrations',
-        accentColor: '#ec4899',
+        pronouns: 'he/him',
+        bio: 'Reading yapper-db SQL migrations and hardening RLS policies.',
+        customStatus: 'Auditing bootstrap_v5',
+        accentColor: '#EC4899',
+        createdAt: DateTime.utc(2026, 6, 3),
       ),
-      priyaId: const YapinProfile(
+      priyaId: YapinProfile(
         id: priyaId,
         username: 'priya',
+        discriminator: '2048',
         displayName: 'Priya Nair',
+        pronouns: 'she/her',
+        bio: 'WebRTC, LiveKit SFrame, and ECDH P-256 voice room encryption.',
         customStatus: 'Reviewing E2EE key rotation',
-        accentColor: '#3b82f6',
+        accentColor: '#3B82F6',
+        createdAt: DateTime.utc(2026, 8, 22),
       ),
-      botId: const YapinProfile(
+      botId: YapinProfile(
         id: botId,
-        username: 'pikobot',
+        username: 'piko-bot',
+        discriminator: '0000',
         displayName: 'Piko Status',
-        badges: <String>['bot'],
-        accentColor: '#8b5cf6',
+        bio: 'In-development utility bot for Piko. Tracks builds, protocol diffs, and test runs.',
+        customStatus: 'Monitoring 6 servers',
+        badges: const <String>['bot'],
+        accentColor: '#4E5CF6',
+        createdAt: DateTime.utc(2026, 1, 12),
       ),
-    };
+      lucasId: YapinProfile(
+        id: lucasId,
+        username: 'lucas',
+        discriminator: '7741',
+        displayName: 'Lucas Meyer',
+        bio: 'Rust DSP & low-latency audio pipelines.',
+        customStatus: 'Mixing Opus streams',
+        accentColor: '#14B8A6',
+        createdAt: DateTime.utc(2026, 9, 14),
+      ),
+      noahId: YapinProfile(
+        id: noahId,
+        username: 'noah',
+        discriminator: '9001',
+        displayName: 'Noah Brooks',
+        bio: 'Co-op indie games & late-night builds.',
+        accentColor: '#8B5CF6',
+        createdAt: DateTime.utc(2026, 10, 29),
+      ),
+    });
 
     const s1 = 'srv-piko-hq';
     const s2 = 'srv-flutter';
-    const s3 = 'srv-gaming';
+    const s3 = 'srv-yapin-devs';
+    const s4 = 'srv-design';
+    const s5 = 'srv-rust-audio';
+    const s6 = 'srv-gaming';
 
     final servers = <YapinServer>[
       YapinServer(
@@ -395,7 +500,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         name: 'Piko HQ',
         ownerId: alexId,
         description: 'Core architecture and desktop client prototyping.',
-        memberCount: 6,
+        memberCount: 8,
         createdAt: now.subtract(const Duration(days: 42)),
       ),
       YapinServer(
@@ -403,50 +508,52 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         name: 'Flutter Builders',
         ownerId: mayaId,
         description: 'Native desktop performance, layout polish, and testing.',
-        memberCount: 4,
+        memberCount: 5,
         createdAt: now.subtract(const Duration(days: 90)),
       ),
       YapinServer(
         id: s3,
-        name: 'Late Night Gaming',
+        name: "Yapin' Devs",
         ownerId: samId,
-        description: 'Co-op sessions and voice lounge tests.',
+        description: 'API exploration, RLS checks, and protocol updates.',
+        memberCount: 6,
+        createdAt: now.subtract(const Duration(days: 75)),
+      ),
+      YapinServer(
+        id: s4,
+        name: 'Design Systems',
+        ownerId: mayaId,
+        description: 'Reusable component tokens, typography, and OLED craft.',
         memberCount: 4,
+        createdAt: now.subtract(const Duration(days: 60)),
+      ),
+      YapinServer(
+        id: s5,
+        name: 'Rust & Audio',
+        ownerId: lucasId,
+        description: 'LiveKit SFU experiments and Opus tuning.',
+        memberCount: 4,
+        createdAt: now.subtract(const Duration(days: 105)),
+      ),
+      YapinServer(
+        id: s6,
+        name: 'Late Night Gaming',
+        ownerId: noahId,
+        description: 'Co-op sessions and voice lounge tests.',
+        memberCount: 5,
         createdAt: now.subtract(const Duration(days: 120)),
       ),
     ];
 
     final categories = <ChannelCategory>[
-      const ChannelCategory(
-        id: 'cat-piko-info',
-        serverId: s1,
-        name: 'Information',
-        position: 0,
-      ),
-      const ChannelCategory(
-        id: 'cat-piko-dev',
-        serverId: s1,
-        name: 'Engineering',
-        position: 1,
-      ),
-      const ChannelCategory(
-        id: 'cat-piko-voice',
-        serverId: s1,
-        name: 'Voice Rooms',
-        position: 2,
-      ),
-      const ChannelCategory(
-        id: 'cat-flutter-gen',
-        serverId: s2,
-        name: 'General',
-        position: 0,
-      ),
-      const ChannelCategory(
-        id: 'cat-gaming-gen',
-        serverId: s3,
-        name: 'Hangout',
-        position: 0,
-      ),
+      const ChannelCategory(id: 'cat-piko-info', serverId: s1, name: 'Start Here', position: 0),
+      const ChannelCategory(id: 'cat-piko-dev', serverId: s1, name: 'Community', position: 1),
+      const ChannelCategory(id: 'cat-piko-voice', serverId: s1, name: 'Voice Rooms', position: 2),
+      const ChannelCategory(id: 'cat-flutter-gen', serverId: s2, name: 'General', position: 0),
+      const ChannelCategory(id: 'cat-yapin-api', serverId: s3, name: 'Protocol', position: 0),
+      const ChannelCategory(id: 'cat-design-kit', serverId: s4, name: 'Components', position: 0),
+      const ChannelCategory(id: 'cat-audio-gen', serverId: s5, name: 'Voice & DSP', position: 0),
+      const ChannelCategory(id: 'cat-gaming-gen', serverId: s6, name: 'Hangout', position: 0),
     ];
 
     final channels = <YapinChannel>[
@@ -461,14 +568,23 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         lastMessageAt: now.subtract(const Duration(minutes: 4)),
       ),
       YapinChannel(
+        id: 'ch-announcements',
+        kind: 'text',
+        name: 'announcements',
+        serverId: s1,
+        categoryId: 'cat-piko-info',
+        position: 1,
+        topic: 'Release notes and desktop UI updates.',
+        lastMessageAt: now.subtract(const Duration(hours: 4)),
+      ),
+      YapinChannel(
         id: 'ch-general',
         kind: 'text',
         name: 'general',
         serverId: s1,
         categoryId: 'cat-piko-dev',
         position: 0,
-        topic:
-            "Piko desktop prototype — native macOS client powered by Yapin's API",
+        topic: "Piko desktop prototype — native macOS client powered by Yapin's API",
         lastMessageAt: now.subtract(const Duration(minutes: 2)),
       ),
       YapinChannel(
@@ -496,7 +612,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s2,
         categoryId: 'cat-flutter-gen',
         position: 0,
-        topic: 'Obsidian density, typography, and shortcuts.',
+        topic: 'OLED density, typography, and shortcuts.',
         lastMessageAt: now.subtract(const Duration(hours: 1)),
       ),
       YapinChannel(
@@ -510,10 +626,50 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         lastMessageAt: now.subtract(const Duration(hours: 3)),
       ),
       YapinChannel(
+        id: 'ch-yapin-rpc',
+        kind: 'text',
+        name: 'rpc-reference',
+        serverId: s3,
+        categoryId: 'cat-yapin-api',
+        position: 0,
+        topic: 'Mapping bootstrap_v5, channel_messages, and mark_read signatures.',
+        lastMessageAt: now.subtract(const Duration(minutes: 34)),
+      ),
+      YapinChannel(
+        id: 'ch-yapin-ws',
+        kind: 'text',
+        name: 'realtime-v2',
+        serverId: s3,
+        categoryId: 'cat-yapin-api',
+        position: 1,
+        topic: 'MessagePack dictionary & custom ext decoding notes.',
+        lastMessageAt: now.subtract(const Duration(hours: 2)),
+      ),
+      YapinChannel(
+        id: 'ch-design-tokens',
+        kind: 'text',
+        name: 'tokens',
+        serverId: s4,
+        categoryId: 'cat-design-kit',
+        position: 0,
+        topic: 'Colors, radii, keycaps, tooltips, and popover surface elevation.',
+        lastMessageAt: now.subtract(const Duration(minutes: 45)),
+      ),
+      YapinChannel(
+        id: 'ch-audio-e2ee',
+        kind: 'text',
+        name: 'yapper-e2ee',
+        serverId: s5,
+        categoryId: 'cat-audio-gen',
+        position: 0,
+        topic: 'ECDH P-256 + AES-GCM key exchange over LiveKit DataChannels.',
+        lastMessageAt: now.subtract(const Duration(hours: 6)),
+      ),
+      YapinChannel(
         id: 'ch-gaming-lfg',
         kind: 'text',
         name: 'lfg',
-        serverId: s3,
+        serverId: s6,
         categoryId: 'cat-gaming-gen',
         position: 0,
         topic: 'Drop your game tag when you want to squad up.',
@@ -523,13 +679,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'ch-gaming-voice',
         kind: 'voice',
         name: 'Squad Call',
-        serverId: s3,
+        serverId: s6,
         categoryId: 'cat-gaming-gen',
         position: 1,
       ),
     ];
 
-    final dmChannels = <YapinChannel>[
+    _dmChannels.addAll(<YapinChannel>[
       YapinChannel(
         id: 'dm-alex',
         kind: 'dm',
@@ -542,7 +698,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         memberIds: const <String>[demoUserId, mayaId],
         lastMessageAt: now.subtract(const Duration(hours: 5)),
       ),
-    ];
+      YapinChannel(
+        id: 'dm-bot',
+        kind: 'dm',
+        memberIds: const <String>[demoUserId, botId],
+        lastMessageAt: now.subtract(const Duration(days: 1)),
+      ),
+    ]);
 
     _messages['ch-general'] = <YapinMessage>[
       YapinMessage(
@@ -550,8 +712,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-general',
         authorId: alexId,
         content:
-            'Welcome to Piko! This demo runs locally so you can test the desktop layout, reply spines, inline `code` pills, and optimistic sends.',
+            'Welcome to Piko! Try **⌘K** to jump between servers and channels, **⌘,** for Settings, and click any member or avatar to open their profile card.',
         createdAt: now.subtract(const Duration(hours: 2, minutes: 10)),
+        pinnedAt: now.subtract(const Duration(hours: 2)),
       ),
       YapinMessage(
         id: 'msg-2',
@@ -567,7 +730,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-general',
         authorId: mayaId,
         content:
-            'Hover any message to reply, react, or edit your own messages. Press **Enter** to send and **Shift+Enter** for a newline.',
+            'Click the `+` button in the composer for quick actions, or star this channel in the header to pin it to **Favorites**.',
         createdAt: now.subtract(const Duration(minutes: 38)),
         replyToId: 'msg-1',
       ),
@@ -584,7 +747,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-general',
         authorId: botId,
         content:
-            'Sign in via the native macOS browser window whenever you want to connect your live Yapin\' account (`yapper-e2ee` voice arrives in Phase 2).',
+            'All unit, UI kit, protocol, and widget tests pass locally. Native macOS traffic lights are now integrated into the top bar.',
         createdAt: now.subtract(const Duration(minutes: 2)),
       ),
     ];
@@ -595,16 +758,29 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-welcome',
         authorId: botId,
         content:
-            'Piko is an independent, lightweight Flutter desktop prototype targeting macOS, Linux, and Windows.',
+            'Piko is an independent, lightweight Flutter desktop client for Yapin\'.',
         createdAt: now.subtract(const Duration(days: 1)),
+        pinnedAt: now.subtract(const Duration(days: 1)),
       ),
       YapinMessage(
         id: 'msg-w2',
         channelId: 'ch-welcome',
         authorId: priyaId,
         content:
-            'Roadmap: (1) Turnstile WebView auth & session persistence, (2) R2 media upload + /api/media/scan, (3) LiveKit voice with yapper-e2ee.',
+            'Roadmap: (1) Turnstile native auth window, (2) R2 media upload + `/api/media/scan`, (3) LiveKit voice with `yapper-e2ee`.',
         createdAt: now.subtract(const Duration(minutes: 4)),
+      ),
+    ];
+
+    _messages['ch-announcements'] = <YapinMessage>[
+      YapinMessage(
+        id: 'msg-a1',
+        channelId: 'ch-announcements',
+        authorId: alexId,
+        content:
+            'New **Piko UI** design library shipped in `lib/ui/`: `PikoButton`, `PikoTooltip` with keycaps, `PikoPopoverSurface`, `PikoRolePill`, and `PikoSwitch`.',
+        createdAt: now.subtract(const Duration(hours: 4)),
+        pinnedAt: now.subtract(const Duration(hours: 4)),
       ),
     ];
 
@@ -614,7 +790,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-protocol',
         authorId: samId,
         content:
-            'Realtime gateway uses wss://rt.yapper.website/ws with 25s ping/pong heartbeats and topic namespaces: all, user:<id>, server:<id>, chan:<id>.',
+            'Realtime gateway uses `wss://rt.yapper.website/ws` with 25s ping/pong heartbeats and topic namespaces: `all`, `user:<id>`, `server:<id>`, `chan:<id>`.',
         createdAt: now.subtract(const Duration(minutes: 22)),
       ),
     ];
@@ -625,7 +801,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-flutter-chat',
         authorId: mayaId,
         content:
-            'Fixed-width server rail + collapsible category sidebar + flex chat canvas scales smoothly from 900px to ultrawide displays.',
+            'OLED `#000000` rail + `#060608` sidebars + `#0B0B0D` canvas gives effortless hierarchy without heavy shadows.',
         createdAt: now.subtract(const Duration(hours: 1)),
       ),
     ];
@@ -636,8 +812,52 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-flutter-tests',
         authorId: alexId,
         content:
-            'All codec, auth, HTTP failover, realtime client, bootstrap parser, controller, and widget tests run deterministically with zero network calls.',
+            'Every component in `lib/ui/` and every protocol module runs deterministically with zero external network calls.',
         createdAt: now.subtract(const Duration(hours: 3)),
+      ),
+    ];
+
+    _messages['ch-yapin-rpc'] = <YapinMessage>[
+      YapinMessage(
+        id: 'msg-yr1',
+        channelId: 'ch-yapin-rpc',
+        authorId: samId,
+        content:
+            'Use `get_or_create_dm({ other })` to open a 1:1 DM; if it throws `captcha:...`, surface the browser check.',
+        createdAt: now.subtract(const Duration(minutes: 34)),
+      ),
+    ];
+
+    _messages['ch-yapin-ws'] = <YapinMessage>[
+      YapinMessage(
+        id: 'msg-yw1',
+        channelId: 'ch-yapin-ws',
+        authorId: priyaId,
+        content:
+            'Binary `?v=2` uses a 92-entry static string dictionary plus UUID, microsecond timestamp, dict, and prefixed-UUID ext types.',
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+    ];
+
+    _messages['ch-design-tokens'] = <YapinMessage>[
+      YapinMessage(
+        id: 'msg-dt1',
+        channelId: 'ch-design-tokens',
+        authorId: mayaId,
+        content:
+            'Switch between **OLED Black**, **Obsidian**, and **Light** inside Settings → Appearance!',
+        createdAt: now.subtract(const Duration(minutes: 45)),
+      ),
+    ];
+
+    _messages['ch-audio-e2ee'] = <YapinMessage>[
+      YapinMessage(
+        id: 'msg-ae1',
+        channelId: 'ch-audio-e2ee',
+        authorId: lucasId,
+        content:
+            'Each participant generates a 32-byte media key distributed via ECDH P-256 + AES-256-GCM over LiveKit DataChannels.',
+        createdAt: now.subtract(const Duration(hours: 6)),
       ),
     ];
 
@@ -645,8 +865,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       YapinMessage(
         id: 'msg-g1',
         channelId: 'ch-gaming-lfg',
-        authorId: samId,
-        content: 'Anyone up for a round once the macOS build finishes?',
+        authorId: noahId,
+        content: 'Anyone up for a match once the macOS build wraps up?',
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
     ];
@@ -667,78 +887,77 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-dm2',
         channelId: 'dm-maya',
         authorId: mayaId,
-        content: 'Love the clean dark and light palette options!',
+        content: 'Check out the new Profile preview card inside Settings → Profile!',
         createdAt: now.subtract(const Duration(hours: 5)),
       ),
     ];
 
+    _messages['dm-bot'] = <YapinMessage>[
+      YapinMessage(
+        id: 'msg-dm3',
+        channelId: 'dm-bot',
+        authorId: botId,
+        content: 'Everything looks healthy. Demo workspace ready.',
+        createdAt: now.subtract(const Duration(days: 1)),
+      ),
+    ];
+
     _reactions['msg-1'] = const <YapinReaction>[
-      YapinReaction(
-        id: 'r-1',
-        messageId: 'msg-1',
-        userId: alexId,
-        emoji: '👍',
-      ),
-      YapinReaction(
-        id: 'r-2',
-        messageId: 'msg-1',
-        userId: mayaId,
-        emoji: '👍',
-      ),
-      YapinReaction(
-        id: 'r-3',
-        messageId: 'msg-1',
-        userId: samId,
-        emoji: '🚀',
-      ),
+      YapinReaction(id: 'r-1', messageId: 'msg-1', userId: alexId, emoji: '👍'),
+      YapinReaction(id: 'r-2', messageId: 'msg-1', userId: mayaId, emoji: '👍'),
+      YapinReaction(id: 'r-3', messageId: 'msg-1', userId: samId, emoji: '🚀'),
     ];
 
     _reactions['msg-3'] = const <YapinReaction>[
-      YapinReaction(
-        id: 'r-4',
-        messageId: 'msg-3',
-        userId: priyaId,
-        emoji: '✨',
-      ),
+      YapinReaction(id: 'r-4', messageId: 'msg-3', userId: priyaId, emoji: '✨'),
     ];
 
     _bootstrap = BootstrapPayload(
-      profiles: profiles,
+      profiles: _profiles,
       servers: servers,
       categories: categories,
       channels: channels,
-      dmChannels: dmChannels,
+      dmChannels: _dmChannels,
       membersByServer: const <String, List<String>>{
-        s1: <String>[demoUserId, alexId, mayaId, samId, priyaId, botId],
-        s2: <String>[demoUserId, alexId, mayaId, priyaId],
-        s3: <String>[demoUserId, alexId, samId, priyaId],
+        s1: <String>[demoUserId, alexId, mayaId, samId, priyaId, botId, lucasId, noahId],
+        s2: <String>[demoUserId, alexId, mayaId, priyaId, botId],
+        s3: <String>[demoUserId, alexId, samId, priyaId, lucasId, botId],
+        s4: <String>[demoUserId, mayaId, alexId, priyaId],
+        s5: <String>[demoUserId, lucasId, priyaId, samId],
+        s6: <String>[demoUserId, noahId, alexId, samId, lucasId],
       },
       memberNicknames: const <String, Map<String, String>>{
         s1: <String, String>{samId: 'Sam (SQL)'},
       },
       rolesByServer: const <String, List<YapinRole>>{
         s1: <YapinRole>[
-          YapinRole(
-            id: 'role-staff',
-            serverId: s1,
-            name: 'Piko Staff',
-            color: '#60A5FA',
-            position: 30,
-          ),
-          YapinRole(
-            id: 'role-mod',
-            serverId: s1,
-            name: 'Moderator',
-            color: '#34D399',
-            position: 20,
-          ),
+          YapinRole(id: 'role-owner', serverId: s1, name: 'Owner', color: '#F472B6', position: 40),
+          YapinRole(id: 'role-staff', serverId: s1, name: 'Piko Staff', color: '#60A5FA', position: 30),
+          YapinRole(id: 'role-mod', serverId: s1, name: 'Moderator', color: '#34D399', position: 20),
+          YapinRole(id: 'role-bot', serverId: s1, name: 'Bots', color: '#A78BFA', position: 10),
+        ],
+        s2: <YapinRole>[
+          YapinRole(id: 'role-f-lead', serverId: s2, name: 'Maintainers', color: '#60A5FA', position: 30),
+        ],
+        s3: <YapinRole>[
+          YapinRole(id: 'role-y-dev', serverId: s3, name: 'Core Devs', color: '#34D399', position: 25),
         ],
       },
       memberRolesByServer: const <String, Map<String, List<String>>>{
         s1: <String, List<String>>{
-          alexId: <String>['role-staff'],
+          alexId: <String>['role-owner', 'role-staff'],
           mayaId: <String>['role-staff'],
           samId: <String>['role-mod'],
+          priyaId: <String>['role-mod'],
+          botId: <String>['role-bot'],
+        },
+        s2: <String, List<String>>{
+          mayaId: <String>['role-f-lead'],
+          alexId: <String>['role-f-lead'],
+        },
+        s3: <String, List<String>>{
+          samId: <String>['role-y-dev'],
+          alexId: <String>['role-y-dev'],
         },
       },
       friends: const <String, String>{
@@ -749,6 +968,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       unreadByChannel: const <String, int>{
         'ch-general': 3,
         'ch-protocol': 2,
+        'ch-yapin-rpc': 4,
         'dm-alex': 1,
       },
       mentionsByChannel: const <String, int>{
@@ -782,7 +1002,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     ];
     final authorIds = page.map((m) => m.authorId).toSet();
     final pageProfiles = authorIds
-        .map((id) => _bootstrap.profiles[id])
+        .map((id) => _profiles[id])
         .whereType<YapinProfile>()
         .toList();
     return ChannelMessagesPage(
@@ -913,6 +1133,47 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<String> openOrCreateDm(String otherUserId) async {
+    for (final dm in _dmChannels) {
+      if (dm.memberIds.length == 2 &&
+          dm.memberIds.contains(demoUserId) &&
+          dm.memberIds.contains(otherUserId)) {
+        return dm.id;
+      }
+    }
+    final newId = 'dm-$otherUserId';
+    _dmChannels.add(
+      YapinChannel(
+        id: newId,
+        kind: 'dm',
+        memberIds: <String>[demoUserId, otherUserId],
+        lastMessageAt: DateTime.now().toUtc(),
+      ),
+    );
+    return newId;
+  }
+
+  @override
+  Future<YapinProfile> updateProfile({
+    String? displayName,
+    String? pronouns,
+    String? bio,
+    String? customStatus,
+    String? accentColor,
+  }) async {
+    final current = _profiles[demoUserId]!;
+    final updated = current.copyWith(
+      displayName: displayName,
+      pronouns: pronouns,
+      bio: bio,
+      customStatus: customStatus,
+      accentColor: accentColor,
+    );
+    _profiles[demoUserId] = updated;
+    return updated;
+  }
+
+  @override
   Future<void> markRead(String channelId) async {}
 
   @override
@@ -932,26 +1193,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       const RtPresenceEvent(
         full: true,
         rows: <Map<String, dynamic>>[
-          <String, dynamic>{
-            'uid': '00000000-0000-4000-8000-000000000001',
-            'st': 'online',
-          },
-          <String, dynamic>{
-            'uid': '00000000-0000-4000-8000-000000000002',
-            'st': 'online',
-          },
-          <String, dynamic>{
-            'uid': '00000000-0000-4000-8000-000000000003',
-            'st': 'idle',
-          },
-          <String, dynamic>{
-            'uid': '00000000-0000-4000-8000-000000000004',
-            'st': 'dnd',
-          },
-          <String, dynamic>{
-            'uid': '00000000-0000-4000-8000-000000000006',
-            'st': 'online',
-          },
+          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000001', 'st': 'online'},
+          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000002', 'st': 'online'},
+          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000003', 'st': 'online'},
+          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000004', 'st': 'dnd'},
+          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000005', 'st': 'idle'},
+          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000006', 'st': 'online'},
+          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000007', 'st': 'online'},
         ],
       ),
     );
@@ -962,6 +1210,20 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   void sendTyping(String channelId) {}
+
+  @override
+  void sendPresence(String status) {
+    if (!_disposed) {
+      _events.add(
+        RtPresenceEvent(
+          full: false,
+          rows: <Map<String, dynamic>>[
+            <String, dynamic>{'uid': demoUserId, 'st': status},
+          ],
+        ),
+      );
+    }
+  }
 
   @override
   void updateAccessToken(String token) {}

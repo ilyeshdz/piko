@@ -11,6 +11,8 @@ class YapinProfile {
     this.customStatus,
     this.pronouns,
     this.accentColor,
+    this.discriminator,
+    this.createdAt,
     this.badges = const <String>[],
     this.serverOrder = const <String>[],
   });
@@ -24,12 +26,21 @@ class YapinProfile {
   final String? customStatus;
   final String? pronouns;
   final String? accentColor;
+  final String? discriminator;
+  final DateTime? createdAt;
   final List<String> badges;
   final List<String> serverOrder;
 
   String get effectiveName {
     final display = displayName?.trim();
     if (display != null && display.isNotEmpty) return display;
+    return username;
+  }
+
+  String get handle {
+    if (discriminator != null && discriminator!.isNotEmpty) {
+      return '$username#$discriminator';
+    }
     return username;
   }
 
@@ -41,6 +52,30 @@ class YapinProfile {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
     return name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
+  }
+
+  YapinProfile copyWith({
+    String? displayName,
+    String? bio,
+    String? customStatus,
+    String? pronouns,
+    String? accentColor,
+  }) {
+    return YapinProfile(
+      id: id,
+      username: username,
+      displayName: displayName ?? this.displayName,
+      bio: bio ?? this.bio,
+      avatarPath: avatarPath,
+      bannerPath: bannerPath,
+      customStatus: customStatus ?? this.customStatus,
+      pronouns: pronouns ?? this.pronouns,
+      accentColor: accentColor ?? this.accentColor,
+      discriminator: discriminator,
+      createdAt: createdAt,
+      badges: badges,
+      serverOrder: serverOrder,
+    );
   }
 
   factory YapinProfile.fromJson(Map<String, dynamic> json) {
@@ -64,6 +99,12 @@ class YapinProfile {
           json['pronouns'] is String ? json['pronouns'] as String : null,
       accentColor: json['accent_color'] is String
           ? json['accent_color'] as String
+          : null,
+      discriminator: json['discriminator'] is String
+          ? json['discriminator'] as String
+          : null,
+      createdAt: json['created_at'] is String
+          ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
           : null,
       badges: json['badges'] is List
           ? (json['badges'] as List).whereType<String>().toList()

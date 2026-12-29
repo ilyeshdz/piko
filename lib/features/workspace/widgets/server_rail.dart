@@ -1,32 +1,37 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
+import '../../../ui/piko_ui.dart';
+import '../workspace_state.dart';
 
 class ServerRail extends StatelessWidget {
   const ServerRail({
     super.key,
     required this.servers,
+    required this.navSection,
     required this.activeServerId,
     required this.unreadForServer,
     required this.unreadForDms,
+    required this.favoriteCount,
     required this.isDemo,
-    required this.isDarkMode,
+    required this.onSelectDms,
+    required this.onSelectFavorites,
     required this.onSelectServer,
-    required this.onToggleTheme,
-    required this.onSignOut,
+    required this.onOpenQuickSwitcher,
   });
 
   final List<YapinServer> servers;
+  final WorkspaceNavSection navSection;
   final String? activeServerId;
   final int Function(String serverId) unreadForServer;
   final int unreadForDms;
+  final int favoriteCount;
   final bool isDemo;
-  final bool isDarkMode;
-  final ValueChanged<String?> onSelectServer;
-  final VoidCallback onToggleTheme;
-  final VoidCallback onSignOut;
+  final VoidCallback onSelectDms;
+  final VoidCallback onSelectFavorites;
+  final ValueChanged<String> onSelectServer;
+  final VoidCallback onOpenQuickSwitcher;
 
   @override
   Widget build(BuildContext context) {
@@ -43,13 +48,28 @@ class ServerRail extends StatelessWidget {
           const SizedBox(height: 10),
           _RailTile(
             tooltip: 'Direct Messages',
-            selected: activeServerId == null,
+            selected: navSection == WorkspaceNavSection.dms,
             unreadCount: unreadForDms,
-            onTap: () => onSelectServer(null),
+            onTap: onSelectDms,
             child: Icon(
               Icons.chat_bubble_rounded,
               size: 18,
-              color: activeServerId == null
+              color: navSection == WorkspaceNavSection.dms
+                  ? Colors.white
+                  : colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          _RailTile(
+            tooltip: 'Favorites',
+            selected: navSection == WorkspaceNavSection.favorites,
+            unreadCount: 0,
+            onTap: onSelectFavorites,
+            badgeText: favoriteCount > 0 ? '$favoriteCount' : null,
+            child: Icon(
+              Icons.star_rounded,
+              size: 20,
+              color: navSection == WorkspaceNavSection.favorites
                   ? Colors.white
                   : colors.textSecondary,
             ),
@@ -65,7 +85,8 @@ class ServerRail extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final server = servers[index];
-                final selected = activeServerId == server.id;
+                final selected = navSection == WorkspaceNavSection.server &&
+                    activeServerId == server.id;
                 final iconUrl =
                     YapinMediaUrlBuilder.resolve('icons', server.iconPath);
                 return _RailTile(
@@ -111,53 +132,35 @@ class ServerRail extends StatelessWidget {
               },
             ),
           ),
-          if (isDemo)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Tooltip(
-                message: 'Running with local demo data',
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: colors.activeItemBg,
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(color: colors.border),
-                  ),
-                  child: Text(
-                    'DEMO',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
+          const SizedBox(height: 6),
+          PikoIconButton(
+            icon: Icons.search_rounded,
+            tooltip: 'Quick switcher',
+            shortcuts: const <String>['⌘', 'K'],
+            size: 34,
+            iconSize: 17,
+            onPressed: onOpenQuickSwitcher,
+          ),
+          if (isDemo) ...<Widget>[
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              decoration: BoxDecoration(
+                color: colors.surfaceElevated,
+                borderRadius: BorderRadius.circular(PikoRadii.xs),
+                border: Border.all(color: colors.border),
+              ),
+              child: Text(
+                'DEMO',
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.4,
                 ),
               ),
             ),
-          IconButton(
-            tooltip: isDarkMode ? 'Light theme' : 'Dark theme',
-            visualDensity: VisualDensity.compact,
-            onPressed: onToggleTheme,
-            icon: Icon(
-              isDarkMode
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
-              size: 18,
-              color: colors.textSecondary,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Sign out',
-            visualDensity: VisualDensity.compact,
-            onPressed: onSignOut,
-            icon: Icon(
-              Icons.logout_rounded,
-              size: 18,
-              color: colors.textSecondary,
-            ),
-          ),
+          ],
           const SizedBox(height: 8),
         ],
       ),
@@ -172,6 +175,7 @@ class _RailTile extends StatelessWidget {
     required this.unreadCount,
     required this.onTap,
     required this.child,
+    this.badgeText,
   });
 
   final String tooltip;
@@ -179,13 +183,15 @@ class _RailTile extends StatelessWidget {
   final int unreadCount;
   final VoidCallback onTap;
   final Widget child;
+  final String? badgeText;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
 
-    return Tooltip(
-      message: tooltip,
+    return PikoTooltip(
+      label: tooltip,
+      preferAbove: false,
       child: SizedBox(
         height: 40,
         child: Stack(
@@ -196,7 +202,7 @@ class _RailTile extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
                 width: 4,
-                height: selected ? 32 : (unreadCount > 0 ? 8 : 0),
+                height: selected ? 30 : (unreadCount > 0 ? 8 : 0),
                 decoration: BoxDecoration(
                   color: selected ? Colors.white : colors.textSecondary,
                   borderRadius: const BorderRadius.horizontal(
@@ -223,22 +229,32 @@ class _RailTile extends StatelessWidget {
               Positioned(
                 right: 7,
                 bottom: 0,
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 16),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  alignment: Alignment.center,
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colors.danger,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(9),
                     border: Border.all(color: colors.railBg, width: 1.5),
                   ),
+                  child: PikoUnreadBadge(count: unreadCount),
+                ),
+              )
+            else if (badgeText != null && !selected)
+              Positioned(
+                right: 7,
+                bottom: 0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: colors.borderStrong),
+                  ),
                   child: Text(
-                    unreadCount > 99 ? '99+' : '$unreadCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
+                    badgeText!,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),

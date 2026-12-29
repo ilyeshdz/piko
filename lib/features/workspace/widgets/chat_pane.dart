@@ -1,10 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/models/message.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../core/realtime/realtime_models.dart';
+import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
 
@@ -14,6 +14,10 @@ class ChatPane extends StatefulWidget {
   const ChatPane({
     super.key,
     required this.state,
+    required this.isFavorite,
+    required this.compactMode,
+    required this.showTypingIndicators,
+    required this.sendOnEnter,
     required this.onSendMessage,
     required this.onEditMessage,
     required this.onDeleteMessage,
@@ -21,14 +25,21 @@ class ChatPane extends StatefulWidget {
     required this.onDiscardMessage,
     required this.onToggleReaction,
     required this.onLoadOlder,
+    required this.onToggleFavorite,
     required this.onToggleMembers,
     required this.onSearchChanged,
     required this.onDismissUnreadBanner,
+    required this.onAuthorTap,
+    required this.onOpenQuickSwitcher,
     required this.onTyping,
     required this.onDismissNotice,
   });
 
   final WorkspaceState state;
+  final bool isFavorite;
+  final bool compactMode;
+  final bool showTypingIndicators;
+  final bool sendOnEnter;
   final Future<void> Function(String content, {String? replyToId}) onSendMessage;
   final Future<void> Function(
     String messageId,
@@ -41,9 +52,12 @@ class ChatPane extends StatefulWidget {
   final void Function(String messageId, String channelId) onDiscardMessage;
   final Future<void> Function(String messageId, String emoji) onToggleReaction;
   final VoidCallback onLoadOlder;
+  final VoidCallback onToggleFavorite;
   final VoidCallback onToggleMembers;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onDismissUnreadBanner;
+  final void Function(String userId, Offset globalPosition) onAuthorTap;
+  final VoidCallback onOpenQuickSwitcher;
   final VoidCallback onTyping;
   final VoidCallback onDismissNotice;
 
@@ -55,6 +69,7 @@ class _ChatPaneState extends State<ChatPane> {
   final _composerController = TextEditingController();
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
+  final GlobalKey _plusButtonKey = GlobalKey();
   late final FocusNode _composerFocus;
 
   YapinMessage? _replyingTo;
@@ -110,8 +125,9 @@ class _ChatPaneState extends State<ChatPane> {
       });
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+    if (widget.sendOnEnter &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
       final shift = HardwareKeyboard.instance.isShiftPressed;
       if (!shift) {
         _submit();
@@ -148,6 +164,144 @@ class _ChatPaneState extends State<ChatPane> {
       _lastTypingSent = now;
       widget.onTyping();
     }
+  }
+
+  void _openComposerPlusMenu() {
+    final box = _plusButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    final origin = box != null
+        ? box.localToGlobal(Offset.zero)
+        : const Offset(320, 620);
+
+    showPikoPopoverMenu(
+      context: context,
+      position: Offset(origin.dx, origin.dy - 8),
+      anchorBottom: true,
+      width: 240,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'Upload file',
+          icon: Icons.attach_file_rounded,
+          onTap: () => _showSoon('File uploads + /api/media/scan coming next.'),
+        ),
+        PikoMenuEntry(
+          label: 'Create thread',
+          icon: Icons.forum_outlined,
+          onTap: () => _showSoon('Threads creation is planned for Phase 2.'),
+        ),
+        PikoMenuEntry(
+          label: 'Create poll',
+          icon: Icons.poll_outlined,
+          onTap: () => _showSoon('Polls are planned for Phase 2.'),
+        ),
+        PikoMenuEntry(
+          label: 'Send voice message',
+          icon: Icons.mic_none_rounded,
+          shortcuts: const <String>['⌘', '⌥', 'V'],
+          onTap: () => _showSoon('Voice messages are planned for Phase 2.'),
+        ),
+        const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Quick switcher',
+          icon: Icons.search_rounded,
+          shortcuts: const <String>['⌘', 'K'],
+          onTap: widget.onOpenQuickSwitcher,
+        ),
+      ],
+    );
+  }
+
+  void _openPinsPopover(Offset position) {
+    final pins = widget.state.pinnedActiveMessages;
+    final colors = context.pikoColors;
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss pins',
+      barrierColor: Colors.transparent,
+      pageBuilder: (dialogContext, _, _) {
+        final size = MediaQuery.of(dialogContext).size;
+        return Stack(
+          children: <Widget>[
+            Positioned(
+              left: (position.dx - 320).clamp(16.0, size.width - 340),
+              top: 82,
+              child: PikoPopoverSurface(
+                width: 320,
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Pinned Messages (${pins.length})',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (pins.isEmpty)
+                      Text(
+                        'No pinned messages in this channel.',
+                        style: TextStyle(
+                          color: colors.textMuted,
+                          fontSize: 12.5,
+                        ),
+                      )
+                    else
+                      for (final pin in pins.take(5))
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: colors.chatBg,
+                            borderRadius: BorderRadius.circular(PikoRadii.sm),
+                            border: Border.all(color: colors.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                widget.state.profiles[pin.authorId]
+                                        ?.effectiveName ??
+                                    'Unknown',
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                pin.content,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showSoon(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   void _startReply(YapinMessage message) {
@@ -190,12 +344,15 @@ class _ChatPaneState extends State<ChatPane> {
         children: <Widget>[
           _ChatHeader(
             state: state,
+            isFavorite: widget.isFavorite,
             searchController: _searchController,
             onSearchChanged: widget.onSearchChanged,
             onClearSearch: () {
               _searchController.clear();
               widget.onSearchChanged('');
             },
+            onToggleFavorite: widget.onToggleFavorite,
+            onOpenPins: _openPinsPopover,
             onToggleMembers: widget.onToggleMembers,
           ),
           if (unreadBannerCount > 0)
@@ -223,14 +380,11 @@ class _ChatPaneState extends State<ChatPane> {
                       ),
                     ),
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
+                  PikoIconButton(
+                    icon: Icons.close,
+                    size: 24,
+                    iconSize: 14,
                     onPressed: widget.onDismissNotice,
-                    icon: Icon(
-                      Icons.close,
-                      size: 15,
-                      color: colors.textSecondary,
-                    ),
                   ),
                 ],
               ),
@@ -268,15 +422,15 @@ class _ChatPaneState extends State<ChatPane> {
                                 return Center(
                                   child: Padding(
                                     padding: const EdgeInsets.only(bottom: 10),
-                                    child: TextButton(
+                                    child: PikoButton(
+                                      label: isLoading
+                                          ? 'Loading older messages…'
+                                          : 'Load older messages',
+                                      variant: PikoButtonVariant.ghost,
+                                      size: PikoButtonSize.sm,
                                       onPressed: isLoading
                                           ? null
                                           : widget.onLoadOlder,
-                                      child: Text(
-                                        isLoading
-                                            ? 'Loading older messages…'
-                                            : 'Load older messages',
-                                      ),
                                     ),
                                   ),
                                 );
@@ -316,6 +470,7 @@ class _ChatPaneState extends State<ChatPane> {
                                   _MessageRow(
                                     message: message,
                                     grouped: grouped,
+                                    compact: widget.compactMode,
                                     isOwn: message.authorId ==
                                         state.currentUserId,
                                     state: state,
@@ -323,6 +478,10 @@ class _ChatPaneState extends State<ChatPane> {
                                     reactions:
                                         state.reactionsByMessage[message.id] ??
                                             const <YapinReaction>[],
+                                    onAuthorTap: (pos) => widget.onAuthorTap(
+                                      message.authorId,
+                                      pos,
+                                    ),
                                     onReply: () => _startReply(message),
                                     onEdit: () => _startEdit(message),
                                     onDelete: () => widget.onDeleteMessage(
@@ -345,9 +504,14 @@ class _ChatPaneState extends State<ChatPane> {
                             },
                           ),
           ),
-          _TypingBar(users: state.activeTypingUsers),
+          _TypingBar(
+            users: widget.showTypingIndicators
+                ? state.activeTypingUsers
+                : const <String>[],
+          ),
           if (channel != null && channel.isTextLike)
             _Composer(
+              plusButtonKey: _plusButtonKey,
               controller: _composerController,
               focusNode: _composerFocus,
               placeholder: _editingMessage != null
@@ -356,6 +520,7 @@ class _ChatPaneState extends State<ChatPane> {
               replyingTo: _replyingTo,
               editingMessage: _editingMessage,
               state: state,
+              onOpenPlusMenu: _openComposerPlusMenu,
               onChanged: _onComposerChanged,
               onCancelContext: () {
                 setState(() {
@@ -381,16 +546,22 @@ class _ChatPaneState extends State<ChatPane> {
 class _ChatHeader extends StatelessWidget {
   const _ChatHeader({
     required this.state,
+    required this.isFavorite,
     required this.searchController,
     required this.onSearchChanged,
     required this.onClearSearch,
+    required this.onToggleFavorite,
+    required this.onOpenPins,
     required this.onToggleMembers,
   });
 
   final WorkspaceState state;
+  final bool isFavorite;
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onClearSearch;
+  final VoidCallback onToggleFavorite;
+  final ValueChanged<Offset> onOpenPins;
   final VoidCallback onToggleMembers;
 
   @override
@@ -449,39 +620,39 @@ class _ChatHeader extends StatelessWidget {
           ] else
             const Spacer(),
           const SizedBox(width: 8),
-          Tooltip(
-            message: 'Notifications',
-            child: Icon(
-              Icons.notifications_none_rounded,
-              size: 18,
-              color: colors.textSecondary,
+          Builder(
+            builder: (pinCtx) => PikoIconButton(
+              icon: Icons.push_pin_outlined,
+              tooltip: 'Pinned messages',
+              preferTooltipAbove: false,
+              onPressed: () {
+                final box = pinCtx.findRenderObject() as RenderBox?;
+                final pos = box?.localToGlobal(Offset.zero) ??
+                    const Offset(800, 80);
+                onOpenPins(pos);
+              },
             ),
           ),
-          const SizedBox(width: 10),
-          Tooltip(
-            message: 'Pinned messages',
-            child: Icon(
-              Icons.push_pin_outlined,
-              size: 17,
-              color: colors.textSecondary,
-            ),
+          const SizedBox(width: 2),
+          PikoIconButton(
+            icon: isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+            tooltip: isFavorite ? 'Remove favorite' : 'Add to favorites',
+            active: isFavorite,
+            color: isFavorite ? colors.idle : null,
+            preferTooltipAbove: false,
+            onPressed: channel == null ? null : onToggleFavorite,
           ),
-          const SizedBox(width: 6),
-          IconButton(
+          const SizedBox(width: 2),
+          PikoIconButton(
+            icon: Icons.people_alt_rounded,
             tooltip: state.showMembers ? 'Hide members' : 'Show members',
-            visualDensity: VisualDensity.compact,
+            active: state.showMembers,
+            preferTooltipAbove: false,
             onPressed: onToggleMembers,
-            icon: Icon(
-              Icons.people_alt_rounded,
-              size: 18,
-              color: state.showMembers
-                  ? colors.textPrimary
-                  : colors.textSecondary,
-            ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           SizedBox(
-            width: 158,
+            width: 162,
             height: 28,
             child: TextField(
               controller: searchController,
@@ -510,12 +681,13 @@ class _ChatHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Tooltip(
-            message: state.isDemo
+          PikoTooltip(
+            label: state.isDemo
                 ? 'Demo Mode (simulated realtime)'
                 : (isConnected
-                    ? 'Realtime Connected'
+                    ? 'Realtime connected'
                     : 'Realtime: ${state.connectionState.name}'),
+            preferAbove: false,
             child: Icon(
               Icons.sync_rounded,
               size: 17,
@@ -617,22 +789,7 @@ class _DateDivider extends StatelessWidget {
           Expanded(child: Divider(color: lineColor, height: 1)),
           if (isNew) ...<Widget>[
             const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: colors.newDividerRed,
-                borderRadius: BorderRadius.circular(3),
-              ),
-              child: const Text(
-                'NEW',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ),
+            const PikoNewBadge(),
           ],
         ],
       ),
@@ -644,10 +801,12 @@ class _MessageRow extends StatefulWidget {
   const _MessageRow({
     required this.message,
     required this.grouped,
+    required this.compact,
     required this.isOwn,
     required this.state,
     required this.replyTarget,
     required this.reactions,
+    required this.onAuthorTap,
     required this.onReply,
     required this.onEdit,
     required this.onDelete,
@@ -658,10 +817,12 @@ class _MessageRow extends StatefulWidget {
 
   final YapinMessage message;
   final bool grouped;
+  final bool compact;
   final bool isOwn;
   final WorkspaceState state;
   final YapinMessage? replyTarget;
   final List<YapinReaction> reactions;
+  final ValueChanged<Offset> onAuthorTap;
   final VoidCallback onReply;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -682,7 +843,8 @@ class _MessageRowState extends State<_MessageRow> {
     final msg = widget.message;
     final author = widget.state.profiles[msg.authorId];
     final authorName = author?.effectiveName ?? 'Unknown';
-    final serverId = widget.state.activeServerId;
+    final serverId =
+        widget.state.activeServerId ?? widget.state.activeChannel?.serverId;
     final role = serverId != null
         ? widget.state.primaryRoleForMember(serverId, msg.authorId)
         : null;
@@ -701,8 +863,8 @@ class _MessageRowState extends State<_MessageRow> {
       color: msg.sendStatus == MessageSendStatus.sending
           ? colors.textMuted
           : colors.textPrimary,
-      fontSize: 14,
-      height: 1.38,
+      fontSize: widget.compact ? 13.5 : 14,
+      height: widget.compact ? 1.3 : 1.38,
     );
     final codeStyle = TextStyle(
       color: colors.textPrimary,
@@ -728,9 +890,9 @@ class _MessageRowState extends State<_MessageRow> {
           Container(
             padding: EdgeInsets.fromLTRB(
               16,
-              widget.grouped ? 2 : 9,
+              widget.grouped ? (widget.compact ? 1 : 2) : (widget.compact ? 5 : 9),
               16,
-              2,
+              widget.compact ? 1 : 2,
             ),
             color: _hovered
                 ? colors.hoverBg.withValues(alpha: 0.72)
@@ -750,23 +912,18 @@ class _MessageRowState extends State<_MessageRow> {
                       width: 36,
                       child: widget.grouped
                           ? const SizedBox.shrink()
-                          : CircleAvatar(
-                              radius: 17,
-                              backgroundColor:
-                                  avatarTint.withValues(alpha: 0.25),
-                              backgroundImage: avatarUrl != null
-                                  ? NetworkImage(avatarUrl)
-                                  : null,
-                              child: avatarUrl == null
-                                  ? Text(
-                                      author?.initials ?? '?',
-                                      style: TextStyle(
-                                        color: avatarTint,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    )
-                                  : null,
+                          : GestureDetector(
+                              onTapDown: (d) =>
+                                  widget.onAuthorTap(d.globalPosition),
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: PikoAvatar(
+                                  initials: author?.initials ?? '?',
+                                  imageUrl: avatarUrl,
+                                  radius: 17,
+                                  tint: avatarTint,
+                                ),
+                              ),
                             ),
                     ),
                     const SizedBox(width: 12),
@@ -779,35 +936,25 @@ class _MessageRowState extends State<_MessageRow> {
                               padding: const EdgeInsets.only(bottom: 1),
                               child: Row(
                                 children: <Widget>[
-                                  Text(
-                                    authorName,
-                                    style: TextStyle(
-                                      color: nameColor,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
+                                  GestureDetector(
+                                    onTapDown: (d) =>
+                                        widget.onAuthorTap(d.globalPosition),
+                                    child: MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: Text(
+                                        authorName,
+                                        style: TextStyle(
+                                          color: nameColor,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   if (author?.badges.contains('bot') ??
                                       false) ...<Widget>[
                                     const SizedBox(width: 5),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                        vertical: 1,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.accent,
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
-                                      child: const Text(
-                                        'APP',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 8.5,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
+                                    const PikoBotBadge(),
                                   ],
                                   const SizedBox(width: 7),
                                   Text(
@@ -858,7 +1005,8 @@ class _MessageRowState extends State<_MessageRow> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: colors.composerBg,
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius:
+                                      BorderRadius.circular(PikoRadii.sm),
                                   border: Border.all(color: colors.border),
                                 ),
                                 child: Row(
@@ -894,23 +1042,18 @@ class _MessageRowState extends State<_MessageRow> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  TextButton(
+                                  PikoButton(
+                                    label: 'Retry',
+                                    variant: PikoButtonVariant.ghost,
+                                    size: PikoButtonSize.sm,
                                     onPressed: widget.onRetry,
-                                    style: TextButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                    ),
-                                    child: const Text('Retry'),
                                   ),
-                                  const SizedBox(width: 6),
-                                  TextButton(
+                                  const SizedBox(width: 4),
+                                  PikoButton(
+                                    label: 'Discard',
+                                    variant: PikoButtonVariant.ghost,
+                                    size: PikoButtonSize.sm,
                                     onPressed: widget.onDiscard,
-                                    style: TextButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      foregroundColor: colors.textMuted,
-                                    ),
-                                    child: const Text('Discard'),
                                   ),
                                 ],
                               ),
@@ -988,50 +1131,48 @@ class _MessageRowState extends State<_MessageRow> {
             Positioned(
               right: 16,
               top: -10,
-              child: Container(
+              child: PikoPopoverSurface(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.sidebarBg,
-                  borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: colors.border),
-                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     for (final emoji in _quickEmojis.take(3))
-                      _HoverActionButton(
-                        tooltip: 'React $emoji',
-                        onTap: () => widget.onToggleReaction(emoji),
-                        child:
-                            Text(emoji, style: const TextStyle(fontSize: 13)),
+                      PikoTooltip(
+                        label: 'React $emoji',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(5),
+                          onTap: () => widget.onToggleReaction(emoji),
+                          child: Padding(
+                            padding: const EdgeInsets.all(5),
+                            child: Text(
+                              emoji,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
                       ),
-                    _HoverActionButton(
+                    PikoIconButton(
+                      icon: Icons.reply_rounded,
                       tooltip: 'Reply',
-                      onTap: widget.onReply,
-                      child: Icon(
-                        Icons.reply,
-                        size: 15,
-                        color: colors.textSecondary,
-                      ),
+                      size: 26,
+                      iconSize: 15,
+                      onPressed: widget.onReply,
                     ),
                     if (widget.isOwn) ...<Widget>[
-                      _HoverActionButton(
+                      PikoIconButton(
+                        icon: Icons.edit_outlined,
                         tooltip: 'Edit',
-                        onTap: widget.onEdit,
-                        child: Icon(
-                          Icons.edit_outlined,
-                          size: 15,
-                          color: colors.textSecondary,
-                        ),
+                        size: 26,
+                        iconSize: 15,
+                        onPressed: widget.onEdit,
                       ),
-                      _HoverActionButton(
+                      PikoIconButton(
+                        icon: Icons.delete_outline,
                         tooltip: 'Delete',
-                        onTap: widget.onDelete,
-                        child: Icon(
-                          Icons.delete_outline,
-                          size: 15,
-                          color: colors.danger,
-                        ),
+                        danger: true,
+                        size: 26,
+                        iconSize: 15,
+                        onPressed: widget.onDelete,
                       ),
                     ],
                   ],
@@ -1071,8 +1212,14 @@ class _ReplyPreview extends StatelessWidget {
             margin: const EdgeInsets.only(right: 5),
             decoration: BoxDecoration(
               border: Border(
-                top: BorderSide(color: colors.textMuted.withValues(alpha: 0.55), width: 1.5),
-                left: BorderSide(color: colors.textMuted.withValues(alpha: 0.55), width: 1.5),
+                top: BorderSide(
+                  color: colors.textMuted.withValues(alpha: 0.55),
+                  width: 1.5,
+                ),
+                left: BorderSide(
+                  color: colors.textMuted.withValues(alpha: 0.55),
+                  width: 1.5,
+                ),
               ),
               borderRadius: const BorderRadius.only(
                 topLeft: Radius.circular(6),
@@ -1118,33 +1265,6 @@ class _ReplyPreview extends StatelessWidget {
   }
 }
 
-class _HoverActionButton extends StatelessWidget {
-  const _HoverActionButton({
-    required this.tooltip,
-    required this.onTap,
-    required this.child,
-  });
-
-  final String tooltip;
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(5),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
 class _TypingBar extends StatelessWidget {
   const _TypingBar({required this.users});
 
@@ -1176,23 +1296,27 @@ class _TypingBar extends StatelessWidget {
 
 class _Composer extends StatelessWidget {
   const _Composer({
+    required this.plusButtonKey,
     required this.controller,
     required this.focusNode,
     required this.placeholder,
     required this.replyingTo,
     required this.editingMessage,
     required this.state,
+    required this.onOpenPlusMenu,
     required this.onChanged,
     required this.onCancelContext,
     required this.onSubmit,
   });
 
+  final GlobalKey plusButtonKey;
   final TextEditingController controller;
   final FocusNode focusNode;
   final String placeholder;
   final YapinMessage? replyingTo;
   final YapinMessage? editingMessage;
   final WorkspaceState state;
+  final VoidCallback onOpenPlusMenu;
   final ValueChanged<String> onChanged;
   final VoidCallback onCancelContext;
   final VoidCallback onSubmit;
@@ -1250,7 +1374,7 @@ class _Composer extends StatelessWidget {
               ),
             ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: colors.composerBg,
               borderRadius: BorderRadius.vertical(
@@ -1265,11 +1389,14 @@ class _Composer extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 7, right: 6, left: 2),
-                  child: Icon(
-                    Icons.add_circle_outline_rounded,
-                    size: 20,
-                    color: colors.textSecondary,
+                  padding: const EdgeInsets.only(bottom: 5, right: 4),
+                  child: PikoIconButton(
+                    key: plusButtonKey,
+                    icon: Icons.add_rounded,
+                    tooltip: 'More actions',
+                    size: 30,
+                    iconSize: 20,
+                    onPressed: onOpenPlusMenu,
                   ),
                 ),
                 Expanded(
@@ -1293,17 +1420,18 @@ class _Composer extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip:
-                      editingMessage != null ? 'Save edit' : 'Send message',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onSubmit,
-                  icon: Icon(
-                    editingMessage != null
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: PikoIconButton(
+                    icon: editingMessage != null
                         ? Icons.check_rounded
                         : Icons.send_rounded,
-                    size: 19,
+                    tooltip:
+                        editingMessage != null ? 'Save edit' : 'Send message',
                     color: colors.accent,
+                    size: 30,
+                    iconSize: 18,
+                    onPressed: onSubmit,
                   ),
                 ),
               ],

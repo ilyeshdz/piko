@@ -134,6 +134,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         isBootstrapping: false,
         isDemo: repo.isDemo,
         currentUserId: repo.currentUserId,
+        navSection: initialServerId != null
+            ? WorkspaceNavSection.server
+            : WorkspaceNavSection.dms,
         profiles: payload.profiles,
         servers: payload.servers,
         categories: payload.categories,
@@ -186,7 +189,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   }
 
   Future<void> selectServer(String? serverId) async {
-    if (serverId == state.activeServerId) return;
+    final targetSection = serverId == null
+        ? WorkspaceNavSection.dms
+        : WorkspaceNavSection.server;
+    if (serverId == state.activeServerId && state.navSection == targetSection) {
+      return;
+    }
     String? nextChannelId;
     if (serverId == null) {
       final dms = state.filteredDmChannels;
@@ -200,9 +208,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
 
     state = state.copyWith(
+      navSection: targetSection,
       activeServerId: serverId,
       activeChannelId: nextChannelId,
       messageSearchQuery: '',
+      channelFilter: '',
       clearNotice: true,
     );
     _syncTopics();
@@ -211,7 +221,80 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
-  Future<void> selectChannel(String channelId) async {
+  void selectFavorites() {
+    state = state.copyWith(
+      navSection: WorkspaceNavSection.favorites,
+      activeServerId: null,
+      channelFilter: '',
+      clearNotice: true,
+    );
+  }
+
+  Future<void> openDmWithUser(String otherUserId) async {
+    final repo = _repo;
+    if (repo == null || otherUserId == state.currentUserId) return;
+    try {
+      final cid = await repo.openOrCreateDm(otherUserId);
+      final exists = state.dmChannels.any((c) => c.id == cid);
+      final updatedDms = exists
+          ? state.dmChannels
+          : <YapinChannel>[
+              ...state.dmChannels,
+              YapinChannel(
+                id: cid,
+                kind: 'dm',
+                memberIds: <String>[state.currentUserId, otherUserId],
+                lastMessageAt: DateTime.now().toUtc(),
+              ),
+            ];
+      state = state.copyWith(
+        navSection: WorkspaceNavSection.dms,
+        activeServerId: null,
+        activeChannelId: cid,
+        dmChannels: updatedDms,
+        messageSearchQuery: '',
+        clearNotice: true,
+      );
+      _syncTopics();
+      await _openAndMarkRead(cid);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not open DM: $err');
+    }
+  }
+
+  Future<void> updateMyProfile({
+    String? displayName,
+    String? pronouns,
+    String? bio,
+    String? customStatus,
+    String? accentColor,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      final updated = await repo.updateProfile(
+        displayName: displayName,
+        pronouns: pronouns,
+        bio: bio,
+        customStatus: customStatus,
+        accentColor: accentColor,
+      );
+      final profiles = Map<String, YapinProfile>.from(state.profiles)
+        ..[state.currentUserId] = updated;
+      state = state.copyWith(profiles: profiles);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not update profile: $err');
+    }
+  }
+
+  void updateMyPresence(String status) {
+    final next = Map<String, String>.from(state.presenceByUser)
+      ..[state.currentUserId] = status;
+    state = state.copyWith(presenceByUser: next);
+    _repo?.sendPresence(status);
+  }
+
+  Future<void> selectChannel(String channelId, {bool keepFavorites = false}) async {
     YapinChannel? channel;
     for (final c in state.channels) {
       if (c.id == channelId) {
@@ -230,8 +313,15 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       return;
     }
 
+    final nextSection = keepFavorites
+        ? WorkspaceNavSection.favorites
+        : (channel.serverId != null
+            ? WorkspaceNavSection.server
+            : WorkspaceNavSection.dms);
+
     state = state.copyWith(
-      activeServerId: channel.serverId,
+      navSection: nextSection,
+      activeServerId: keepFavorites ? null : channel.serverId,
       activeChannelId: channel.id,
       messageSearchQuery: '',
       clearNotice: true,

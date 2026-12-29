@@ -22,6 +22,8 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   bool failNextSend = false;
   Set<String> lastTopics = <String>{};
   final List<String> markedRead = <String>[];
+  final List<String> sentPresences = <String>[];
+  int dmCounter = 1;
 
   @override
   bool get isDemo => false;
@@ -145,6 +147,32 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }) async {}
 
   @override
+  Future<String> openOrCreateDm(String otherUserId) async {
+    if (otherUserId == 'u-2') return 'dm1';
+    dmCounter++;
+    return 'dm$dmCounter';
+  }
+
+  @override
+  Future<YapinProfile> updateProfile({
+    String? displayName,
+    String? pronouns,
+    String? bio,
+    String? customStatus,
+    String? accentColor,
+  }) async {
+    return YapinProfile(
+      id: 'u-me',
+      username: 'me',
+      displayName: displayName ?? 'Me',
+      pronouns: pronouns,
+      bio: bio ?? '',
+      customStatus: customStatus,
+      accentColor: accentColor,
+    );
+  }
+
+  @override
   Future<void> markRead(String channelId) async {
     markedRead.add(channelId);
   }
@@ -170,6 +198,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   @override
   void sendTyping(String channelId) {}
+
+  @override
+  void sendPresence(String status) {
+    sentPresences.add(status);
+  }
 
   @override
   void updateAccessToken(String token) {}
@@ -377,5 +410,67 @@ void main() {
     expect(state.unreadByChannel['c2'], 4);
     expect(state.activeMessages.last.content, 'live hello');
     expect(state.reactionsByMessage['m-live-1']?.single.emoji, '❤️');
+  });
+
+  test('supports favorites, opening existing/new DMs, profile updates, and presence', () async {
+    final fakeRepo = _FakeWorkspaceRepo();
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+    final ctrl = container.read(workspaceControllerProvider.notifier);
+
+    // Favorites navigation
+    ctrl.selectFavorites();
+    var state = container.read(workspaceControllerProvider);
+    expect(state.navSection.name, 'favorites');
+    expect(state.activeServerId, isNull);
+
+    // Selecting a channel while in favorites keeps favorites section
+    await ctrl.selectChannel('c1', keepFavorites: true);
+    state = container.read(workspaceControllerProvider);
+    expect(state.navSection.name, 'favorites');
+    expect(state.activeChannelId, 'c1');
+
+    // Opening existing DM reuses dm1
+    await ctrl.openDmWithUser('u-2');
+    state = container.read(workspaceControllerProvider);
+    expect(state.navSection.name, 'dms');
+    expect(state.activeChannelId, 'dm1');
+    expect(state.dmChannels, hasLength(1));
+
+    // Opening new DM appends dm2
+    await ctrl.openDmWithUser('u-3');
+    state = container.read(workspaceControllerProvider);
+    expect(state.navSection.name, 'dms');
+    expect(state.activeChannelId, 'dm2');
+    expect(state.dmChannels, hasLength(2));
+
+    // Updating profile updates state map
+    await ctrl.updateMyProfile(
+      displayName: 'Me Updated',
+      pronouns: 'they/them',
+      bio: 'Flutter dev',
+      customStatus: 'Shipping Piko',
+      accentColor: '#10B981',
+    );
+    state = container.read(workspaceControllerProvider);
+    expect(state.currentProfile?.displayName, 'Me Updated');
+    expect(state.currentProfile?.pronouns, 'they/them');
+    expect(state.currentProfile?.bio, 'Flutter dev');
+    expect(state.currentProfile?.customStatus, 'Shipping Piko');
+    expect(state.currentProfile?.accentColor, '#10B981');
+
+    // Updating presence records state & notifies repo
+    ctrl.updateMyPresence('dnd');
+    state = container.read(workspaceControllerProvider);
+    expect(state.presenceByUser['u-me'], 'dnd');
+    expect(fakeRepo.sentPresences, <String>['dnd']);
   });
 }
