@@ -50,6 +50,34 @@ class YapinServer {
   }
 }
 
+/// Role definition from Yapin's `roles` table.
+class YapinRole {
+  const YapinRole({
+    required this.id,
+    required this.serverId,
+    required this.name,
+    this.color,
+    this.position = 0,
+  });
+
+  final String id;
+  final String serverId;
+  final String name;
+  final String? color;
+  final int position;
+
+  factory YapinRole.fromJson(Map<String, dynamic> json) {
+    final rawPos = json['position'];
+    return YapinRole(
+      id: (json['id'] ?? '').toString(),
+      serverId: (json['server_id'] ?? '').toString(),
+      name: (json['name'] ?? 'Role').toString(),
+      color: json['color'] is String ? json['color'] as String : null,
+      position: rawPos is num ? rawPos.toInt() : 0,
+    );
+  }
+}
+
 /// Channel category row from Yapin's `channel_categories` table.
 class ChannelCategory {
   const ChannelCategory({

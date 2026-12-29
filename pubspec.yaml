@@ -39,9 +39,6 @@ dependencies:
   dio: ^5.12.0
   web_socket_channel: ^3.0.3
 
-  # Embedded WebView for Turnstile / browser-assisted Yapin' login
-  webview_flutter: ^4.14.1
-
   # Persistence & IDs
   shared_preferences: ^2.5.6
   uuid: ^4.5.1

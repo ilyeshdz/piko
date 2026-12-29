@@ -146,6 +146,8 @@ class WorkspaceShell extends ConsumerWidget {
                 }
               },
               onToggleMembers: controller.toggleMembersPane,
+              onSearchChanged: controller.setMessageSearchQuery,
+              onDismissUnreadBanner: controller.dismissUnreadBanner,
               onTyping: controller.notifyTyping,
               onDismissNotice: controller.dismissNotice,
             ),

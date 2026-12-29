@@ -457,6 +457,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s1,
         categoryId: 'cat-piko-info',
         position: 0,
+        topic: 'Overview of Piko, roadmap milestones, and desktop setup notes.',
         lastMessageAt: now.subtract(const Duration(minutes: 4)),
       ),
       YapinChannel(
@@ -466,6 +467,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s1,
         categoryId: 'cat-piko-dev',
         position: 0,
+        topic:
+            "Piko desktop prototype — native macOS client powered by Yapin's API",
         lastMessageAt: now.subtract(const Duration(minutes: 2)),
       ),
       YapinChannel(
@@ -475,6 +478,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s1,
         categoryId: 'cat-piko-dev',
         position: 1,
+        topic: 'Supabase RPCs, Hetzner failover, and binary ?v=2 WS frames.',
         lastMessageAt: now.subtract(const Duration(minutes: 22)),
       ),
       const YapinChannel(
@@ -492,6 +496,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s2,
         categoryId: 'cat-flutter-gen',
         position: 0,
+        topic: 'Obsidian density, typography, and shortcuts.',
         lastMessageAt: now.subtract(const Duration(hours: 1)),
       ),
       YapinChannel(
@@ -501,6 +506,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s2,
         categoryId: 'cat-flutter-gen',
         position: 1,
+        topic: 'Deterministic unit, codec, controller, and widget test suites.',
         lastMessageAt: now.subtract(const Duration(hours: 3)),
       ),
       YapinChannel(
@@ -510,6 +516,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s3,
         categoryId: 'cat-gaming-gen',
         position: 0,
+        topic: 'Drop your game tag when you want to squad up.',
         lastMessageAt: now.subtract(const Duration(hours: 2)),
       ),
       const YapinChannel(
@@ -543,7 +550,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-general',
         authorId: alexId,
         content:
-            'Welcome to Piko! This demo runs completely locally so you can test the desktop layout, message grouping, replies, reactions, and optimistic sends.',
+            'Welcome to Piko! This demo runs locally so you can test the desktop layout, reply spines, inline `code` pills, and optimistic sends.',
         createdAt: now.subtract(const Duration(hours: 2, minutes: 10)),
       ),
       YapinMessage(
@@ -551,15 +558,16 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-general',
         authorId: alexId,
         content:
-            'Under the hood, the live repository already speaks Supabase PostgREST/RPCs, Hetzner failover, and Yapin\'s custom WebSocket gateway (including the binary ?v=2 decoder).',
+            'The live repository speaks `bootstrap_v5`, Hetzner failover, and the custom WebSocket gateway (including binary `?v=2` frames).',
         createdAt: now.subtract(const Duration(hours: 2, minutes: 9)),
+        editedAt: now.subtract(const Duration(hours: 2, minutes: 8)),
       ),
       YapinMessage(
         id: 'msg-3',
         channelId: 'ch-general',
         authorId: mayaId,
         content:
-            'Try hovering any message to reply, react, or edit your own messages. Press Enter to send and Shift+Enter for a newline.',
+            'Hover any message to reply, react, or edit your own messages. Press **Enter** to send and **Shift+Enter** for a newline.',
         createdAt: now.subtract(const Duration(minutes: 38)),
         replyToId: 'msg-1',
       ),
@@ -576,7 +584,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-general',
         authorId: botId,
         content:
-            'Tip: sign out from the bottom-left rail whenever you want to switch to the embedded Yapin\' browser login window.',
+            'Sign in via the native macOS browser window whenever you want to connect your live Yapin\' account (`yapper-e2ee` voice arrives in Phase 2).',
         createdAt: now.subtract(const Duration(minutes: 2)),
       ),
     ];
@@ -708,13 +716,38 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       memberNicknames: const <String, Map<String, String>>{
         s1: <String, String>{samId: 'Sam (SQL)'},
       },
-      rolesByServer: const <String, List<Map<String, dynamic>>>{},
+      rolesByServer: const <String, List<YapinRole>>{
+        s1: <YapinRole>[
+          YapinRole(
+            id: 'role-staff',
+            serverId: s1,
+            name: 'Piko Staff',
+            color: '#60A5FA',
+            position: 30,
+          ),
+          YapinRole(
+            id: 'role-mod',
+            serverId: s1,
+            name: 'Moderator',
+            color: '#34D399',
+            position: 20,
+          ),
+        ],
+      },
+      memberRolesByServer: const <String, Map<String, List<String>>>{
+        s1: <String, List<String>>{
+          alexId: <String>['role-staff'],
+          mayaId: <String>['role-staff'],
+          samId: <String>['role-mod'],
+        },
+      },
       friends: const <String, String>{
         alexId: 'accepted',
         mayaId: 'accepted',
       },
       blockedIds: const <String>{},
       unreadByChannel: const <String, int>{
+        'ch-general': 3,
         'ch-protocol': 2,
         'dm-alex': 1,
       },

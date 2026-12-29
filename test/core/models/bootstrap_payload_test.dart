@@ -41,8 +41,22 @@ void main() {
             <String, dynamic>{'id': 'cat-1', 'server_id': 's-1', 'name': 'One', 'position': 1},
           ],
           'channels': <Map<String, dynamic>>[
-            <String, dynamic>{'id': 'c-2', 'server_id': 's-1', 'kind': 'text', 'name': 'random', 'position': 2},
-            <String, dynamic>{'id': 'c-1', 'server_id': 's-1', 'kind': 'text', 'name': 'general', 'position': 0},
+            <String, dynamic>{
+              'id': 'c-2',
+              'server_id': 's-1',
+              'kind': 'text',
+              'name': 'random',
+              'position': 2,
+              'guidelines': 'Off-topic chats',
+            },
+            <String, dynamic>{
+              'id': 'c-1',
+              'server_id': 's-1',
+              'kind': 'text',
+              'name': 'general',
+              'position': 0,
+              'topic': 'Main discussion',
+            },
           ],
           'members': <String, dynamic>{
             's-1': <List<dynamic>>[
@@ -51,7 +65,12 @@ void main() {
             ],
           },
           'roles': <Map<String, dynamic>>[
-            <String, dynamic>{'id': 'r-1', 'server_id': 's-1', 'name': 'Admin'},
+            <String, dynamic>{'id': 'r-low', 'server_id': 's-1', 'name': 'Mod', 'color': '#34D399', 'position': 5},
+            <String, dynamic>{'id': 'r-high', 'server_id': 's-1', 'name': 'Staff', 'color': '#60A5FA', 'position': 20},
+          ],
+          'member_roles': <List<String>>[
+            <String>['s-1', 'u-2', 'r-low'],
+            <String>['s-1', 'u-2', 'r-high'],
           ],
           'friends': <List<String>>[
             <String>['u-me', 'u-2', 'accepted'],
@@ -75,6 +94,11 @@ void main() {
       expect(payload.dmChannels.single.memberIds, <String>['u-me', 'u-2']);
       expect(payload.categories.map((c) => c.id).toList(), <String>['cat-1', 'cat-2']);
       expect(payload.channels.map((c) => c.id).toList(), <String>['c-1', 'c-2']);
+      expect(payload.channels.first.topic, 'Main discussion');
+      expect(payload.channels.last.topic, 'Off-topic chats');
+      expect(payload.rolesByServer['s-1']?.map((r) => r.id).toList(), <String>['r-high', 'r-low']);
+      expect(payload.rolesByServer['s-1']?.first.color, '#60A5FA');
+      expect(payload.memberRolesByServer['s-1']?['u-2'], <String>['r-low', 'r-high']);
       expect(payload.membersByServer['s-1'], <String>['u-me', 'u-2']);
       expect(payload.memberNicknames['s-1']?['u-2'], 'Captain Alex');
       expect(payload.friends['u-2'], 'accepted');

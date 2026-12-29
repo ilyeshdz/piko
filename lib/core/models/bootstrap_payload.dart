@@ -15,6 +15,8 @@ class BootstrapPayload {
     required this.membersByServer,
     required this.memberNicknames,
     required this.rolesByServer,
+    this.memberRolesByServer =
+        const <String, Map<String, List<String>>>{},
     required this.friends,
     required this.blockedIds,
     required this.unreadByChannel,
@@ -30,7 +32,8 @@ class BootstrapPayload {
   final List<YapinChannel> dmChannels;
   final Map<String, List<String>> membersByServer;
   final Map<String, Map<String, String>> memberNicknames;
-  final Map<String, List<Map<String, dynamic>>> rolesByServer;
+  final Map<String, List<YapinRole>> rolesByServer;
+  final Map<String, Map<String, List<String>>> memberRolesByServer;
   final Map<String, String> friends;
   final Set<String> blockedIds;
   final Map<String, int> unreadByChannel;
@@ -114,11 +117,34 @@ class BootstrapPayload {
       });
     }
 
-    final rolesByServer = <String, List<Map<String, dynamic>>>{};
-    for (final role in _listOfMaps(json['roles'])) {
-      final sid = role['server_id']?.toString() ?? '';
-      if (sid.isNotEmpty) {
-        rolesByServer.putIfAbsent(sid, () => <Map<String, dynamic>>[]).add(role);
+    final rolesByServer = <String, List<YapinRole>>{};
+    for (final rawRole in _listOfMaps(json['roles'])) {
+      final role = YapinRole.fromJson(rawRole);
+      if (role.id.isNotEmpty && role.serverId.isNotEmpty) {
+        rolesByServer
+            .putIfAbsent(role.serverId, () => <YapinRole>[])
+            .add(role);
+      }
+    }
+    for (final list in rolesByServer.values) {
+      list.sort((a, b) => b.position.compareTo(a.position));
+    }
+
+    final memberRolesByServer = <String, Map<String, List<String>>>{};
+    final rawMemberRoles = json['member_roles'];
+    if (rawMemberRoles is List) {
+      for (final entry in rawMemberRoles) {
+        if (entry is List && entry.length >= 3) {
+          final sid = entry[0]?.toString() ?? '';
+          final uid = entry[1]?.toString() ?? '';
+          final rid = entry[2]?.toString() ?? '';
+          if (sid.isNotEmpty && uid.isNotEmpty && rid.isNotEmpty) {
+            memberRolesByServer
+                .putIfAbsent(sid, () => <String, List<String>>{})
+                .putIfAbsent(uid, () => <String>[])
+                .add(rid);
+          }
+        }
       }
     }
 
@@ -183,6 +209,7 @@ class BootstrapPayload {
       membersByServer: membersByServer,
       memberNicknames: memberNicknames,
       rolesByServer: rolesByServer,
+      memberRolesByServer: memberRolesByServer,
       friends: friends,
       blockedIds: blockedIds,
       unreadByChannel: unreadByChannel,

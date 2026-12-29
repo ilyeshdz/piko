@@ -6,6 +6,7 @@ import '../../../core/models/message.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../core/realtime/realtime_models.dart';
 import '../workspace_state.dart';
+import 'message_formatters.dart';
 
 const List<String> _quickEmojis = <String>['👍', '❤️', '🚀', '😄', '✨'];
 
@@ -21,6 +22,8 @@ class ChatPane extends StatefulWidget {
     required this.onToggleReaction,
     required this.onLoadOlder,
     required this.onToggleMembers,
+    required this.onSearchChanged,
+    required this.onDismissUnreadBanner,
     required this.onTyping,
     required this.onDismissNotice,
   });
@@ -39,6 +42,8 @@ class ChatPane extends StatefulWidget {
   final Future<void> Function(String messageId, String emoji) onToggleReaction;
   final VoidCallback onLoadOlder;
   final VoidCallback onToggleMembers;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onDismissUnreadBanner;
   final VoidCallback onTyping;
   final VoidCallback onDismissNotice;
 
@@ -48,6 +53,7 @@ class ChatPane extends StatefulWidget {
 
 class _ChatPaneState extends State<ChatPane> {
   final _composerController = TextEditingController();
+  final _searchController = TextEditingController();
   final _scrollController = ScrollController();
   late final FocusNode _composerFocus;
 
@@ -68,6 +74,7 @@ class _ChatPaneState extends State<ChatPane> {
       _replyingTo = null;
       _editingMessage = null;
       _composerController.clear();
+      _searchController.clear();
     }
     final prevLen = oldWidget.state.activeMessages.length;
     final nextLen = widget.state.activeMessages.length;
@@ -86,6 +93,7 @@ class _ChatPaneState extends State<ChatPane> {
   @override
   void dispose() {
     _composerController.dispose();
+    _searchController.dispose();
     _scrollController.dispose();
     _composerFocus.dispose();
     super.dispose();
@@ -167,11 +175,14 @@ class _ChatPaneState extends State<ChatPane> {
     final colors = context.pikoColors;
     final state = widget.state;
     final channel = state.activeChannel;
-    final messages = state.activeMessages;
-    final isLoading = channel != null &&
-        state.loadingChannels.contains(channel.id);
+    final allMessages = state.activeMessages;
+    final messages = state.filteredActiveMessages;
+    final isLoading =
+        channel != null && state.loadingChannels.contains(channel.id);
     final hasMore = channel != null &&
-        (state.hasMoreByChannel[channel.id] ?? false);
+        (state.hasMoreByChannel[channel.id] ?? false) &&
+        state.messageSearchQuery.trim().isEmpty;
+    final unreadBannerCount = state.activeUnreadBannerCount;
 
     return ColoredBox(
       color: colors.chatBg,
@@ -179,18 +190,29 @@ class _ChatPaneState extends State<ChatPane> {
         children: <Widget>[
           _ChatHeader(
             state: state,
+            searchController: _searchController,
+            onSearchChanged: widget.onSearchChanged,
+            onClearSearch: () {
+              _searchController.clear();
+              widget.onSearchChanged('');
+            },
             onToggleMembers: widget.onToggleMembers,
           ),
+          if (unreadBannerCount > 0)
+            _UnreadBannerBar(
+              count: unreadBannerCount,
+              onMarkAsRead: widget.onDismissUnreadBanner,
+            ),
           if (state.noticeMessage != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
                 color: colors.accentSoft,
                 border: Border(bottom: BorderSide(color: colors.border)),
               ),
               child: Row(
                 children: <Widget>[
-                  Icon(Icons.info_outline, size: 16, color: colors.accent),
+                  Icon(Icons.info_outline, size: 15, color: colors.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -206,7 +228,7 @@ class _ChatPaneState extends State<ChatPane> {
                     onPressed: widget.onDismissNotice,
                     icon: Icon(
                       Icons.close,
-                      size: 16,
+                      size: 15,
                       color: colors.textSecondary,
                     ),
                   ),
@@ -225,83 +247,103 @@ class _ChatPaneState extends State<ChatPane> {
                     ? Center(
                         child: CircularProgressIndicator(color: colors.accent),
                       )
-                    : ListView.builder(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        itemCount: messages.length + (hasMore ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (hasMore && index == 0) {
-                            return Center(
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: TextButton(
-                                  onPressed:
-                                      isLoading ? null : widget.onLoadOlder,
-                                  child: Text(
-                                    isLoading
-                                        ? 'Loading older messages…'
-                                        : 'Load older messages',
+                    : messages.isEmpty
+                        ? Center(
+                            child: Text(
+                              state.messageSearchQuery.trim().isNotEmpty
+                                  ? 'No messages matching "${state.messageSearchQuery.trim()}".'
+                                  : 'No messages here yet.',
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            controller: _scrollController,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            itemCount: messages.length + (hasMore ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (hasMore && index == 0) {
+                                return Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: TextButton(
+                                      onPressed: isLoading
+                                          ? null
+                                          : widget.onLoadOlder,
+                                      child: Text(
+                                        isLoading
+                                            ? 'Loading older messages…'
+                                            : 'Load older messages',
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                            );
-                          }
+                                );
+                              }
 
-                          final msgIndex = hasMore ? index - 1 : index;
-                          final message = messages[msgIndex];
-                          final prev =
-                              msgIndex > 0 ? messages[msgIndex - 1] : null;
-                          final showDateHeader = prev == null ||
-                              !_sameDay(prev.createdAt, message.createdAt);
-                          final grouped = !showDateHeader &&
-                              prev.authorId == message.authorId &&
-                              message.replyToId == null &&
-                              message.createdAt
-                                      .difference(prev.createdAt)
-                                      .inMinutes <
-                                  5;
+                              final msgIndex = hasMore ? index - 1 : index;
+                              final message = messages[msgIndex];
+                              final prev =
+                                  msgIndex > 0 ? messages[msgIndex - 1] : null;
+                              final showDateHeader = prev == null ||
+                                  !_sameDay(prev.createdAt, message.createdAt);
+                              final grouped = !showDateHeader &&
+                                  prev.authorId == message.authorId &&
+                                  message.replyToId == null &&
+                                  message.createdAt
+                                          .difference(prev.createdAt)
+                                          .inMinutes <
+                                      5;
+                              final isNewDivider = showDateHeader &&
+                                  unreadBannerCount > 0 &&
+                                  msgIndex == 0;
 
-                          final replyTarget = message.replyToId != null
-                              ? messages
-                                  .where((m) => m.id == message.replyToId)
-                                  .firstOrNull
-                              : null;
+                              final replyTarget = message.replyToId != null
+                                  ? allMessages
+                                      .where((m) => m.id == message.replyToId)
+                                      .firstOrNull
+                                  : null;
 
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              if (showDateHeader)
-                                _DateDivider(date: message.createdAt),
-                              _MessageRow(
-                                message: message,
-                                grouped: grouped,
-                                isOwn: message.authorId == state.currentUserId,
-                                state: state,
-                                replyTarget: replyTarget,
-                                reactions:
-                                    state.reactionsByMessage[message.id] ??
-                                        const <YapinReaction>[],
-                                onReply: () => _startReply(message),
-                                onEdit: () => _startEdit(message),
-                                onDelete: () => widget.onDeleteMessage(
-                                  message.id,
-                                  message.channelId,
-                                ),
-                                onRetry: () => widget.onRetryMessage(
-                                  message.id,
-                                  message.channelId,
-                                ),
-                                onDiscard: () => widget.onDiscardMessage(
-                                  message.id,
-                                  message.channelId,
-                                ),
-                                onToggleReaction: (emoji) =>
-                                    widget.onToggleReaction(message.id, emoji),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  if (showDateHeader)
+                                    _DateDivider(
+                                      date: message.createdAt,
+                                      isNew: isNewDivider,
+                                    ),
+                                  _MessageRow(
+                                    message: message,
+                                    grouped: grouped,
+                                    isOwn: message.authorId ==
+                                        state.currentUserId,
+                                    state: state,
+                                    replyTarget: replyTarget,
+                                    reactions:
+                                        state.reactionsByMessage[message.id] ??
+                                            const <YapinReaction>[],
+                                    onReply: () => _startReply(message),
+                                    onEdit: () => _startEdit(message),
+                                    onDelete: () => widget.onDeleteMessage(
+                                      message.id,
+                                      message.channelId,
+                                    ),
+                                    onRetry: () => widget.onRetryMessage(
+                                      message.id,
+                                      message.channelId,
+                                    ),
+                                    onDiscard: () => widget.onDiscardMessage(
+                                      message.id,
+                                      message.channelId,
+                                    ),
+                                    onToggleReaction: (emoji) => widget
+                                        .onToggleReaction(message.id, emoji),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
           ),
           _TypingBar(users: state.activeTypingUsers),
           if (channel != null && channel.isTextLike)
@@ -339,10 +381,16 @@ class _ChatPaneState extends State<ChatPane> {
 class _ChatHeader extends StatelessWidget {
   const _ChatHeader({
     required this.state,
+    required this.searchController,
+    required this.onSearchChanged,
+    required this.onClearSearch,
     required this.onToggleMembers,
   });
 
   final WorkspaceState state;
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onClearSearch;
   final VoidCallback onToggleMembers;
 
   @override
@@ -352,13 +400,15 @@ class _ChatHeader extends StatelessWidget {
     final title = channel == null
         ? 'Piko'
         : channel.resolveTitle(state.currentUserId, state.profiles);
+    final topic = channel?.topic;
     final isConnected =
         state.connectionState == RealtimeConnectionState.connected;
 
     return Container(
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
+        color: colors.chatBg,
         border: Border(bottom: BorderSide(color: colors.border)),
       ),
       child: Row(
@@ -368,59 +418,163 @@ class _ChatHeader extends StatelessWidget {
             size: 18,
             color: colors.textMuted,
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
+          const SizedBox(width: 6),
+          Text(
+            title,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (topic != null && topic.isNotEmpty) ...<Widget>[
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 10),
+              width: 1,
+              height: 16,
+              color: colors.border,
+            ),
+            Expanded(
+              child: Text(
+                topic,
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 12.5,
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
               ),
-              overflow: TextOverflow.ellipsis,
             ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: isConnected
-                  ? colors.online.withValues(alpha: 0.14)
-                  : colors.idle.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: isConnected ? colors.online : colors.idle,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  state.isDemo
-                      ? 'Demo Mode'
-                      : (isConnected ? 'Connected' : state.connectionState.name),
-                  style: TextStyle(
-                    color: isConnected ? colors.online : colors.idle,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ] else
+            const Spacer(),
           const SizedBox(width: 8),
+          Tooltip(
+            message: 'Notifications',
+            child: Icon(
+              Icons.notifications_none_rounded,
+              size: 18,
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Tooltip(
+            message: 'Pinned messages',
+            child: Icon(
+              Icons.push_pin_outlined,
+              size: 17,
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 6),
           IconButton(
             tooltip: state.showMembers ? 'Hide members' : 'Show members',
+            visualDensity: VisualDensity.compact,
             onPressed: onToggleMembers,
             icon: Icon(
-              Icons.people_outline,
-              size: 19,
-              color: state.showMembers ? colors.accent : colors.textSecondary,
+              Icons.people_alt_rounded,
+              size: 18,
+              color: state.showMembers
+                  ? colors.textPrimary
+                  : colors.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 158,
+            height: 28,
+            child: TextField(
+              controller: searchController,
+              onChanged: onSearchChanged,
+              style: TextStyle(color: colors.textPrimary, fontSize: 12),
+              decoration: InputDecoration(
+                hintText: 'Search messages',
+                fillColor: colors.searchBg,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 15,
+                  color: colors.textMuted,
+                ),
+                suffixIcon: state.messageSearchQuery.isNotEmpty
+                    ? InkWell(
+                        onTap: onClearSearch,
+                        child: Icon(
+                          Icons.close,
+                          size: 14,
+                          color: colors.textMuted,
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: state.isDemo
+                ? 'Demo Mode (simulated realtime)'
+                : (isConnected
+                    ? 'Realtime Connected'
+                    : 'Realtime: ${state.connectionState.name}'),
+            child: Icon(
+              Icons.sync_rounded,
+              size: 17,
+              color: isConnected ? colors.online : colors.idle,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnreadBannerBar extends StatelessWidget {
+  const _UnreadBannerBar({
+    required this.count,
+    required this.onMarkAsRead,
+  });
+
+  final int count;
+  final VoidCallback onMarkAsRead;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      color: colors.unreadBannerBg,
+      child: Row(
+        children: <Widget>[
+          Text(
+            '$count new message${count == 1 ? '' : 's'}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const Spacer(),
+          InkWell(
+            onTap: onMarkAsRead,
+            borderRadius: BorderRadius.circular(4),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    'Mark as read',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(width: 4),
+                  Icon(Icons.check_rounded, size: 14, color: Colors.white),
+                ],
+              ),
             ),
           ),
         ],
@@ -430,37 +584,56 @@ class _ChatHeader extends StatelessWidget {
 }
 
 class _DateDivider extends StatelessWidget {
-  const _DateDivider({required this.date});
+  const _DateDivider({
+    required this.date,
+    this.isNew = false,
+  });
 
   final DateTime date;
+  final bool isNew;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final local = date.toLocal();
-    const months = <String>[
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    final label = '${months[local.month - 1]} ${local.day}, ${local.year}';
+    final lineColor = isNew ? colors.newDividerRed : colors.border;
+    final labelColor = isNew ? colors.newDividerRed : colors.textMuted;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: <Widget>[
-          Expanded(child: Divider(color: colors.border, height: 1)),
+          Expanded(child: Divider(color: lineColor, height: 1)),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Text(
-              label,
+              formatFullDateDivider(date),
               style: TextStyle(
-                color: colors.textMuted,
+                color: labelColor,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
-          Expanded(child: Divider(color: colors.border, height: 1)),
+          Expanded(child: Divider(color: lineColor, height: 1)),
+          if (isNew) ...<Widget>[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: colors.newDividerRed,
+                borderRadius: BorderRadius.circular(3),
+              ),
+              child: const Text(
+                'NEW',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -509,16 +682,42 @@ class _MessageRowState extends State<_MessageRow> {
     final msg = widget.message;
     final author = widget.state.profiles[msg.authorId];
     final authorName = author?.effectiveName ?? 'Unknown';
+    final serverId = widget.state.activeServerId;
+    final role = serverId != null
+        ? widget.state.primaryRoleForMember(serverId, msg.authorId)
+        : null;
+    final nameColor = parseHexColor(role?.color) ?? colors.textPrimary;
+    final avatarTint = parseHexColor(author?.accentColor) ?? colors.accent;
     final avatarUrl =
         YapinMediaUrlBuilder.resolve('avatars', author?.avatarPath);
-    final local = msg.createdAt.toLocal();
-    final timeStr =
-        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    final timeStr = formatMessageTimestamp(msg.createdAt);
 
     final groupedReactions = <String, List<YapinReaction>>{};
     for (final r in widget.reactions) {
       groupedReactions.putIfAbsent(r.emoji, () => <YapinReaction>[]).add(r);
     }
+
+    final baseStyle = TextStyle(
+      color: msg.sendStatus == MessageSendStatus.sending
+          ? colors.textMuted
+          : colors.textPrimary,
+      fontSize: 14,
+      height: 1.38,
+    );
+    final codeStyle = TextStyle(
+      color: colors.textPrimary,
+      backgroundColor: colors.codePillBg,
+      fontSize: 12.5,
+      fontFamily: 'monospace',
+      height: 1.38,
+    );
+    final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
+    final bodySpans = parseInlineMessageSpans(
+      msg.content,
+      baseStyle: baseStyle,
+      codeStyle: codeStyle,
+      boldStyle: boldStyle,
+    );
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -528,52 +727,21 @@ class _MessageRowState extends State<_MessageRow> {
         children: <Widget>[
           Container(
             padding: EdgeInsets.fromLTRB(
-              18,
+              16,
               widget.grouped ? 2 : 9,
-              18,
+              16,
               2,
             ),
             color: _hovered
-                ? colors.hoverBg.withValues(alpha: 0.45)
+                ? colors.hoverBg.withValues(alpha: 0.72)
                 : Colors.transparent,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 if (widget.replyTarget != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 48, bottom: 3),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          Icons.subdirectory_arrow_right_rounded,
-                          size: 13,
-                          color: colors.textMuted,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          widget.state.profiles[widget.replyTarget!.authorId]
-                                  ?.effectiveName ??
-                              'Unknown',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            widget.replyTarget!.content,
-                            style: TextStyle(
-                              color: colors.textMuted,
-                              fontSize: 11.5,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
-                        ),
-                      ],
-                    ),
+                  _ReplyPreview(
+                    target: widget.replyTarget!,
+                    state: widget.state,
                   ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -584,7 +752,8 @@ class _MessageRowState extends State<_MessageRow> {
                           ? const SizedBox.shrink()
                           : CircleAvatar(
                               radius: 17,
-                              backgroundColor: colors.accentSoft,
+                              backgroundColor:
+                                  avatarTint.withValues(alpha: 0.25),
                               backgroundImage: avatarUrl != null
                                   ? NetworkImage(avatarUrl)
                                   : null,
@@ -592,7 +761,7 @@ class _MessageRowState extends State<_MessageRow> {
                                   ? Text(
                                       author?.initials ?? '?',
                                       style: TextStyle(
-                                        color: colors.accent,
+                                        color: avatarTint,
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -607,20 +776,20 @@ class _MessageRowState extends State<_MessageRow> {
                         children: <Widget>[
                           if (!widget.grouped)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
+                              padding: const EdgeInsets.only(bottom: 1),
                               child: Row(
                                 children: <Widget>[
                                   Text(
                                     authorName,
                                     style: TextStyle(
-                                      color: colors.textPrimary,
+                                      color: nameColor,
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                   if (author?.badges.contains('bot') ??
                                       false) ...<Widget>[
-                                    const SizedBox(width: 6),
+                                    const SizedBox(width: 5),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 4,
@@ -628,10 +797,10 @@ class _MessageRowState extends State<_MessageRow> {
                                       ),
                                       decoration: BoxDecoration(
                                         color: colors.accent,
-                                        borderRadius: BorderRadius.circular(4),
+                                        borderRadius: BorderRadius.circular(3),
                                       ),
                                       child: const Text(
-                                        'BOT',
+                                        'APP',
                                         style: TextStyle(
                                           color: Colors.white,
                                           fontSize: 8.5,
@@ -640,7 +809,7 @@ class _MessageRowState extends State<_MessageRow> {
                                       ),
                                     ),
                                   ],
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 7),
                                   Text(
                                     timeStr,
                                     style: TextStyle(
@@ -650,7 +819,7 @@ class _MessageRowState extends State<_MessageRow> {
                                   ),
                                   if (msg.sendStatus ==
                                       MessageSendStatus.sending) ...<Widget>[
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 7),
                                     Text(
                                       'Sending…',
                                       style: TextStyle(
@@ -663,27 +832,22 @@ class _MessageRowState extends State<_MessageRow> {
                                 ],
                               ),
                             ),
-                          SelectableText(
-                            msg.content,
-                            style: TextStyle(
-                              color: msg.sendStatus == MessageSendStatus.sending
-                                  ? colors.textMuted
-                                  : colors.textPrimary,
-                              fontSize: 14,
-                              height: 1.42,
+                          SelectableText.rich(
+                            TextSpan(
+                              children: <InlineSpan>[
+                                ...bodySpans,
+                                if (msg.isEdited)
+                                  TextSpan(
+                                    text: ' (edited)',
+                                    style: TextStyle(
+                                      color: colors.textMuted,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                          if (msg.isEdited)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 1),
-                              child: Text(
-                                '(edited)',
-                                style: TextStyle(
-                                  color: colors.textMuted,
-                                  fontSize: 10.5,
-                                ),
-                              ),
-                            ),
                           if (msg.hasAttachment)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
@@ -694,7 +858,7 @@ class _MessageRowState extends State<_MessageRow> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: colors.composerBg,
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(6),
                                   border: Border.all(color: colors.border),
                                 ),
                                 child: Row(
@@ -753,45 +917,63 @@ class _MessageRowState extends State<_MessageRow> {
                             ),
                           if (groupedReactions.isNotEmpty)
                             Padding(
-                              padding: const EdgeInsets.only(top: 6, bottom: 2),
+                              padding: const EdgeInsets.only(top: 5, bottom: 2),
                               child: Wrap(
-                                spacing: 6,
+                                spacing: 5,
                                 runSpacing: 4,
-                                children: groupedReactions.entries.map((entry) {
-                                  final mine = entry.value.any(
-                                    (r) =>
-                                        r.userId == widget.state.currentUserId,
-                                  );
-                                  return InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () =>
-                                        widget.onToggleReaction(entry.key),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: mine
-                                            ? colors.accentSoft
-                                            : colors.composerBg,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: <Widget>[
+                                  ...groupedReactions.entries.map((entry) {
+                                    final mine = entry.value.any(
+                                      (r) =>
+                                          r.userId ==
+                                          widget.state.currentUserId,
+                                    );
+                                    return InkWell(
+                                      borderRadius: BorderRadius.circular(7),
+                                      onTap: () =>
+                                          widget.onToggleReaction(entry.key),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color: mine
-                                              ? colors.accent
-                                              : colors.border,
+                                              ? colors.accentSoft
+                                              : colors.composerBg,
+                                          borderRadius:
+                                              BorderRadius.circular(7),
+                                          border: Border.all(
+                                            color: mine
+                                                ? colors.accent
+                                                : colors.border,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '${entry.key} ${entry.value.length}',
+                                          style: TextStyle(
+                                            color: colors.textPrimary,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
                                       ),
-                                      child: Text(
-                                        '${entry.key} ${entry.value.length}',
-                                        style: TextStyle(
-                                          color: colors.textPrimary,
-                                          fontSize: 12,
-                                        ),
+                                    );
+                                  }),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(7),
+                                    onTap: () => widget.onToggleReaction('👍'),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(3),
+                                      child: Icon(
+                                        Icons.add_reaction_outlined,
+                                        size: 16,
+                                        color: colors.textMuted,
                                       ),
                                     ),
-                                  );
-                                }).toList(),
+                                  ),
+                                ],
                               ),
                             ),
                         ],
@@ -804,13 +986,13 @@ class _MessageRowState extends State<_MessageRow> {
           ),
           if (_hovered && msg.sendStatus == MessageSendStatus.sent)
             Positioned(
-              right: 18,
+              right: 16,
               top: -10,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 decoration: BoxDecoration(
                   color: colors.sidebarBg,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(7),
                   border: Border.all(color: colors.border),
                 ),
                 child: Row(
@@ -820,7 +1002,8 @@ class _MessageRowState extends State<_MessageRow> {
                       _HoverActionButton(
                         tooltip: 'React $emoji',
                         onTap: () => widget.onToggleReaction(emoji),
-                        child: Text(emoji, style: const TextStyle(fontSize: 13)),
+                        child:
+                            Text(emoji, style: const TextStyle(fontSize: 13)),
                       ),
                     _HoverActionButton(
                       tooltip: 'Reply',
@@ -861,6 +1044,80 @@ class _MessageRowState extends State<_MessageRow> {
   }
 }
 
+class _ReplyPreview extends StatelessWidget {
+  const _ReplyPreview({
+    required this.target,
+    required this.state,
+  });
+
+  final YapinMessage target;
+  final WorkspaceState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final profile = state.profiles[target.authorId];
+    final tint = parseHexColor(profile?.accentColor) ?? colors.accent;
+    final name = profile?.effectiveName ?? 'Unknown';
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 17, bottom: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: <Widget>[
+          Container(
+            width: 26,
+            height: 11,
+            margin: const EdgeInsets.only(right: 5),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: colors.textMuted.withValues(alpha: 0.55), width: 1.5),
+                left: BorderSide(color: colors.textMuted.withValues(alpha: 0.55), width: 1.5),
+              ),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(6),
+              ),
+            ),
+          ),
+          CircleAvatar(
+            radius: 7,
+            backgroundColor: tint.withValues(alpha: 0.3),
+            child: Text(
+              profile?.initials.substring(0, 1) ?? '?',
+              style: TextStyle(
+                color: tint,
+                fontSize: 7.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            '@$name',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              target.content,
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11.5,
+              ),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HoverActionButton extends StatelessWidget {
   const _HoverActionButton({
     required this.tooltip,
@@ -877,7 +1134,7 @@ class _HoverActionButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(5),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(5),
@@ -896,14 +1153,14 @@ class _TypingBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (users.isEmpty) {
-      return const SizedBox(height: 6);
+      return const SizedBox(height: 4);
     }
     final label = users.length == 1
         ? '${users.first} is typing...'
         : '${users.join(', ')} are typing...';
     return Container(
-      height: 22,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 18),
       alignment: Alignment.centerLeft,
       child: Text(
         label,
@@ -945,7 +1202,7 @@ class _Composer extends StatelessWidget {
     final colors = context.pikoColors;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -993,7 +1250,7 @@ class _Composer extends StatelessWidget {
               ),
             ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
               color: colors.composerBg,
               borderRadius: BorderRadius.vertical(
@@ -1007,6 +1264,14 @@ class _Composer extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 7, right: 6, left: 2),
+                  child: Icon(
+                    Icons.add_circle_outline_rounded,
+                    size: 20,
+                    color: colors.textSecondary,
+                  ),
+                ),
                 Expanded(
                   child: TextField(
                     controller: controller,
@@ -1023,14 +1288,15 @@ class _Composer extends StatelessWidget {
                       focusedBorder: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 4,
-                        vertical: 8,
+                        vertical: 9,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
                 IconButton(
-                  tooltip: editingMessage != null ? 'Save edit' : 'Send message',
+                  tooltip:
+                      editingMessage != null ? 'Save edit' : 'Send message',
+                  visualDensity: VisualDensity.compact,
                   onPressed: onSubmit,
                   icon: Icon(
                     editingMessage != null

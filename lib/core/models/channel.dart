@@ -17,6 +17,7 @@ class YapinChannel {
     this.iconPath,
     this.memberIds = const <String>[],
     this.stage = false,
+    this.topic,
   });
 
   final String id;
@@ -32,6 +33,7 @@ class YapinChannel {
   final String? iconPath;
   final List<String> memberIds;
   final bool stage;
+  final String? topic;
 
   bool get isDm => serverId == null && (kind == 'dm' || kind == 'group');
   bool get isVoice => kind == 'voice';
@@ -72,6 +74,7 @@ class YapinChannel {
     bool? isPrivate,
     bool? readOnly,
     int? position,
+    String? topic,
   }) {
     return YapinChannel(
       id: id,
@@ -87,6 +90,7 @@ class YapinChannel {
       iconPath: iconPath,
       memberIds: memberIds ?? this.memberIds,
       stage: stage,
+      topic: topic ?? this.topic,
     );
   }
 
@@ -96,6 +100,7 @@ class YapinChannel {
   }) {
     final rawPos = json['position'];
     final rawSlow = json['slowmode'];
+    final rawTopic = json['topic'] ?? json['guidelines'];
     return YapinChannel(
       id: (json['id'] ?? '').toString(),
       kind: (json['kind'] ?? 'text').toString(),
@@ -115,6 +120,9 @@ class YapinChannel {
           json['icon_path'] is String ? json['icon_path'] as String : null,
       memberIds: memberIds,
       stage: json['stage'] == true,
+      topic: rawTopic is String && rawTopic.trim().isNotEmpty
+          ? rawTopic.trim()
+          : null,
     );
   }
 }

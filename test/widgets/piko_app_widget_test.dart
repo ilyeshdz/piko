@@ -8,7 +8,9 @@ import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 
 void main() {
-  testWidgets('Full Piko desktop flow: login -> demo -> switch channel -> send -> sign out', (tester) async {
+  testWidgets(
+      'Full Piko desktop flow: login -> demo -> banner -> search -> send -> sign out',
+      (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 820));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -38,40 +40,60 @@ void main() {
 
     // Login screen assertions
     expect(find.text('Piko'), findsOneWidget);
-    expect(find.text("Sign in with Yapin' (Browser Window)"), findsOneWidget);
+    expect(find.text("Sign in with Yapin'"), findsOneWidget);
     expect(find.text('Explore Demo Workspace'), findsOneWidget);
 
-    // Expand direct login / import section
-    await tester.tap(find.text('Direct Login / Import Session'));
+    // Expand other sign-in options
+    await tester.tap(find.text('Other Sign-In Options'));
     await tester.pumpAndSettle();
+    expect(find.text('Open yapin.gg in Default Browser'), findsOneWidget);
     expect(find.text('Credentials'), findsOneWidget);
-    expect(find.text('Import Session'), findsOneWidget);
 
     // Enter Demo Workspace
     await tester.tap(find.text('Explore Demo Workspace'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Piko HQ'), findsOneWidget);
+    expect(find.text('Piko HQ'), findsWidgets);
     expect(find.text('DEMO'), findsOneWidget);
     expect(find.text('welcome'), findsWidgets);
+    expect(find.textContaining('Piko Staff—'), findsOneWidget);
 
-    // Switch channel to general
+    // Switch channel to general (has 3 unread -> triggers amber unread banner)
     await tester.tap(find.text('general').first);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Welcome to Piko!'), findsWidgets);
+    expect(find.text('3 new messages'), findsOneWidget);
+    expect(find.text('Mark as read'), findsOneWidget);
+
+    // Dismiss unread banner
+    await tester.tap(find.text('Mark as read'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 new messages'), findsNothing);
+
+    // Search messages inside the active channel
+    final searchField = find.widgetWithText(TextField, 'Search messages');
+    await tester.enterText(searchField, 'yapper-db');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Verified against', findRichText: true), findsOneWidget);
+
+    // Clear search
+    await tester.enterText(searchField, '');
+    await tester.pumpAndSettle();
 
     // Send a message
     final composer = find.byType(TextField).last;
-    await tester.enterText(composer, 'Hello from widget test!');
+    await tester.enterText(composer, 'Hello from Piko widget test!');
     await tester.tap(find.byTooltip('Send message'));
     await tester.pumpAndSettle();
-    expect(find.text('Hello from widget test!'), findsOneWidget);
+    expect(
+      find.textContaining('Hello from Piko widget test!', findRichText: true),
+      findsOneWidget,
+    );
 
-    // Toggle member list pane off and back on
-    expect(find.textContaining('ONLINE —'), findsOneWidget);
+    // Toggle member list pane off
+    expect(find.textContaining('Piko Staff—'), findsOneWidget);
     await tester.tap(find.byTooltip('Hide members'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('ONLINE —'), findsNothing);
+    expect(find.textContaining('Piko Staff—'), findsNothing);
 
     // Toggle theme mode
     await tester.tap(find.byTooltip('Light theme'));

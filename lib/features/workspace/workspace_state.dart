@@ -19,8 +19,12 @@ class WorkspaceState {
     this.dmChannels = const <YapinChannel>[],
     this.membersByServer = const <String, List<String>>{},
     this.memberNicknames = const <String, Map<String, String>>{},
+    this.rolesByServer = const <String, List<YapinRole>>{},
+    this.memberRolesByServer =
+        const <String, Map<String, List<String>>>{},
     this.presenceByUser = const <String, String>{},
     this.unreadByChannel = const <String, int>{},
+    this.unreadBannerByChannel = const <String, int>{},
     this.mentionsByChannel = const <String, int>{},
     this.mutedChannelIds = const <String>{},
     this.activeServerId,
@@ -32,6 +36,7 @@ class WorkspaceState {
     this.typingByChannel = const <String, Map<String, String>>{},
     this.showMembers = true,
     this.channelFilter = '',
+    this.messageSearchQuery = '',
     this.noticeMessage,
   });
 
@@ -48,8 +53,11 @@ class WorkspaceState {
   final List<YapinChannel> dmChannels;
   final Map<String, List<String>> membersByServer;
   final Map<String, Map<String, String>> memberNicknames;
+  final Map<String, List<YapinRole>> rolesByServer;
+  final Map<String, Map<String, List<String>>> memberRolesByServer;
   final Map<String, String> presenceByUser;
   final Map<String, int> unreadByChannel;
+  final Map<String, int> unreadBannerByChannel;
   final Map<String, int> mentionsByChannel;
   final Set<String> mutedChannelIds;
 
@@ -65,6 +73,7 @@ class WorkspaceState {
 
   final bool showMembers;
   final String channelFilter;
+  final String messageSearchQuery;
   final String? noticeMessage;
 
   YapinProfile? get currentProfile => profiles[currentUserId];
@@ -94,6 +103,43 @@ class WorkspaceState {
     final cid = activeChannelId;
     if (cid == null) return const <YapinMessage>[];
     return messagesByChannel[cid] ?? const <YapinMessage>[];
+  }
+
+  List<YapinMessage> get filteredActiveMessages {
+    final query = messageSearchQuery.trim().toLowerCase();
+    final messages = activeMessages;
+    if (query.isEmpty) return messages;
+    return messages.where((m) {
+      if (m.content.toLowerCase().contains(query)) return true;
+      final author = profiles[m.authorId]?.effectiveName.toLowerCase() ?? '';
+      return author.contains(query);
+    }).toList();
+  }
+
+  int get activeUnreadBannerCount {
+    final cid = activeChannelId;
+    if (cid == null) return 0;
+    return unreadBannerByChannel[cid] ?? 0;
+  }
+
+  YapinRole? primaryRoleForMember(String serverId, String userId) {
+    final roles = rolesByServer[serverId];
+    final assignedIds = memberRolesByServer[serverId]?[userId];
+    if (roles == null ||
+        roles.isEmpty ||
+        assignedIds == null ||
+        assignedIds.isEmpty) {
+      return null;
+    }
+    YapinRole? best;
+    for (final role in roles) {
+      if (assignedIds.contains(role.id)) {
+        if (best == null || role.position > best.position) {
+          best = role;
+        }
+      }
+    }
+    return best;
   }
 
   List<String> get activeTypingUsers {
@@ -182,8 +228,11 @@ class WorkspaceState {
     List<YapinChannel>? dmChannels,
     Map<String, List<String>>? membersByServer,
     Map<String, Map<String, String>>? memberNicknames,
+    Map<String, List<YapinRole>>? rolesByServer,
+    Map<String, Map<String, List<String>>>? memberRolesByServer,
     Map<String, String>? presenceByUser,
     Map<String, int>? unreadByChannel,
+    Map<String, int>? unreadBannerByChannel,
     Map<String, int>? mentionsByChannel,
     Set<String>? mutedChannelIds,
     Object? activeServerId = _sentinel,
@@ -195,6 +244,7 @@ class WorkspaceState {
     Map<String, Map<String, String>>? typingByChannel,
     bool? showMembers,
     String? channelFilter,
+    String? messageSearchQuery,
     String? noticeMessage,
     bool clearNotice = false,
   }) {
@@ -211,8 +261,12 @@ class WorkspaceState {
       dmChannels: dmChannels ?? this.dmChannels,
       membersByServer: membersByServer ?? this.membersByServer,
       memberNicknames: memberNicknames ?? this.memberNicknames,
+      rolesByServer: rolesByServer ?? this.rolesByServer,
+      memberRolesByServer: memberRolesByServer ?? this.memberRolesByServer,
       presenceByUser: presenceByUser ?? this.presenceByUser,
       unreadByChannel: unreadByChannel ?? this.unreadByChannel,
+      unreadBannerByChannel:
+          unreadBannerByChannel ?? this.unreadBannerByChannel,
       mentionsByChannel: mentionsByChannel ?? this.mentionsByChannel,
       mutedChannelIds: mutedChannelIds ?? this.mutedChannelIds,
       activeServerId: identical(activeServerId, _sentinel)
@@ -228,6 +282,7 @@ class WorkspaceState {
       typingByChannel: typingByChannel ?? this.typingByChannel,
       showMembers: showMembers ?? this.showMembers,
       channelFilter: channelFilter ?? this.channelFilter,
+      messageSearchQuery: messageSearchQuery ?? this.messageSearchQuery,
       noticeMessage: clearNotice ? null : (noticeMessage ?? this.noticeMessage),
     );
   }

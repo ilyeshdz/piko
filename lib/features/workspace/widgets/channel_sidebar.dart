@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/models/channel.dart';
+import '../../../core/models/server.dart';
+import '../../../core/network/yapin_media_url.dart';
 import '../../../core/realtime/realtime_models.dart';
 import '../workspace_state.dart';
 
@@ -31,51 +33,53 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
     final server = state.activeServer;
 
     return Container(
-      width: 248,
+      width: 244,
       decoration: BoxDecoration(
         color: colors.sidebarBg,
         border: Border(right: BorderSide(color: colors.border)),
       ),
       child: Column(
         children: <Widget>[
-          Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            alignment: Alignment.centerLeft,
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: colors.border)),
-            ),
-            child: Text(
-              server?.name ?? 'Direct Messages',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.2,
+          if (server != null)
+            _ServerBannerHeader(server: server)
+          else
+            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: colors.border)),
               ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-            child: SizedBox(
-              height: 34,
-              child: TextField(
-                onChanged: widget.onFilterChanged,
-                style: TextStyle(color: colors.textPrimary, fontSize: 12.5),
-                decoration: InputDecoration(
-                  hintText:
-                      server == null ? 'Filter DMs...' : 'Filter channels...',
-                  prefixIcon: Icon(
-                    Icons.search,
-                    size: 16,
-                    color: colors.textMuted,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text(
+                'Direct Messages',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-          ),
+          if (server == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              child: SizedBox(
+                height: 30,
+                child: TextField(
+                  onChanged: widget.onFilterChanged,
+                  style: TextStyle(color: colors.textPrimary, fontSize: 12.5),
+                  decoration: InputDecoration(
+                    hintText: 'Find a conversation',
+                    fillColor: colors.searchBg,
+                    prefixIcon: Icon(
+                      Icons.search,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ),
+              ),
+            ),
           Expanded(
             child: server == null
                 ? _buildDmList(context)
@@ -135,7 +139,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         channels.where((c) => c.categoryId == null).toList();
 
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
       children: <Widget>[
         for (final ch in uncategorized) _serverChannelRow(ch),
         for (final cat in categories) ...<Widget>[
@@ -149,7 +153,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   InkWell(
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(5),
                     onTap: () {
                       setState(() {
                         if (collapsed) {
@@ -160,28 +164,26 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                       });
                     },
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 12, 6, 4),
+                      padding: const EdgeInsets.fromLTRB(6, 12, 6, 4),
                       child: Row(
                         children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              cat.name,
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                           Icon(
                             collapsed
                                 ? Icons.chevron_right
                                 : Icons.expand_more,
                             size: 14,
                             color: colors.textMuted,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              cat.name.toUpperCase(),
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
                           ),
                         ],
                       ),
@@ -200,24 +202,174 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
 
   Widget _serverChannelRow(YapinChannel channel) {
     final colors = context.pikoColors;
+    final selected = widget.state.activeChannelId == channel.id;
+    final unread = widget.state.unreadByChannel[channel.id] ?? 0;
+    final isAnnouncement =
+        channel.name == 'announcements' || channel.name == 'welcome';
+
     return _ChannelRow(
       label: channel.resolveTitle(
         widget.state.currentUserId,
         widget.state.profiles,
       ),
-      selected: widget.state.activeChannelId == channel.id,
-      unreadCount: widget.state.unreadByChannel[channel.id] ?? 0,
+      selected: selected,
+      unreadCount: unread,
       isVoice: channel.isVoice,
       leading: Icon(
         channel.isVoice
             ? Icons.volume_up_rounded
-            : (channel.isPrivate ? Icons.lock_outline : Icons.tag),
-        size: 16,
-        color: widget.state.activeChannelId == channel.id
+            : channel.isPrivate
+                ? Icons.lock_outline
+                : isAnnouncement
+                    ? Icons.campaign_rounded
+                    : Icons.tag,
+        size: 17,
+        color: selected
             ? colors.textPrimary
-            : colors.textMuted,
+            : (unread > 0 ? colors.textSecondary : colors.textMuted),
       ),
       onTap: () => widget.onSelectChannel(channel.id),
+    );
+  }
+}
+
+class _ServerBannerHeader extends StatelessWidget {
+  const _ServerBannerHeader({required this.server});
+
+  final YapinServer server;
+
+  @override
+  Widget build(BuildContext context) {
+    final bannerUrl =
+        YapinMediaUrlBuilder.resolve('banners', server.bannerPath);
+
+    return SizedBox(
+      height: 122,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          if (bannerUrl != null)
+            Image.network(
+              bannerUrl,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const _GradientServerBanner(),
+            )
+          else
+            const _GradientServerBanner(),
+          // Subtle bottom vignette + centered server monogram
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  Colors.black.withValues(alpha: 0.35),
+                  Colors.black.withValues(alpha: 0.05),
+                  Colors.black.withValues(alpha: 0.32),
+                ],
+              ),
+            ),
+          ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Text(
+                        server.initials,
+                        style: const TextStyle(
+                          color: Color(0xFF14184D),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Flexible(
+                    child: Text(
+                      server.name,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Top overlay bar
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 44,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: <Widget>[
+                  const Icon(
+                    Icons.verified_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      server.name,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GradientServerBanner extends StatelessWidget {
+  const _GradientServerBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color(0xFF182266),
+            Color(0xFF3342BA),
+            Color(0xFF161D59),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -246,14 +398,14 @@ class _ChannelRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: InkWell(
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(6),
         onTap: onTap,
         child: Container(
-          height: 34,
+          height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: selected ? colors.activeItemBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Row(
             children: <Widget>[
@@ -274,30 +426,38 @@ class _ChannelRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (isVoice)
+              if (selected)
+                Icon(
+                  Icons.person_add_alt_1_outlined,
+                  size: 14,
+                  color: colors.textMuted,
+                )
+              else if (isVoice)
                 Text(
                   'SOON',
                   style: TextStyle(
                     color: colors.textMuted,
                     fontSize: 9,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
+                    letterSpacing: 0.3,
                   ),
                 )
               else if (unreadCount > 0)
                 Container(
+                  constraints: const BoxConstraints(minWidth: 16),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: colors.danger,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     unreadCount > 99 ? '99+' : '$unreadCount',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
@@ -322,18 +482,18 @@ class _PresenceAvatarMini extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     return SizedBox(
-      width: 24,
-      height: 24,
+      width: 22,
+      height: 22,
       child: Stack(
         children: <Widget>[
           CircleAvatar(
-            radius: 11,
+            radius: 10,
             backgroundColor: colors.accentSoft,
             child: Text(
               initials,
               style: TextStyle(
                 color: colors.accent,
-                fontSize: 10.5,
+                fontSize: 9.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -374,37 +534,50 @@ class _UserFooter extends StatelessWidget {
         colors.idle,
       RealtimeConnectionState.disconnected => colors.offline,
     };
-    final rtLabel = switch (state.connectionState) {
-      RealtimeConnectionState.connected =>
-        state.isDemo ? 'Demo Live' : 'Connected',
-      RealtimeConnectionState.connecting => 'Connecting…',
-      RealtimeConnectionState.authenticating => 'Authenticating…',
-      RealtimeConnectionState.reconnecting => 'Reconnecting…',
-      RealtimeConnectionState.disconnected => 'Offline',
-    };
 
     return Container(
-      height: 58,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: colors.railBg.withValues(alpha: 0.45),
+        color: colors.footerBg,
         border: Border(top: BorderSide(color: colors.border)),
       ),
       child: Row(
         children: <Widget>[
-          CircleAvatar(
-            radius: 16,
-            backgroundColor: colors.accent,
-            child: Text(
-              profile?.initials ?? 'P',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
+          SizedBox(
+            width: 32,
+            height: 32,
+            child: Stack(
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 15,
+                  backgroundColor: colors.accent,
+                  child: Text(
+                    profile?.initials ?? 'P',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: rtColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colors.footerBg, width: 2),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -414,34 +587,28 @@ class _UserFooter extends StatelessWidget {
                   profile?.effectiveName ?? 'Piko User',
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
-                Row(
-                  children: <Widget>[
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: rtColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      rtLabel,
-                      style: TextStyle(
-                        color: colors.textMuted,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
+                Text(
+                  profile?.customStatus ??
+                      (state.isDemo ? 'Demo workspace' : 'Connected'),
+                  style: TextStyle(
+                    color: colors.textMuted,
+                    fontSize: 11,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
+          Icon(Icons.mic_rounded, size: 17, color: colors.textMuted),
+          const SizedBox(width: 10),
+          Icon(Icons.volume_up_rounded, size: 17, color: colors.textMuted),
+          const SizedBox(width: 10),
+          Icon(Icons.settings_rounded, size: 17, color: colors.textMuted),
         ],
       ),
     );

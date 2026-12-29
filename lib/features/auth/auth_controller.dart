@@ -6,6 +6,7 @@ import '../../core/auth/session_models.dart';
 import '../../core/auth/session_storage.dart';
 import '../../core/auth/yapin_auth_client.dart';
 import '../../core/auth/yapper_storage_codec.dart';
+import '../../core/platform/native_browser_bridge.dart';
 
 enum AuthStatus {
   initializing,
@@ -59,6 +60,10 @@ final sessionStorageProvider = Provider<SessionStorage>(
 
 final yapinAuthClientProvider = Provider<YapinAuthClient>(
   (ref) => YapinAuthClient(),
+);
+
+final nativeBrowserBridgeProvider = Provider<NativeBrowserBridge>(
+  (ref) => NativeBrowserBridge(),
 );
 
 final authClockProvider = Provider<DateTime Function()>(

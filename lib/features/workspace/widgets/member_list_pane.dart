@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/models/server.dart';
 import '../workspace_state.dart';
+import 'message_formatters.dart';
 
 class MemberListPane extends StatelessWidget {
   const MemberListPane({super.key, required this.state});
@@ -12,24 +14,44 @@ class MemberListPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final memberIds = state.activeMemberIds;
-    final nicknames = state.activeServerId != null
-        ? (state.memberNicknames[state.activeServerId!] ??
-            const <String, String>{})
+    final serverId = state.activeServerId;
+    final nicknames = serverId != null
+        ? (state.memberNicknames[serverId] ?? const <String, String>{})
         : const <String, String>{};
 
-    final online = <String>[];
+    final roleGroups = <String, _RoleGroup>{};
+    final onlineNoRole = <String>[];
     final offline = <String>[];
+
     for (final uid in memberIds) {
       final status = state.presenceByUser[uid];
-      if (status == 'online' || status == 'idle' || status == 'dnd') {
-        online.add(uid);
-      } else {
+      final isOnline =
+          status == 'online' || status == 'idle' || status == 'dnd';
+      if (!isOnline) {
         offline.add(uid);
+        continue;
+      }
+
+      final role =
+          serverId != null ? state.primaryRoleForMember(serverId, uid) : null;
+      if (role != null) {
+        roleGroups
+            .putIfAbsent(
+              role.id,
+              () => _RoleGroup(role: role, members: <String>[]),
+            )
+            .members
+            .add(uid);
+      } else {
+        onlineNoRole.add(uid);
       }
     }
 
+    final sortedRoleGroups = roleGroups.values.toList()
+      ..sort((a, b) => b.role.position.compareTo(a.role.position));
+
     return Container(
-      width: 232,
+      width: 236,
       decoration: BoxDecoration(
         color: colors.sidebarBg,
         border: Border(left: BorderSide(color: colors.border)),
@@ -37,55 +59,115 @@ class MemberListPane extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         children: <Widget>[
-          _SectionLabel(label: 'ONLINE — ${online.length}'),
-          for (final uid in online)
-            _MemberRow(
-              name: nicknames[uid] ??
-                  state.profiles[uid]?.effectiveName ??
-                  uid,
-              initials: state.profiles[uid]?.initials ?? '?',
-              subtitle: state.profiles[uid]?.customStatus,
-              status: state.presenceByUser[uid],
-              isBot:
-                  state.profiles[uid]?.badges.contains('bot') ?? false,
+          for (final group in sortedRoleGroups) ...<Widget>[
+            _SectionHeader(
+              label: '${group.role.name}—${group.members.length}',
+              showRoleIcon: true,
             ),
-          const SizedBox(height: 16),
-          _SectionLabel(label: 'OFFLINE — ${offline.length}'),
-          for (final uid in offline)
-            _MemberRow(
-              name: nicknames[uid] ??
-                  state.profiles[uid]?.effectiveName ??
-                  uid,
-              initials: state.profiles[uid]?.initials ?? '?',
-              subtitle: state.profiles[uid]?.customStatus,
-              status: 'off',
-              isBot:
-                  state.profiles[uid]?.badges.contains('bot') ?? false,
-              dimmed: true,
-            ),
+            for (final uid in group.members)
+              _buildMemberRow(
+                uid: uid,
+                name: nicknames[uid] ??
+                    state.profiles[uid]?.effectiveName ??
+                    uid,
+                status: state.presenceByUser[uid],
+                roleColor: parseHexColor(group.role.color),
+              ),
+            const SizedBox(height: 14),
+          ],
+          if (onlineNoRole.isNotEmpty) ...<Widget>[
+            _SectionHeader(label: 'Online—${onlineNoRole.length}'),
+            for (final uid in onlineNoRole)
+              _buildMemberRow(
+                uid: uid,
+                name: nicknames[uid] ??
+                    state.profiles[uid]?.effectiveName ??
+                    uid,
+                status: state.presenceByUser[uid],
+              ),
+            const SizedBox(height: 14),
+          ],
+          if (offline.isNotEmpty) ...<Widget>[
+            _SectionHeader(label: 'Offline—${offline.length}'),
+            for (final uid in offline)
+              _buildMemberRow(
+                uid: uid,
+                name: nicknames[uid] ??
+                    state.profiles[uid]?.effectiveName ??
+                    uid,
+                status: 'off',
+                dimmed: true,
+              ),
+          ],
         ],
       ),
     );
   }
+
+  Widget _buildMemberRow({
+    required String uid,
+    required String name,
+    required String? status,
+    Color? roleColor,
+    bool dimmed = false,
+  }) {
+    final profile = state.profiles[uid];
+    return _MemberRow(
+      name: name,
+      initials: profile?.initials ?? '?',
+      subtitle: profile?.customStatus,
+      status: status,
+      roleColor: roleColor,
+      avatarColor: parseHexColor(profile?.accentColor),
+      isBot: profile?.badges.contains('bot') ?? false,
+      dimmed: dimmed,
+    );
+  }
 }
 
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.label});
+class _RoleGroup {
+  _RoleGroup({required this.role, required this.members});
+
+  final YapinRole role;
+  final List<String> members;
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.label,
+    this.showRoleIcon = false,
+  });
 
   final String label;
+  final bool showRoleIcon;
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.pikoColors;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: context.pikoColors.textMuted,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.6,
-        ),
+      padding: const EdgeInsets.fromLTRB(6, 0, 6, 5),
+      child: Row(
+        children: <Widget>[
+          if (showRoleIcon) ...<Widget>[
+            Icon(
+              Icons.shield_outlined,
+              size: 12,
+              color: colors.textMuted,
+            ),
+            const SizedBox(width: 4),
+          ],
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -97,6 +179,8 @@ class _MemberRow extends StatelessWidget {
     required this.initials,
     required this.status,
     this.subtitle,
+    this.roleColor,
+    this.avatarColor,
     this.isBot = false,
     this.dimmed = false,
   });
@@ -105,16 +189,20 @@ class _MemberRow extends StatelessWidget {
   final String initials;
   final String? subtitle;
   final String? status;
+  final Color? roleColor;
+  final Color? avatarColor;
   final bool isBot;
   final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final tint = avatarColor ?? colors.accent;
+
     return Opacity(
-      opacity: dimmed ? 0.55 : 1,
+      opacity: dimmed ? 0.5 : 1,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
           children: <Widget>[
             SizedBox(
@@ -124,11 +212,11 @@ class _MemberRow extends StatelessWidget {
                 children: <Widget>[
                   CircleAvatar(
                     radius: 15,
-                    backgroundColor: colors.accentSoft,
+                    backgroundColor: tint.withValues(alpha: 0.25),
                     child: Text(
                       initials,
                       style: TextStyle(
-                        color: colors.accent,
+                        color: tint,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -161,9 +249,9 @@ class _MemberRow extends StatelessWidget {
                         child: Text(
                           name,
                           style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+                            color: roleColor ?? colors.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -180,7 +268,7 @@ class _MemberRow extends StatelessWidget {
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: const Text(
-                            'BOT',
+                            'APP',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 8.5,

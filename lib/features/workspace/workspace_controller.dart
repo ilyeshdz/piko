@@ -141,6 +141,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         dmChannels: payload.dmChannels,
         membersByServer: payload.membersByServer,
         memberNicknames: payload.memberNicknames,
+        rolesByServer: payload.rolesByServer,
+        memberRolesByServer: payload.memberRolesByServer,
         unreadByChannel: payload.unreadByChannel,
         mentionsByChannel: payload.mentionsByChannel,
         mutedChannelIds: payload.mutedChannelIds,
@@ -200,6 +202,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     state = state.copyWith(
       activeServerId: serverId,
       activeChannelId: nextChannelId,
+      messageSearchQuery: '',
       clearNotice: true,
     );
     _syncTopics();
@@ -230,6 +233,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     state = state.copyWith(
       activeServerId: channel.serverId,
       activeChannelId: channel.id,
+      messageSearchQuery: '',
       clearNotice: true,
     );
     _syncTopics();
@@ -239,11 +243,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   Future<void> _openAndMarkRead(String channelId) async {
     final unread = Map<String, int>.from(state.unreadByChannel);
     final mentions = Map<String, int>.from(state.mentionsByChannel);
-    final hadUnread = unread.remove(channelId) != null;
+    final prevCount = unread.remove(channelId);
     mentions.remove(channelId);
-    if (hadUnread) {
+    if (prevCount != null && prevCount > 0) {
+      final banners = Map<String, int>.from(state.unreadBannerByChannel)
+        ..[channelId] = prevCount;
       state = state.copyWith(
         unreadByChannel: unread,
+        unreadBannerByChannel: banners,
         mentionsByChannel: mentions,
       );
       final repo = _repo;
@@ -336,6 +343,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null || channelId == null || content.isEmpty) return;
 
     final tempId = _uuid.v4();
+    if (state.unreadBannerByChannel.containsKey(channelId)) {
+      final banners = Map<String, int>.from(state.unreadBannerByChannel)
+        ..remove(channelId);
+      state = state.copyWith(unreadBannerByChannel: banners);
+    }
     final optimistic = YapinMessage(
       id: tempId,
       channelId: channelId,
@@ -500,6 +512,18 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
   void setChannelFilter(String query) {
     state = state.copyWith(channelFilter: query);
+  }
+
+  void setMessageSearchQuery(String query) {
+    state = state.copyWith(messageSearchQuery: query);
+  }
+
+  void dismissUnreadBanner([String? channelIdOverride]) {
+    final cid = channelIdOverride ?? state.activeChannelId;
+    if (cid == null || !state.unreadBannerByChannel.containsKey(cid)) return;
+    final banners = Map<String, int>.from(state.unreadBannerByChannel)
+      ..remove(cid);
+    state = state.copyWith(unreadBannerByChannel: banners);
   }
 
   void toggleMembersPane() {

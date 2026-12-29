@@ -54,7 +54,17 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
         's1': <String>['u-me', 'u-2'],
       },
       memberNicknames: const <String, Map<String, String>>{},
-      rolesByServer: const <String, List<Map<String, dynamic>>>{},
+      rolesByServer: const <String, List<YapinRole>>{
+        's1': <YapinRole>[
+          YapinRole(id: 'r-staff', serverId: 's1', name: 'Staff', color: '#60A5FA', position: 20),
+          YapinRole(id: 'r-mod', serverId: 's1', name: 'Mod', color: '#34D399', position: 10),
+        ],
+      },
+      memberRolesByServer: const <String, Map<String, List<String>>>{
+        's1': <String, List<String>>{
+          'u-2': <String>['r-mod', 'r-staff'],
+        },
+      },
       friends: const <String, String>{'u-2': 'accepted'},
       blockedIds: const <String>{},
       unreadByChannel: const <String, int>{'c2': 3},
@@ -206,13 +216,28 @@ void main() {
     expect(container.read(workspaceControllerProvider).activeChannelId, 'c1');
     expect(container.read(workspaceControllerProvider).noticeMessage, contains('Phase 2'));
 
-    // Switching to unread channel marks it read
+    // Switching to unread channel marks it read and populates unread banner
     await container.read(workspaceControllerProvider.notifier).selectChannel('c2');
     state = container.read(workspaceControllerProvider);
     expect(state.activeChannelId, 'c2');
     expect(state.unreadByChannel.containsKey('c2'), isFalse);
+    expect(state.activeUnreadBannerCount, 3);
     expect(fakeRepo.markedRead, contains('c2'));
     expect(fakeRepo.lastTopics, contains('chan:c2'));
+
+    // Primary role picks highest position role
+    expect(state.primaryRoleForMember('s1', 'u-2')?.name, 'Staff');
+
+    // Dismissing unread banner clears it
+    container.read(workspaceControllerProvider.notifier).dismissUnreadBanner();
+    expect(container.read(workspaceControllerProvider).activeUnreadBannerCount, 0);
+
+    // Search query filters active messages by content or author
+    container.read(workspaceControllerProvider.notifier).setMessageSearchQuery('alex');
+    expect(container.read(workspaceControllerProvider).filteredActiveMessages, hasLength(1));
+    container.read(workspaceControllerProvider.notifier).setMessageSearchQuery('nonexistent');
+    expect(container.read(workspaceControllerProvider).filteredActiveMessages, isEmpty);
+    container.read(workspaceControllerProvider.notifier).setMessageSearchQuery('');
   });
 
   test('supports optimistic send, failure retry, discard, edit, delete, reactions', () async {

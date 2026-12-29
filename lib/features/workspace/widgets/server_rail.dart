@@ -33,14 +33,14 @@ class ServerRail extends StatelessWidget {
     final colors = context.pikoColors;
 
     return Container(
-      width: 68,
+      width: 60,
       decoration: BoxDecoration(
         color: colors.railBg,
         border: Border(right: BorderSide(color: colors.border)),
       ),
       child: Column(
         children: <Widget>[
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _RailTile(
             tooltip: 'Direct Messages',
             selected: activeServerId == null,
@@ -48,14 +48,14 @@ class ServerRail extends StatelessWidget {
             onTap: () => onSelectServer(null),
             child: Icon(
               Icons.chat_bubble_rounded,
-              size: 20,
+              size: 18,
               color: activeServerId == null
                   ? Colors.white
                   : colors.textSecondary,
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Divider(height: 1, color: colors.border),
           ),
           Expanded(
@@ -76,11 +76,11 @@ class ServerRail extends StatelessWidget {
                   child: iconUrl != null
                       ? ClipRRect(
                           borderRadius:
-                              BorderRadius.circular(selected ? 14 : 22),
+                              BorderRadius.circular(selected ? 12 : 20),
                           child: Image.network(
                             iconUrl,
-                            width: 44,
-                            height: 44,
+                            width: 40,
+                            height: 40,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Center(
                               child: Text(
@@ -90,7 +90,7 @@ class ServerRail extends StatelessWidget {
                                       ? Colors.white
                                       : colors.textPrimary,
                                   fontWeight: FontWeight.w700,
-                                  fontSize: 14,
+                                  fontSize: 13,
                                 ),
                               ),
                             ),
@@ -103,7 +103,7 @@ class ServerRail extends StatelessWidget {
                               color:
                                   selected ? Colors.white : colors.textPrimary,
                               fontWeight: FontWeight.w700,
-                              fontSize: 14,
+                              fontSize: 13,
                             ),
                           ),
                         ),
@@ -113,26 +113,24 @@ class ServerRail extends StatelessWidget {
           ),
           if (isDemo)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: 6),
               child: Tooltip(
                 message: 'Running with local demo data',
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: colors.accentSoft,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: colors.accent.withValues(alpha: 0.45),
-                    ),
+                    color: colors.activeItemBg,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: colors.border),
                   ),
                   child: Text(
                     'DEMO',
                     style: TextStyle(
-                      color: colors.accent,
-                      fontSize: 9.5,
+                      color: colors.textSecondary,
+                      fontSize: 8.5,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
+                      letterSpacing: 0.4,
                     ),
                   ),
                 ),
@@ -140,25 +138,27 @@ class ServerRail extends StatelessWidget {
             ),
           IconButton(
             tooltip: isDarkMode ? 'Light theme' : 'Dark theme',
+            visualDensity: VisualDensity.compact,
             onPressed: onToggleTheme,
             icon: Icon(
               isDarkMode
                   ? Icons.light_mode_outlined
                   : Icons.dark_mode_outlined,
-              size: 19,
+              size: 18,
               color: colors.textSecondary,
             ),
           ),
           IconButton(
             tooltip: 'Sign out',
+            visualDensity: VisualDensity.compact,
             onPressed: onSignOut,
             icon: Icon(
               Icons.logout_rounded,
-              size: 19,
+              size: 18,
               color: colors.textSecondary,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
       ),
     );
@@ -187,18 +187,18 @@ class _RailTile extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: SizedBox(
-        height: 44,
+        height: 40,
         child: Stack(
           alignment: Alignment.center,
           children: <Widget>[
             Positioned(
               left: 0,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
+                duration: const Duration(milliseconds: 140),
                 width: 4,
-                height: selected ? 30 : (unreadCount > 0 ? 10 : 0),
+                height: selected ? 32 : (unreadCount > 0 ? 8 : 0),
                 decoration: BoxDecoration(
-                  color: colors.accent,
+                  color: selected ? Colors.white : colors.textSecondary,
                   borderRadius: const BorderRadius.horizontal(
                     right: Radius.circular(4),
                   ),
@@ -206,40 +206,39 @@ class _RailTile extends StatelessWidget {
               ),
             ),
             InkWell(
-              borderRadius: BorderRadius.circular(selected ? 14 : 22),
+              borderRadius: BorderRadius.circular(selected ? 12 : 20),
               onTap: onTap,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 44,
-                height: 44,
+                duration: const Duration(milliseconds: 140),
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: selected ? colors.accent : colors.composerBg,
-                  borderRadius: BorderRadius.circular(selected ? 14 : 22),
-                  border: Border.all(
-                    color: selected ? colors.accent : colors.border,
-                  ),
+                  borderRadius: BorderRadius.circular(selected ? 12 : 20),
                 ),
                 child: child,
               ),
             ),
             if (unreadCount > 0 && !selected)
               Positioned(
-                right: 9,
+                right: 7,
                 bottom: 0,
                 child: Container(
+                  constraints: const BoxConstraints(minWidth: 16),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: colors.danger,
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: colors.railBg, width: 1.5),
                   ),
                   child: Text(
                     unreadCount > 99 ? '99+' : '$unreadCount',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
