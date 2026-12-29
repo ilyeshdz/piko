@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/bootstrap_payload.dart';
 import '../models/channel.dart';
+import '../models/emoji.dart';
 import '../models/message.dart';
 import '../models/profile.dart';
 import '../models/server.dart';
@@ -75,6 +76,10 @@ abstract class WorkspaceRepository {
     String? name,
     String? description,
   });
+  Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids);
+  Future<YapinInviteCard?> fetchInviteCard(String code);
+  Future<String> joinServerByInvite(String code);
+  Future<void> pressMessageButton(String messageId, String customId);
 
   Stream<RealtimeEvent> get liveEvents;
   Stream<RealtimeConnectionState> get connectionStates;
@@ -530,6 +535,61 @@ class LiveYapinRepository implements WorkspaceRepository {
       body: body,
       queryParameters: <String, dynamic>{'id': 'eq.$serverId'},
       headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+  }
+
+  @override
+  Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async {
+    final unique = ids.where((id) => id.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) return const <YapinEmoji>[];
+    final out = <YapinEmoji>[];
+    for (var i = 0; i < unique.length; i += 80) {
+      final chunk = unique.sublist(
+        i,
+        i + 80 > unique.length ? unique.length : i + 80,
+      );
+      final raw = await httpClient.rpc(
+        'emojis_by_ids',
+        params: <String, dynamic>{'ids': chunk},
+      );
+      if (raw is List) {
+        for (final row in raw) {
+          if (row is Map) {
+            out.add(YapinEmoji.fromJson(Map<String, dynamic>.from(row)));
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<YapinInviteCard?> fetchInviteCard(String code) async {
+    final raw = await httpClient.rpc(
+      'invite_card',
+      params: <String, dynamic>{'invite_code': code},
+    );
+    if (raw is Map && raw.isNotEmpty) {
+      return YapinInviteCard.fromJson(code, Map<String, dynamic>.from(raw));
+    }
+    return null;
+  }
+
+  @override
+  Future<String> joinServerByInvite(String code) async {
+    final raw = await httpClient.rpc(
+      'join_server',
+      params: <String, dynamic>{'invite_code': code},
+    );
+    if (raw is String && raw.isNotEmpty) return raw;
+    throw const YapinApiException('Could not join server.');
+  }
+
+  @override
+  Future<void> pressMessageButton(String messageId, String customId) async {
+    await httpClient.rpc(
+      'press_button',
+      params: <String, dynamic>{'mid': messageId, 'button': customId},
     );
   }
 
@@ -1068,8 +1128,50 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         channelId: 'ch-welcome',
         authorId: priyaId,
         content:
-            'Roadmap: (1) Turnstile native auth window, (2) R2 media upload + `/api/media/scan`, (3) LiveKit voice with `yapper-e2ee`.',
+            'Hey <@$demoUserId>, check out <#ch-general> or share https://www.yapin.gg/invite/piko-demo!',
         createdAt: now.subtract(const Duration(minutes: 4)),
+      ),
+      YapinMessage(
+        id: 'msg-w3',
+        channelId: 'ch-welcome',
+        authorId: botId,
+        content: '',
+        createdAt: now.subtract(const Duration(minutes: 2)),
+        webhook: const YapinWebhookInfo(
+          id: 'wh-build',
+          name: 'Piko Build Bot',
+        ),
+        embeds: <YapinEmbed>[
+          YapinEmbed(
+            title: '🚀 Piko Desktop · Repository update',
+            url: 'https://github.com/ilyeshdz/piko',
+            description: 'Native desktop shell synced with **Yapin\'** backend.',
+            color: '#EA580C',
+            fields: const <YapinEmbedField>[
+              YapinEmbedField(name: 'Repository', value: 'ilyeshdz/piko', inline: true),
+              YapinEmbedField(name: 'Ref', value: 'branch: main', inline: true),
+              YapinEmbedField(name: 'Status', value: 'All tests green', inline: true),
+            ],
+            footerText: 'Piko Build Bot · GitHub push notifications',
+            timestamp: now.subtract(const Duration(minutes: 2)),
+          ),
+        ],
+        components: const <YapinComponentRow>[
+          YapinComponentRow(
+            buttons: <YapinComponentButton>[
+              YapinComponentButton(
+                label: 'Open Repo',
+                style: 'link',
+                url: 'https://github.com/ilyeshdz/piko',
+              ),
+              YapinComponentButton(
+                label: 'Acknowledge',
+                style: 'primary',
+                customId: 'ack-build',
+              ),
+            ],
+          ),
+        ],
       ),
     ];
 
@@ -1552,6 +1654,29 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String? name,
     String? description,
   }) async {}
+
+  @override
+  Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async =>
+      const <YapinEmoji>[];
+
+  @override
+  Future<YapinInviteCard?> fetchInviteCard(String code) async {
+    return YapinInviteCard(
+      code: code,
+      serverId: 'srv-piko-hq',
+      name: 'Piko HQ',
+      memberCount: 128,
+      onlineCount: 42,
+      alreadyMember: true,
+      partner: true,
+    );
+  }
+
+  @override
+  Future<String> joinServerByInvite(String code) async => 'srv-piko-hq';
+
+  @override
+  Future<void> pressMessageButton(String messageId, String customId) async {}
 
   @override
   Stream<RealtimeEvent> get liveEvents => _events.stream;

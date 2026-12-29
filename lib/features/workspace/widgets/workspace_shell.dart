@@ -428,6 +428,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               onSearchChanged: controller.setMessageSearchQuery,
               onDismissUnreadBanner: controller.dismissUnreadBanner,
               onAuthorTap: openMemberCard,
+              onChannelMentionTap: (cid) => controller.selectChannel(cid),
+              onLinkTap: (url) =>
+                  ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+              onPressButton: controller.pressMessageButton,
+              onJoinInvite: controller.joinServerByInvite,
               onOpenQuickSwitcher: _toggleQuickSwitcher,
               onTyping: controller.notifyTyping,
               onDismissNotice: controller.dismissNotice,

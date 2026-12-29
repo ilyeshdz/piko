@@ -1,4 +1,5 @@
 import 'channel.dart';
+import 'emoji.dart';
 import 'message.dart';
 import 'profile.dart';
 import 'server.dart';
@@ -23,6 +24,7 @@ class BootstrapPayload {
     required this.mentionsByChannel,
     required this.mutedChannelIds,
     this.mutedServerIds = const <String>{},
+    this.emojis = const <YapinEmoji>[],
     required this.featureFlags,
   });
 
@@ -41,6 +43,7 @@ class BootstrapPayload {
   final Map<String, int> mentionsByChannel;
   final Set<String> mutedChannelIds;
   final Set<String> mutedServerIds;
+  final List<YapinEmoji> emojis;
   final Set<String> featureFlags;
 
   factory BootstrapPayload.fromJson(
@@ -209,6 +212,11 @@ class BootstrapPayload {
       mutedServerIds.addAll((json['server_mutes'] as List).whereType<String>());
     }
 
+    final emojis = unpackTable(json['emojis'])
+        .map(YapinEmoji.fromJson)
+        .where((e) => e.id.isNotEmpty)
+        .toList();
+
     final featureFlags = <String>{};
     final rawFlags = json['flags'];
     if (rawFlags is Map) {
@@ -249,6 +257,7 @@ class BootstrapPayload {
       mentionsByChannel: mentionsByChannel,
       mutedChannelIds: mutedChannelIds,
       mutedServerIds: mutedServerIds,
+      emojis: emojis,
       featureFlags: featureFlags,
     );
   }

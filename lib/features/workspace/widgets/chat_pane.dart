@@ -2,10 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/message.dart';
+import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
+import 'message_embeds.dart';
 import 'message_formatters.dart';
+import 'rich_text_renderer.dart';
 
 const List<String> _quickEmojis = <String>['👍', '❤️', '🚀', '😄', '✨'];
 
@@ -29,6 +32,10 @@ class ChatPane extends StatefulWidget {
     required this.onSearchChanged,
     required this.onDismissUnreadBanner,
     required this.onAuthorTap,
+    required this.onChannelMentionTap,
+    required this.onLinkTap,
+    required this.onPressButton,
+    required this.onJoinInvite,
     required this.onOpenQuickSwitcher,
     required this.onTyping,
     required this.onDismissNotice,
@@ -58,6 +65,10 @@ class ChatPane extends StatefulWidget {
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onDismissUnreadBanner;
   final void Function(String userId, Offset globalPosition) onAuthorTap;
+  final ValueChanged<String> onChannelMentionTap;
+  final ValueChanged<String> onLinkTap;
+  final Future<void> Function(String messageId, String customId) onPressButton;
+  final ValueChanged<String> onJoinInvite;
   final VoidCallback onOpenQuickSwitcher;
   final VoidCallback onTyping;
   final VoidCallback onDismissNotice;
@@ -477,6 +488,12 @@ class _ChatPaneState extends State<ChatPane> {
                                       message.authorId,
                                       pos,
                                     ),
+                                    onUserMentionTap: widget.onAuthorTap,
+                                    onChannelMentionTap:
+                                        widget.onChannelMentionTap,
+                                    onLinkTap: widget.onLinkTap,
+                                    onPressButton: widget.onPressButton,
+                                    onJoinInvite: widget.onJoinInvite,
                                     onReply: () => _startReply(message),
                                     onEdit: () => _startEdit(message),
                                     onDelete: () => widget.onDeleteMessage(
@@ -819,6 +836,11 @@ class _MessageRow extends StatefulWidget {
     required this.replyTarget,
     required this.reactions,
     required this.onAuthorTap,
+    required this.onUserMentionTap,
+    required this.onChannelMentionTap,
+    required this.onLinkTap,
+    required this.onPressButton,
+    required this.onJoinInvite,
     required this.onReply,
     required this.onEdit,
     required this.onDelete,
@@ -835,6 +857,11 @@ class _MessageRow extends StatefulWidget {
   final YapinMessage? replyTarget;
   final List<YapinReaction> reactions;
   final ValueChanged<Offset> onAuthorTap;
+  final void Function(String userId, Offset position) onUserMentionTap;
+  final ValueChanged<String> onChannelMentionTap;
+  final ValueChanged<String> onLinkTap;
+  final Future<void> Function(String messageId, String customId) onPressButton;
+  final ValueChanged<String> onJoinInvite;
   final VoidCallback onReply;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -853,18 +880,26 @@ class _MessageRowState extends State<_MessageRow> {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final msg = widget.message;
-    final author = widget.state.profiles[msg.authorId];
-    final authorName = author?.effectiveName ?? 'Unknown';
+    final webhook = msg.webhook;
+    final author = webhook == null ? widget.state.profiles[msg.authorId] : null;
+    final authorName = webhook?.name ?? author?.effectiveName ?? 'Unknown';
     final serverId =
         widget.state.activeServerId ?? widget.state.activeChannel?.serverId;
-    final role = serverId != null
+    final role = webhook == null && serverId != null
         ? widget.state.primaryRoleForMember(serverId, msg.authorId)
         : null;
     final nameColor = parseHexColor(role?.color) ?? colors.textPrimary;
     final avatarTint = parseHexColor(author?.accentColor) ?? colors.accent;
-    final avatarUrl =
-        YapinMediaUrlBuilder.resolve('avatars', author?.avatarPath);
+    final avatarUrl = webhook != null
+        ? (webhook.avatarUrl ??
+            YapinMediaUrlBuilder.resolve('avatars', webhook.avatarPath))
+        : YapinMediaUrlBuilder.resolve('avatars', author?.avatarPath);
+    final isBot = webhook != null || (author?.badges.contains('bot') ?? false);
     final timeStr = formatMessageTimestamp(msg.createdAt);
+    final serverRoles = serverId != null
+        ? (widget.state.rolesByServer[serverId] ?? const <YapinRole>[])
+        : const <YapinRole>[];
+    final inviteCodes = extractInviteCodes(msg.content);
 
     final groupedReactions = <String, List<YapinReaction>>{};
     for (final r in widget.reactions) {
@@ -877,20 +912,6 @@ class _MessageRowState extends State<_MessageRow> {
           : colors.textPrimary,
       fontSize: widget.compact ? 13.5 : 14,
       height: widget.compact ? 1.3 : 1.38,
-    );
-    final codeStyle = TextStyle(
-      color: colors.textPrimary,
-      backgroundColor: colors.codePillBg,
-      fontSize: 12.5,
-      fontFamily: 'monospace',
-      height: 1.38,
-    );
-    final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
-    final bodySpans = parseInlineMessageSpans(
-      msg.content,
-      baseStyle: baseStyle,
-      codeStyle: codeStyle,
-      boldStyle: boldStyle,
     );
 
     return MouseRegion(
@@ -930,7 +951,8 @@ class _MessageRowState extends State<_MessageRow> {
                               child: MouseRegion(
                                 cursor: SystemMouseCursors.click,
                                 child: PikoAvatar(
-                                  initials: author?.initials ?? '?',
+                                  initials:
+                                      webhook?.initials ?? author?.initials ?? '?',
                                   imageUrl: avatarUrl,
                                   radius: 17,
                                   tint: avatarTint,
@@ -963,8 +985,7 @@ class _MessageRowState extends State<_MessageRow> {
                                       ),
                                     ),
                                   ),
-                                  if (author?.badges.contains('bot') ??
-                                      false) ...<Widget>[
+                                  if (isBot) ...<Widget>[
                                     const SizedBox(width: 5),
                                     const PikoBotBadge(),
                                   ],
@@ -991,13 +1012,26 @@ class _MessageRowState extends State<_MessageRow> {
                                 ],
                               ),
                             ),
-                          SelectableText.rich(
-                            TextSpan(
-                              children: <InlineSpan>[
-                                ...bodySpans,
+                          if (msg.content.trim().isNotEmpty)
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: <Widget>[
+                                PikoRichText(
+                                  text: msg.content,
+                                  profiles: widget.state.profiles,
+                                  channels: widget.state.allChannels,
+                                  roles: serverRoles,
+                                  emojisById: widget.state.emojisById,
+                                  baseStyle: baseStyle,
+                                  selectable: true,
+                                  onUserMentionTap: widget.onUserMentionTap,
+                                  onChannelMentionTap:
+                                      widget.onChannelMentionTap,
+                                  onLinkTap: widget.onLinkTap,
+                                ),
                                 if (msg.isEdited)
-                                  TextSpan(
-                                    text: ' (edited)',
+                                  Text(
+                                    ' (edited)',
                                     style: TextStyle(
                                       color: colors.textMuted,
                                       fontSize: 10.5,
@@ -1006,40 +1040,77 @@ class _MessageRowState extends State<_MessageRow> {
                                   ),
                               ],
                             ),
-                          ),
+                          for (final embed in msg.embeds)
+                            PikoEmbedCard(
+                              embed: embed,
+                              profiles: widget.state.profiles,
+                              channels: widget.state.allChannels,
+                              roles: serverRoles,
+                              emojisById: widget.state.emojisById,
+                              onLinkTap: widget.onLinkTap,
+                              onUserMentionTap: widget.onUserMentionTap,
+                              onChannelMentionTap: widget.onChannelMentionTap,
+                            ),
+                          if (msg.components.isNotEmpty)
+                            PikoComponentRows(
+                              messageId: msg.id,
+                              rows: msg.components,
+                              onPressButton: widget.onPressButton,
+                              onOpenLink: widget.onLinkTap,
+                            ),
+                          for (final code in inviteCodes)
+                            if (widget.state.inviteCardsByCode[code] != null)
+                              PikoInviteCardView(
+                                card: widget.state.inviteCardsByCode[code]!,
+                                onJoin: () => widget.onJoinInvite(code),
+                              ),
                           if (msg.hasAttachment)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.composerBg,
-                                  borderRadius:
-                                      BorderRadius.circular(PikoRadii.sm),
-                                  border: Border.all(color: colors.border),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    Icon(
-                                      Icons.attach_file,
-                                      size: 14,
-                                      color: colors.textSecondary,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      msg.attachmentName ?? msg.attachmentPath!,
-                                      style: TextStyle(
-                                        color: colors.textSecondary,
-                                        fontSize: 12,
+                              child: msg.isImageAttachment &&
+                                      YapinMediaUrlBuilder.resolve(
+                                            'attachments',
+                                            msg.attachmentPath,
+                                          ) !=
+                                          null
+                                  ? PikoImagePreview(
+                                      imageUrl: YapinMediaUrlBuilder.resolve(
+                                        'attachments',
+                                        msg.attachmentPath,
+                                      )!,
+                                    )
+                                  : Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.composerBg,
+                                        borderRadius:
+                                            BorderRadius.circular(PikoRadii.sm),
+                                        border:
+                                            Border.all(color: colors.border),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: <Widget>[
+                                          Icon(
+                                            Icons.attach_file,
+                                            size: 14,
+                                            color: colors.textSecondary,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            msg.attachmentName ??
+                                                msg.attachmentPath!,
+                                            style: TextStyle(
+                                              color: colors.textSecondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
                             ),
                           if (msg.sendStatus == MessageSendStatus.failed)
                             Padding(

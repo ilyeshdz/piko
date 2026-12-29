@@ -280,4 +280,76 @@ void main() {
     expect(adapter.requests[1].body, <String, dynamic>{'st': 'invisible', 'act': null});
     expect(await repo.fetchMyStatusPref(), 'idle');
   });
+
+  test('fetchEmojisByIds, fetchInviteCard, joinServerByInvite, and pressMessageButton call expected RPCs',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/rpc/emojis_by_ids')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'da829044-61f2-4665-b4b6-1570bd35aee6',
+            'name': 'cat',
+            'path': 's1/cat.webp',
+            'animated': false,
+          },
+        ]);
+      }
+      if (options.path.endsWith('/rpc/invite_card')) {
+        return _jsonBody(<String, dynamic>{
+          'server_id': 's-9',
+          'name': 'Yapin Lounge',
+          'member_count': 42,
+          'online_count': 9,
+          'partner': true,
+        });
+      }
+      if (options.path.endsWith('/rpc/join_server')) {
+        return _jsonBody('s-9');
+      }
+      if (options.path.endsWith('/rpc/press_button')) {
+        return _jsonBody(<String, dynamic>{});
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 404);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final emojis = await repo.fetchEmojisByIds(
+      <String>['da829044-61f2-4665-b4b6-1570bd35aee6', 'da829044-61f2-4665-b4b6-1570bd35aee6'],
+    );
+    expect(emojis.single.name, 'cat');
+    expect(adapter.requests[0].uri.path, '/rest/v1/rpc/emojis_by_ids');
+    expect(adapter.requests[0].body, <String, dynamic>{
+      'ids': <String>['da829044-61f2-4665-b4b6-1570bd35aee6'],
+    });
+
+    final card = await repo.fetchInviteCard('piko123');
+    expect(card?.serverId, 's-9');
+    expect(card?.partner, isTrue);
+    expect(adapter.requests[1].body, <String, dynamic>{'invite_code': 'piko123'});
+
+    final joinedSid = await repo.joinServerByInvite('piko123');
+    expect(joinedSid, 's-9');
+    expect(adapter.requests[2].uri.path, '/rest/v1/rpc/join_server');
+    expect(adapter.requests[2].body, <String, dynamic>{'invite_code': 'piko123'});
+
+    await repo.pressMessageButton('m-1', 'btn_ok');
+    expect(adapter.requests[3].uri.path, '/rest/v1/rpc/press_button');
+    expect(adapter.requests[3].body, <String, dynamic>{
+      'mid': 'm-1',
+      'button': 'btn_ok',
+    });
+  });
 }

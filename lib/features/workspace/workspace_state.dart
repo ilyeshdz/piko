@@ -1,4 +1,5 @@
 import '../../core/models/channel.dart';
+import '../../core/models/emoji.dart';
 import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
@@ -36,6 +37,8 @@ class WorkspaceState {
     this.mutedChannelIds = const <String>{},
     this.mutedServerIds = const <String>{},
     this.serverFolders = const <YapinServerFolder>[],
+    this.emojisById = const <String, YapinEmoji>{},
+    this.inviteCardsByCode = const <String, YapinInviteCard>{},
     this.activeServerId,
     this.activeChannelId,
     this.messagesByChannel = const <String, List<YapinMessage>>{},
@@ -73,6 +76,8 @@ class WorkspaceState {
   final Set<String> mutedChannelIds;
   final Set<String> mutedServerIds;
   final List<YapinServerFolder> serverFolders;
+  final Map<String, YapinEmoji> emojisById;
+  final Map<String, YapinInviteCard> inviteCardsByCode;
 
   final String? activeServerId;
   final String? activeChannelId;
@@ -283,6 +288,8 @@ class WorkspaceState {
     Set<String>? mutedChannelIds,
     Set<String>? mutedServerIds,
     List<YapinServerFolder>? serverFolders,
+    Map<String, YapinEmoji>? emojisById,
+    Map<String, YapinInviteCard>? inviteCardsByCode,
     Object? activeServerId = _sentinel,
     Object? activeChannelId = _sentinel,
     Map<String, List<YapinMessage>>? messagesByChannel,
@@ -321,6 +328,8 @@ class WorkspaceState {
       mutedChannelIds: mutedChannelIds ?? this.mutedChannelIds,
       mutedServerIds: mutedServerIds ?? this.mutedServerIds,
       serverFolders: serverFolders ?? this.serverFolders,
+      emojisById: emojisById ?? this.emojisById,
+      inviteCardsByCode: inviteCardsByCode ?? this.inviteCardsByCode,
       activeServerId: identical(activeServerId, _sentinel)
           ? this.activeServerId
           : activeServerId as String?,

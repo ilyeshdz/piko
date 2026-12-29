@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/channel.dart';
+import '../../core/models/emoji.dart';
 import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
@@ -14,6 +15,7 @@ import '../../core/realtime/yapin_realtime_client.dart';
 import '../../core/repositories/workspace_repository.dart';
 import '../auth/auth_controller.dart';
 import '../settings/settings_controller.dart';
+import 'widgets/rich_text_renderer.dart';
 import 'workspace_state.dart';
 
 final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
@@ -124,14 +126,27 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
       final cache = ref.read(pikoCacheStoreProvider);
       final cachedProfiles = await cache.getCachedProfiles();
+      final cachedEmojiMaps = await cache.getCachedEmojiMaps();
       if (gen != _generation) return;
 
       final payload = await repo.bootstrap();
       if (gen != _generation) return;
       unawaited(cache.putProfiles(payload.profiles.values));
+      if (payload.emojis.isNotEmpty) {
+        unawaited(
+          cache.putEmojiMaps(payload.emojis.map((e) => e.toCacheJson())),
+        );
+      }
 
       final mergedProfiles = Map<String, YapinProfile>.from(cachedProfiles)
         ..addAll(payload.profiles);
+      final mergedEmojis = <String, YapinEmoji>{};
+      cachedEmojiMaps.forEach((id, map) {
+        mergedEmojis[id] = YapinEmoji.fromJson(map);
+      });
+      for (final emoji in payload.emojis) {
+        mergedEmojis[emoji.id] = emoji;
+      }
 
       String? initialServerId;
       String? initialChannelId;
@@ -168,6 +183,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         mentionsByChannel: payload.mentionsByChannel,
         mutedChannelIds: payload.mutedChannelIds,
         mutedServerIds: payload.mutedServerIds,
+        emojisById: mergedEmojis,
         activeServerId: initialServerId,
         activeChannelId: initialChannelId,
       );
@@ -218,6 +234,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
       unawaited(_refreshPresence(serverId: initialServerId, gen: gen));
       unawaited(_loadServerFolders(gen));
+      unawaited(
+        _hydrateReferencedEntities(
+          <String>[
+            for (final p in mergedProfiles.values) ...<String>[
+              if (p.customStatus != null) p.customStatus!,
+              p.bio,
+            ],
+          ],
+          gen,
+        ),
+      );
 
       if (initialChannelId != null) {
         await loadMessages(initialChannelId);
@@ -742,6 +769,20 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         loadingChannels: nextLoading,
         hasMoreByChannel: nextHasMore,
       );
+      final texts = <String>[
+        for (final m in page.messages) ...<String>[
+          m.content,
+          for (final e in m.embeds) ...<String>[
+            if (e.description != null) e.description!,
+            for (final f in e.fields) f.value,
+          ],
+        ],
+        for (final p in page.profiles) ...<String>[
+          if (p.customStatus != null) p.customStatus!,
+          p.bio,
+        ],
+      ];
+      unawaited(_hydrateReferencedEntities(texts, _generation));
     } on Object catch (err) {
       final nextLoading = Set<String>.from(state.loadingChannels)
         ..remove(channelId);
@@ -749,6 +790,110 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         loadingChannels: nextLoading,
         noticeMessage: 'Failed to load messages: $err',
       );
+    }
+  }
+
+  Future<void> _hydrateReferencedEntities(
+    Iterable<String> texts,
+    int gen,
+  ) async {
+    final repo = _repo;
+    if (repo == null || gen != _generation) return;
+
+    final userIds = <String>{};
+    final emojiIds = <String>{};
+    final inviteCodes = <String>{};
+    for (final text in texts) {
+      if (text.isEmpty) continue;
+      userIds.addAll(extractMentionedUserIds(text));
+      emojiIds.addAll(extractCustomEmojiIds(text));
+      inviteCodes.addAll(extractInviteCodes(text));
+    }
+
+    final missingUsers =
+        userIds.where((id) => !state.profiles.containsKey(id)).toList();
+    if (missingUsers.isNotEmpty) {
+      try {
+        final fetched = await repo.fetchProfiles(missingUsers);
+        if (gen == _generation && fetched.isNotEmpty) {
+          unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
+          final profiles = Map<String, YapinProfile>.from(state.profiles);
+          for (final p in fetched) {
+            profiles[p.id] = p;
+          }
+          state = state.copyWith(profiles: profiles);
+        }
+      } on Object {
+        // Non-fatal hydration.
+      }
+    }
+
+    final missingEmojis =
+        emojiIds.where((id) => !state.emojisById.containsKey(id)).toList();
+    if (missingEmojis.isNotEmpty) {
+      try {
+        final fetched = await repo.fetchEmojisByIds(missingEmojis);
+        if (gen == _generation && fetched.isNotEmpty) {
+          unawaited(
+            ref
+                .read(pikoCacheStoreProvider)
+                .putEmojiMaps(fetched.map((e) => e.toCacheJson())),
+          );
+          final emojis = Map<String, YapinEmoji>.from(state.emojisById);
+          for (final e in fetched) {
+            emojis[e.id] = e;
+          }
+          state = state.copyWith(emojisById: emojis);
+        }
+      } on Object {
+        // Non-fatal hydration.
+      }
+    }
+
+    final missingInvites = inviteCodes
+        .where((code) => !state.inviteCardsByCode.containsKey(code))
+        .take(5)
+        .toList();
+    for (final code in missingInvites) {
+      try {
+        final card = await repo.fetchInviteCard(code);
+        if (gen == _generation && card != null) {
+          final cards =
+              Map<String, YapinInviteCard>.from(state.inviteCardsByCode)
+                ..[code] = card;
+          state = state.copyWith(inviteCardsByCode: cards);
+        }
+      } on Object {
+        // Non-fatal hydration.
+      }
+    }
+  }
+
+  Future<void> joinServerByInvite(String code) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      final serverId = await repo.joinServerByInvite(code);
+      final existingCard = state.inviteCardsByCode[code];
+      if (existingCard != null) {
+        final cards = Map<String, YapinInviteCard>.from(state.inviteCardsByCode)
+          ..[code] = existingCard.copyWith(alreadyMember: true);
+        state = state.copyWith(inviteCardsByCode: cards);
+      }
+      await reload();
+      await selectServer(serverId);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not join server: $err');
+    }
+  }
+
+  Future<void> pressMessageButton(String messageId, String customId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      await repo.pressMessageButton(messageId, customId);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Button action failed: $err');
     }
   }
 
@@ -1023,6 +1168,18 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final msg = YapinMessage.fromJson(event.record);
     if (msg.id.isEmpty || msg.channelId.isEmpty) return;
     _upsertMessage(msg);
+    unawaited(
+      _hydrateReferencedEntities(
+        <String>[
+          msg.content,
+          for (final e in msg.embeds) ...<String>[
+            if (e.description != null) e.description!,
+            for (final f in e.fields) f.value,
+          ],
+        ],
+        _generation,
+      ),
+    );
 
     if (event.operation == 'INSERT' &&
         msg.authorId != state.currentUserId) {

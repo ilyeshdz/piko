@@ -1,0 +1,132 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:piko/app/theme.dart';
+import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/emoji.dart';
+import 'package:piko/core/models/message.dart';
+import 'package:piko/core/models/profile.dart';
+import 'package:piko/core/models/server.dart';
+import 'package:piko/features/workspace/widgets/message_embeds.dart';
+import 'package:piko/features/workspace/widgets/rich_text_renderer.dart';
+
+void main() {
+  test('YapinMessage parses webhook, embeds, and component buttons', () {
+    final msg = YapinMessage.fromJson(<String, dynamic>{
+      'id': 'm-1',
+      'channel_id': 'c-1',
+      'author_id': 'u-1',
+      'content': '',
+      'created_at': '2026-12-29T06:00:00Z',
+      'webhook': <String, dynamic>{
+        'id': 'wh-1',
+        'name': 'GitHub Bot',
+        'avatar_url': 'https://example.com/bot.png',
+      },
+      'embeds': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'title': 'Release v1.0',
+          'url': 'https://github.com/ilyeshdz/piko',
+          'description': 'Shipped **new** UI',
+          'color': 0x4E5CF6,
+          'fields': <Map<String, dynamic>>[
+            <String, dynamic>{'name': 'Branch', 'value': 'main', 'inline': true},
+            <String, dynamic>{'name': 'Author', 'value': 'kari', 'inline': true},
+          ],
+          'footer': <String, dynamic>{'text': 'CI green'},
+        },
+      ],
+      'components': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'type': 1,
+          'components': <Map<String, dynamic>>[
+            <String, dynamic>{'type': 2, 'label': 'Approve', 'style': 1, 'custom_id': 'ok'},
+            <String, dynamic>{'type': 2, 'label': 'Docs', 'style': 5, 'url': 'https://example.com'},
+          ],
+        },
+      ],
+    });
+
+    expect(msg.webhook?.name, 'GitHub Bot');
+    expect(msg.embeds.single.color, '#4e5cf6');
+    expect(msg.embeds.single.fields, hasLength(2));
+    expect(msg.components.single.buttons, hasLength(2));
+    expect(msg.components.single.buttons.last.isLink, isTrue);
+  });
+
+  test('entity extractors parse mentions, custom emojis, and invite links', () {
+    const sample =
+        'Hi <@a3bbbece-dbd6-4e41-8a9c-0e8d8277c238> check <:cat:da829044-61f2-4665-b4b6-1570bd35aee6> '
+        'and https://www.yapin.gg/invite/piko123';
+    expect(
+      extractMentionedUserIds(sample),
+      <String>['a3bbbece-dbd6-4e41-8a9c-0e8d8277c238'],
+    );
+    expect(
+      extractCustomEmojiIds(sample),
+      <String>['da829044-61f2-4665-b4b6-1570bd35aee6'],
+    );
+    expect(extractInviteCodes(sample), <String>['piko123']);
+  });
+
+  testWidgets('PikoRichText renders mention chips and embed cards cleanly',
+      (tester) async {
+    const uid = 'a3bbbece-dbd6-4e41-8a9c-0e8d8277c238';
+    const cid = '11111111-1111-1111-1111-111111111111';
+    const rid = '22222222-2222-2222-2222-222222222222';
+    const eid = 'da829044-61f2-4665-b4b6-1570bd35aee6';
+
+    var tappedUser = '';
+    var tappedChannel = '';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              PikoRichText(
+                text: 'Welcome <@$uid> in <#$cid> <@&$rid> <:cat:$eid>',
+                profiles: const <String, YapinProfile>{
+                  uid: YapinProfile(id: uid, username: 'alex', displayName: 'Alex'),
+                },
+                channels: const <YapinChannel>[
+                  YapinChannel(id: cid, kind: 'text', name: 'general'),
+                ],
+                roles: const <YapinRole>[
+                  YapinRole(id: rid, serverId: 's1', name: 'Staff', color: '#10B981'),
+                ],
+                emojisById: const <String, YapinEmoji>{},
+                onUserMentionTap: (id, _) => tappedUser = id,
+                onChannelMentionTap: (id) => tappedChannel = id,
+              ),
+              PikoInviteCardView(
+                card: const YapinInviteCard(
+                  code: 'abc',
+                  serverId: 's1',
+                  name: 'Piko HQ',
+                  memberCount: 50,
+                  onlineCount: 12,
+                  partner: true,
+                ),
+                onJoin: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('@Alex'), findsOneWidget);
+    expect(find.text('#general'), findsOneWidget);
+    expect(find.text('@Staff'), findsOneWidget);
+    expect(find.text(':cat:'), findsOneWidget);
+    expect(find.text('Join'), findsOneWidget);
+    expect(find.text('12 Online'), findsOneWidget);
+
+    await tester.tap(find.text('@Alex'));
+    expect(tappedUser, uid);
+    await tester.tap(find.text('#general'));
+    expect(tappedChannel, cid);
+  });
+}

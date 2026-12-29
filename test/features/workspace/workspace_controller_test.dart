@@ -6,6 +6,7 @@ import 'package:piko/core/auth/session_storage.dart';
 import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/bootstrap_payload.dart';
 import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
@@ -237,6 +238,19 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String? name,
     String? description,
   }) async {}
+
+  @override
+  Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async =>
+      const <YapinEmoji>[];
+
+  @override
+  Future<YapinInviteCard?> fetchInviteCard(String code) async => null;
+
+  @override
+  Future<String> joinServerByInvite(String code) async => 's1';
+
+  @override
+  Future<void> pressMessageButton(String messageId, String customId) async {}
 
   @override
   Stream<RealtimeEvent> get liveEvents => eventCtrl.stream;
