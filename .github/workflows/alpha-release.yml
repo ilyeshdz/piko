@@ -28,7 +28,7 @@ jobs:
 
   macos:
     name: Build macOS alpha
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -39,11 +39,11 @@ jobs:
       - name: Build app
         run: flutter build macos --release --build-name=0.1.0 --build-number=${{ github.run_number }}
       - name: Package app
-        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Piko.app piko-macos.zip
+        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Piko.app piko-macos-intel.zip
       - uses: actions/upload-artifact@v4
         with:
           name: piko-macos
-          path: piko-macos.zip
+          path: piko-macos-intel.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -86,7 +86,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           cd dist
-          sha256sum piko-macos.zip piko-windows-x64.zip > SHA256SUMS.txt
+          sha256sum piko-macos-intel.zip piko-windows-x64.zip > SHA256SUMS.txt
           cat > RELEASE_NOTES.md <<EOF
           ## Piko Alpha · build ${RUN_NUMBER}
 
@@ -96,7 +96,7 @@ jobs:
 
           ### Downloads
 
-          - macOS: download and unzip \`piko-macos.zip\`, then open \`Piko.app\`.
+          - macOS (Intel): download and unzip \`piko-macos-intel.zip\`, then open \`Piko.app\`. Apple Silicon can run this build with Rosetta.
           - Windows: download and unzip \`piko-windows-x64.zip\`, then launch \`piko.exe\`.
           - \`SHA256SUMS.txt\` contains SHA-256 checksums for both archives.
           EOF
@@ -112,6 +112,6 @@ jobs:
             --title "Piko Alpha · ${DATE} · build ${RUN_NUMBER}" \
             --prerelease \
             --notes-file dist/RELEASE_NOTES.md \
-            dist/piko-macos.zip \
+            dist/piko-macos-intel.zip \
             dist/piko-windows-x64.zip \
             dist/SHA256SUMS.txt
