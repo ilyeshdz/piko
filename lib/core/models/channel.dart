@@ -90,6 +90,7 @@ class YapinChannel {
     bool? readOnly,
     int? position,
     String? topic,
+    Object? iconPath = _channelSentinel,
   }) {
     return YapinChannel(
       id: id,
@@ -102,7 +103,9 @@ class YapinChannel {
       readOnly: readOnly ?? this.readOnly,
       slowmode: slowmode,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
-      iconPath: iconPath,
+      iconPath: identical(iconPath, _channelSentinel)
+          ? this.iconPath
+          : iconPath as String?,
       memberIds: memberIds ?? this.memberIds,
       stage: stage,
       topic: topic ?? this.topic,
@@ -157,3 +160,5 @@ class YapinChannel {
     );
   }
 }
+
+const Object _channelSentinel = Object();

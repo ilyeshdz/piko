@@ -31,6 +31,13 @@ class ChannelSidebar extends StatefulWidget {
     required this.onToggleServerMuted,
     required this.onLeaveServer,
     this.developerMode = false,
+    this.showingFriendsView = false,
+    this.onSelectFriends,
+    this.onCreateGroup,
+    this.onOpenSavedNotes,
+    this.onEditGroup,
+    this.onAddGroupMembers,
+    this.onLeaveGroup,
   });
 
   final WorkspaceState state;
@@ -46,6 +53,13 @@ class ChannelSidebar extends StatefulWidget {
   final ValueChanged<String> onToggleServerMuted;
   final ValueChanged<String> onLeaveServer;
   final bool developerMode;
+  final bool showingFriendsView;
+  final VoidCallback? onSelectFriends;
+  final VoidCallback? onCreateGroup;
+  final VoidCallback? onOpenSavedNotes;
+  final ValueChanged<YapinChannel>? onEditGroup;
+  final ValueChanged<YapinChannel>? onAddGroupMembers;
+  final ValueChanged<String>? onLeaveGroup;
 
   @override
   State<ChannelSidebar> createState() => _ChannelSidebarState();
@@ -197,6 +211,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
   Widget _buildDmsView(BuildContext context) {
     final colors = context.pikoColors;
     final dms = widget.state.filteredDmChannels;
+    final pendingCount = widget.state.pendingFriendRequestCount;
 
     return Column(
       children: <Widget>[
@@ -224,6 +239,69 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
             onChanged: widget.onFilterChanged,
           ),
         ),
+        if (widget.onSelectFriends != null || widget.onOpenSavedNotes != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+            child: Column(
+              children: <Widget>[
+                if (widget.onSelectFriends != null)
+                  _ChannelRow(
+                    label: 'Friends',
+                    selected: widget.showingFriendsView,
+                    unreadCount: pendingCount,
+                    isVoice: false,
+                    leading: Icon(
+                      LucideIcons.users,
+                      size: 16,
+                      color: widget.showingFriendsView
+                          ? colors.textPrimary
+                          : colors.textSecondary,
+                    ),
+                    onTap: widget.onSelectFriends!,
+                  ),
+                if (widget.onOpenSavedNotes != null)
+                  _ChannelRow(
+                    label: 'Saved Notes',
+                    selected: false,
+                    unreadCount: 0,
+                    isVoice: false,
+                    leading: Icon(
+                      LucideIcons.bookmark,
+                      size: 16,
+                      color: colors.textSecondary,
+                    ),
+                    onTap: widget.onOpenSavedNotes!,
+                  ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 2),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'DIRECT MESSAGES',
+                  style: TextStyle(
+                    color: colors.textMuted,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              if (widget.onCreateGroup != null)
+                PikoIconButton(
+                  icon: LucideIcons.plus,
+                  tooltip: 'Create a group',
+                  tooltipDirection: PikoTooltipDirection.right,
+                  size: 22,
+                  iconSize: 14,
+                  onPressed: widget.onCreateGroup,
+                ),
+            ],
+          ),
+        ),
         Expanded(
           child: dms.isEmpty
               ? Center(
@@ -235,56 +313,166 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 6,
+                    vertical: 4,
                   ),
                   itemCount: dms.length,
                   itemBuilder: (context, index) {
                     final channel = dms[index];
+                    final isGroup = channel.kind == 'group';
                     final title = channel.resolveTitle(
                       widget.state.currentUserId,
                       widget.state.profiles,
                     );
-                    final otherId = channel.memberIds
-                        .where((id) => id != widget.state.currentUserId)
-                        .firstOrNull;
+                    final otherId = !isGroup
+                        ? channel.memberIds
+                              .where((id) => id != widget.state.currentUserId)
+                              .firstOrNull
+                        : null;
                     final otherProfile = otherId != null
                         ? widget.state.profiles[otherId]
                         : null;
                     final status = otherId != null
                         ? widget.state.presenceByUser[otherId]
                         : null;
+                    final selected =
+                        !widget.showingFriendsView &&
+                        widget.state.activeChannelId == channel.id;
+                    final groupIconUrl = isGroup
+                        ? YapinMediaUrlBuilder.resolve(
+                            'icons',
+                            channel.iconPath,
+                          )
+                        : null;
                     return _ChannelRow(
                       label: title,
-                      nameStyle: otherProfile?.nameStyle,
-                      nameBanner: otherProfile?.nameBanner,
-                      subtitle: otherProfile?.customStatus,
+                      nameStyle: isGroup ? null : otherProfile?.nameStyle,
+                      nameBanner: isGroup ? null : otherProfile?.nameBanner,
+                      subtitle: isGroup
+                          ? '${channel.memberIds.length} members'
+                          : otherProfile?.customStatus,
                       emojisById: widget.state.emojisById,
                       isDmRow: true,
-                      selected: widget.state.activeChannelId == channel.id,
+                      selected: selected,
                       unreadCount:
                           widget.state.unreadByChannel[channel.id] ?? 0,
                       isVoice: false,
-                      leading: PikoAvatar(
-                        initials:
-                            otherProfile?.initials ??
-                            extractInitials(title, fallback: '?', maxCount: 1),
-                        imageUrl: YapinMediaUrlBuilder.resolve(
-                          'avatars',
-                          otherProfile?.avatarPath,
-                        ),
-                        tint: parseHexColor(otherProfile?.accentColor),
-                        decoration: otherProfile?.avatarDeco,
-                        radius: 14,
-                        presenceStatus: status ?? 'off',
-                        cutoutColor: widget.state.activeChannelId == channel.id
-                            ? colors.activeItemBg
-                            : colors.sidebarBg,
-                      ),
+                      leading: isGroup
+                          ? (groupIconUrl != null
+                                ? PikoAvatar(
+                                    initials: extractInitials(
+                                      title,
+                                      fallback: 'G',
+                                    ),
+                                    imageUrl: groupIconUrl,
+                                    radius: 14,
+                                    cutoutColor: selected
+                                        ? colors.activeItemBg
+                                        : colors.sidebarBg,
+                                  )
+                                : Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: colors.composerBg,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      LucideIcons.users,
+                                      size: 14,
+                                      color: colors.textSecondary,
+                                    ),
+                                  ))
+                          : PikoAvatar(
+                              initials:
+                                  otherProfile?.initials ??
+                                  extractInitials(
+                                    title,
+                                    fallback: '?',
+                                    maxCount: 1,
+                                  ),
+                              imageUrl: YapinMediaUrlBuilder.resolve(
+                                'avatars',
+                                otherProfile?.avatarPath,
+                              ),
+                              tint: parseHexColor(otherProfile?.accentColor),
+                              decoration: otherProfile?.avatarDeco,
+                              radius: 14,
+                              presenceStatus: status ?? 'off',
+                              cutoutColor: selected
+                                  ? colors.activeItemBg
+                                  : colors.sidebarBg,
+                            ),
                       onTap: () => widget.onSelectChannel(channel.id),
+                      onSecondaryTapDown: isGroup
+                          ? (d) => _openGroupMenu(
+                              context,
+                              channel,
+                              d.globalPosition,
+                            )
+                          : (d) => _openChannelMenu(
+                              context,
+                              channel,
+                              d.globalPosition,
+                            ),
                     );
                   },
                 ),
         ),
+      ],
+    );
+  }
+
+  void _openGroupMenu(
+    BuildContext context,
+    YapinChannel channel,
+    Offset position,
+  ) {
+    final isMuted = widget.state.mutedChannelIds.contains(channel.id);
+    showPikoPopoverMenu(
+      context: context,
+      position: position,
+      width: 224,
+      entries: <PikoMenuEntry>[
+        if (widget.onEditGroup != null)
+          PikoMenuEntry(
+            label: 'Edit group',
+            icon: LucideIcons.pencil,
+            onTap: () => widget.onEditGroup!(channel),
+          ),
+        if (widget.onAddGroupMembers != null)
+          PikoMenuEntry(
+            label: 'Add members',
+            icon: LucideIcons.userPlus,
+            onTap: () => widget.onAddGroupMembers!(channel),
+          ),
+        PikoMenuEntry(
+          label: 'Mark as read',
+          icon: LucideIcons.listChecks,
+          onTap: () => widget.onMarkChannelRead(channel.id),
+        ),
+        PikoMenuEntry(
+          label: isMuted ? 'Unmute group' : 'Mute group',
+          icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
+          onTap: () => widget.onToggleChannelMuted(channel.id),
+        ),
+        if (widget.onLeaveGroup != null) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Leave group',
+            icon: LucideIcons.logOut,
+            isDanger: true,
+            onTap: () => widget.onLeaveGroup!(channel.id),
+          ),
+        ],
+        if (widget.developerMode) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Copy channel ID',
+            icon: LucideIcons.badge,
+            onTap: () => Clipboard.setData(ClipboardData(text: channel.id)),
+          ),
+        ],
       ],
     );
   }

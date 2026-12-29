@@ -36,6 +36,8 @@ class WorkspaceState {
     this.mutedChannelIds = const <String>{},
     this.mutedServerIds = const <String>{},
     this.blockedUserIds = const <String>{},
+    this.friends = const <String, String>{},
+    this.showingFriendsView = false,
     this.serverFolders = const <YapinServerFolder>[],
     this.emojisById = const <String, YapinEmoji>{},
     this.stickersById = const <String, YapinSticker>{},
@@ -82,7 +84,28 @@ class WorkspaceState {
   final Set<String> mutedChannelIds;
   final Set<String> mutedServerIds;
   final Set<String> blockedUserIds;
+  final Map<String, String> friends;
+  final bool showingFriendsView;
   final List<YapinServerFolder> serverFolders;
+
+  List<String> get acceptedFriendIds => friends.entries
+      .where((e) => e.value == 'accepted')
+      .map((e) => e.key)
+      .toList();
+
+  List<String> get incomingFriendRequestIds => friends.entries
+      .where((e) => e.value == 'incoming')
+      .map((e) => e.key)
+      .toList();
+
+  List<String> get outgoingFriendRequestIds => friends.entries
+      .where((e) => e.value == 'outgoing')
+      .map((e) => e.key)
+      .toList();
+
+  int get pendingFriendRequestCount => incomingFriendRequestIds.length;
+
+  int get maxGroupMembers => currentProfile?.isPlus == true ? 24 : 9;
   final Map<String, YapinEmoji> emojisById;
   final Map<String, YapinSticker> stickersById;
   final Map<String, YapinInviteCard> inviteCardsByCode;
@@ -332,6 +355,8 @@ class WorkspaceState {
     Set<String>? mutedChannelIds,
     Set<String>? mutedServerIds,
     Set<String>? blockedUserIds,
+    Map<String, String>? friends,
+    bool? showingFriendsView,
     List<YapinServerFolder>? serverFolders,
     Map<String, YapinEmoji>? emojisById,
     Map<String, YapinSticker>? stickersById,
@@ -378,6 +403,8 @@ class WorkspaceState {
       mutedChannelIds: mutedChannelIds ?? this.mutedChannelIds,
       mutedServerIds: mutedServerIds ?? this.mutedServerIds,
       blockedUserIds: blockedUserIds ?? this.blockedUserIds,
+      friends: friends ?? this.friends,
+      showingFriendsView: showingFriendsView ?? this.showingFriendsView,
       serverFolders: serverFolders ?? this.serverFolders,
       emojisById: emojisById ?? this.emojisById,
       stickersById: stickersById ?? this.stickersById,

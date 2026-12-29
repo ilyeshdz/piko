@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/yapin_media_url.dart';
 import '../../../core/keyboard/keybind_registry.dart';
+import '../../../core/models/channel.dart';
 import '../../../core/platform/native_media_bridge.dart';
 import '../../../core/platform/window_bridge.dart';
 import '../../../ui/piko_ui.dart';
@@ -19,6 +20,9 @@ import '../workspace_controller.dart';
 import '../workspace_state.dart';
 import 'channel_sidebar.dart';
 import 'chat_pane.dart';
+import 'create_group_dialog.dart';
+import 'friends_pane.dart';
+import 'group_settings_dialog.dart';
 import 'invite_server_dialog.dart';
 import 'member_list_pane.dart';
 import 'mention_popovers.dart';
@@ -381,6 +385,32 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             ? state.rolesForMember(serverId, userId)
             : const [];
         final isSelf = userId == state.currentUserId;
+        final friendStatus = state.friends[userId];
+        final extraEntries = <PikoMenuEntry>[
+          if (!isSelf) ...<PikoMenuEntry>[
+            if (friendStatus == 'accepted')
+              PikoMenuEntry(
+                label: 'Remove friend',
+                icon: LucideIcons.userMinus,
+                isDanger: true,
+                onTap: () => controller.removeFriend(userId),
+              )
+            else if (friendStatus == 'incoming')
+              PikoMenuEntry(
+                label: 'Accept friend request',
+                icon: LucideIcons.userCheck,
+                onTap: () =>
+                    controller.respondFriendRequest(userId, accept: true),
+              )
+            else if (friendStatus == null)
+              PikoMenuEntry(
+                label: 'Add friend',
+                icon: LucideIcons.userPlus,
+                onTap: () => controller.sendFriendRequest(profile.username),
+              ),
+          ],
+          ...buildMemberModerationEntries(serverId, userId),
+        ];
         showFullProfileModal(
           context: context,
           profile: profile,
@@ -407,7 +437,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           onOpenDm: controller.openDmWithUser,
           onLinkTap: (url) =>
               ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
-          extraMenuEntries: buildMemberModerationEntries(serverId, userId),
+          extraMenuEntries: extraEntries,
           developerMode: settings.developerMode,
         );
       }
@@ -547,6 +577,56 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       final activeCid = state.activeChannelId;
       final isFavorite =
           activeCid != null && settings.favoriteChannelIds.contains(activeCid);
+      final isFriendsView =
+          state.navSection == WorkspaceNavSection.dms &&
+          state.showingFriendsView;
+      final mediaBridge = ref.read(nativeMediaBridgeProvider);
+
+      void openCreateGroupDialog() {
+        CreateGroupDialog.show(
+          context: context,
+          friendIds: state.acceptedFriendIds,
+          profiles: state.profiles,
+          presenceByUser: state.presenceByUser,
+          maxMembers: state.maxGroupMembers,
+          mediaBridge: mediaBridge,
+          onCreate: ({required memberIds, name, iconFile}) =>
+              controller.createGroupDm(
+                memberIds: memberIds,
+                name: name,
+                iconFile: iconFile,
+              ),
+        );
+      }
+
+      void openAddGroupMembersDialog(YapinChannel channel) {
+        CreateGroupDialog.show(
+          context: context,
+          friendIds: state.acceptedFriendIds,
+          profiles: state.profiles,
+          presenceByUser: state.presenceByUser,
+          maxMembers: state.maxGroupMembers,
+          existingMemberIds: channel.memberIds.toSet(),
+          titleOverride: 'Add friends to group',
+          submitLabelOverride: 'Add members',
+          skipStepTwo: true,
+          onCreate: ({required memberIds, name, iconFile}) =>
+              controller.addGroupMembers(channel.id, memberIds),
+        );
+      }
+
+      void openGroupSettingsDialog(YapinChannel channel) {
+        GroupSettingsDialog.show(
+          context: context,
+          channel: channel,
+          currentUserId: state.currentUserId,
+          profiles: state.profiles,
+          mediaBridge: mediaBridge,
+          onSave: controller.updateGroupDm,
+          onRemoveMember: controller.removeGroupMember,
+          onLeave: (cid) => controller.leaveGroupDm(cid),
+        );
+      }
 
       body = Row(
         children: <Widget>[
@@ -638,6 +718,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                             onToggleServerMuted: controller.toggleServerMuted,
                             onLeaveServer: controller.leaveServer,
                             developerMode: settings.developerMode,
+                            showingFriendsView: isFriendsView,
+                            onSelectFriends: controller.selectFriendsView,
+                            onCreateGroup: openCreateGroupDialog,
+                            onOpenSavedNotes: controller.openSavedNotes,
+                            onEditGroup: openGroupSettingsDialog,
+                            onAddGroupMembers: openAddGroupMembersDialog,
+                            onLeaveGroup: (cid) => controller.leaveGroupDm(cid),
                           ),
                         ),
                       ),
@@ -657,11 +744,34 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           ),
           Expanded(
             child: RepaintBoundary(
-              child: ChatPane(
+              child: isFriendsView
+                  ? FriendsPane(
+                      state: state,
+                      onOpenDm: controller.openDmWithUser,
+                      onOpenProfile: openMemberCard,
+                      onSendFriendRequest: controller.sendFriendRequest,
+                      onRespondFriendRequest: controller.respondFriendRequest,
+                      onRemoveFriend: controller.removeFriend,
+                      onToggleBlock: controller.toggleBlockUser,
+                      onCreateGroup: openCreateGroupDialog,
+                    )
+                  : ChatPane(
               state: state,
               keybindOverrides: settings.keybindOverrides,
               searchFocusNode: _searchFocusNode,
-              mediaBridge: ref.read(nativeMediaBridgeProvider),
+              mediaBridge: mediaBridge,
+              onAddGroupMembers: state.activeChannel?.kind == 'group'
+                  ? () => openAddGroupMembersDialog(state.activeChannel!)
+                  : null,
+              onEditGroup: state.activeChannel?.kind == 'group'
+                  ? () => openGroupSettingsDialog(state.activeChannel!)
+                  : null,
+              onLeaveGroup: state.activeChannel?.kind == 'group'
+                  ? ({bool block = false}) => controller.leaveGroupDm(
+                      state.activeChannel!.id,
+                      block: block,
+                    )
+                  : null,
               onSendAttachment: controller.sendMessageWithAttachment,
               onSendVoiceMessage: controller.sendVoiceMessage,
               voiceShortcutTrigger: _voiceShortcutTrigger,
@@ -782,7 +892,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             ),
           ),
           ),
-          if (state.showMembers)
+          if (state.showMembers && !isFriendsView)
             RepaintBoundary(
               child: MemberListPane(
                 state: state,

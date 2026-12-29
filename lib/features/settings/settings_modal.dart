@@ -653,9 +653,95 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   }
 
   Widget _buildPrivacyTab(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: const <Widget>[],
+    final colors = context.pikoColors;
+    final workspace = ref.watch(workspaceControllerProvider);
+    final blockedIds = workspace.blockedUserIds.toList();
+
+    return PikoSettingsSection(
+      title: 'Blocked users',
+      description: 'Blocked users cannot message you directly.',
+      child: blockedIds.isEmpty
+          ? Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: colors.composerBg,
+                borderRadius: BorderRadius.circular(PikoRadii.md),
+                border: Border.all(color: colors.border),
+              ),
+              child: Text(
+                'You have not blocked anyone.',
+                style: TextStyle(color: colors.textMuted, fontSize: 13),
+              ),
+            )
+          : Column(
+              children: <Widget>[
+                for (final uid in blockedIds) ...<Widget>[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.composerBg,
+                      borderRadius: BorderRadius.circular(PikoRadii.md),
+                      border: Border.all(color: colors.border),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        PikoAvatar(
+                          initials: workspace.profiles[uid]?.initials ?? '?',
+                          imageUrl: YapinMediaUrlBuilder.resolve(
+                            'avatars',
+                            workspace.profiles[uid]?.avatarPath,
+                          ),
+                          radius: 15,
+                          tint: parseHexColor(
+                            workspace.profiles[uid]?.accentColor,
+                          ),
+                          cutoutColor: colors.composerBg,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                workspace.profiles[uid]?.effectiveName ?? uid,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if (workspace.profiles[uid]?.handle != null)
+                                Text(
+                                  workspace.profiles[uid]!.handle,
+                                  style: TextStyle(
+                                    color: colors.textMuted,
+                                    fontSize: 11.5,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
+                        ),
+                        PikoButton(
+                          label: 'Unblock',
+                          variant: PikoButtonVariant.secondary,
+                          size: PikoButtonSize.sm,
+                          onPressed: () => ref
+                              .read(workspaceControllerProvider.notifier)
+                              .toggleBlockUser(uid),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
     );
   }
 

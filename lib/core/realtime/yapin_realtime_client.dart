@@ -336,6 +336,10 @@ class YapinRealtimeClient {
       case 'unread':
       case 'profiles_changed':
       case 'emoji':
+      case 'friendship':
+      case 'friends':
+      case 'block':
+      case 'blocks':
         _eventController.add(
           RtServerOrChannelEvent(
             eventType: eventName,

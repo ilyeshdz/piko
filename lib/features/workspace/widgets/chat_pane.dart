@@ -74,6 +74,9 @@ class ChatPane extends StatefulWidget {
     this.onSendVoiceMessage,
     this.voiceShortcutTrigger,
     this.developerMode = false,
+    this.onAddGroupMembers,
+    this.onEditGroup,
+    this.onLeaveGroup,
     required this.onLoadStickers,
     required this.onSearchGifs,
   });
@@ -86,6 +89,9 @@ class ChatPane extends StatefulWidget {
   final bool sendOnEnter;
   final bool canManageMessages;
   final bool developerMode;
+  final VoidCallback? onAddGroupMembers;
+  final VoidCallback? onEditGroup;
+  final void Function({bool block})? onLeaveGroup;
   final FocusNode? searchFocusNode;
   final NativeMediaBridge? mediaBridge;
   final Future<void> Function(
@@ -1163,6 +1169,9 @@ class _ChatPaneState extends State<ChatPane> {
                 onToggleFavorite: widget.onToggleFavorite,
                 onOpenPins: _openPinsPopover,
                 onToggleMembers: widget.onToggleMembers,
+                onAddGroupMembers: widget.onAddGroupMembers,
+                onEditGroup: widget.onEditGroup,
+                onLeaveGroup: widget.onLeaveGroup,
               ),
               if (unreadBannerCount > 0)
                 _UnreadBannerBar(
@@ -1635,6 +1644,9 @@ class _ChatHeader extends StatelessWidget {
     required this.onToggleFavorite,
     required this.onOpenPins,
     required this.onToggleMembers,
+    this.onAddGroupMembers,
+    this.onEditGroup,
+    this.onLeaveGroup,
     this.searchFocusNode,
   });
 
@@ -1647,6 +1659,9 @@ class _ChatHeader extends StatelessWidget {
   final VoidCallback onToggleFavorite;
   final ValueChanged<Offset> onOpenPins;
   final VoidCallback onToggleMembers;
+  final VoidCallback? onAddGroupMembers;
+  final VoidCallback? onEditGroup;
+  final void Function({bool block})? onLeaveGroup;
 
   @override
   Widget build(BuildContext context) {
@@ -1735,6 +1750,71 @@ class _ChatHeader extends StatelessWidget {
           ] else
             const Spacer(),
           const SizedBox(width: 8),
+          if (channel != null && channel.kind == 'group') ...<Widget>[
+            if (onAddGroupMembers != null) ...<Widget>[
+              PikoIconButton(
+                icon: LucideIcons.userPlus,
+                tooltip: 'Add members',
+                tooltipDirection: PikoTooltipDirection.bottom,
+                size: 30,
+                iconSize: 17,
+                onPressed: onAddGroupMembers,
+              ),
+              const SizedBox(width: 4),
+            ],
+            if (onEditGroup != null || onLeaveGroup != null) ...<Widget>[
+              Builder(
+                builder: (menuCtx) => PikoIconButton(
+                  icon: LucideIcons.ellipsisVertical,
+                  tooltip: 'Group options',
+                  tooltipDirection: PikoTooltipDirection.bottom,
+                  size: 30,
+                  iconSize: 17,
+                  onPressed: () {
+                    final box = menuCtx.findRenderObject() as RenderBox?;
+                    final pos = box != null
+                        ? box.localToGlobal(Offset(0, box.size.height))
+                        : const Offset(800, 60);
+                    showPikoPopoverMenu(
+                      context: context,
+                      position: pos,
+                      width: 210,
+                      entries: <PikoMenuEntry>[
+                        if (onEditGroup != null)
+                          PikoMenuEntry(
+                            label: 'Edit group',
+                            icon: LucideIcons.pencil,
+                            onTap: onEditGroup!,
+                          ),
+                        if (onAddGroupMembers != null)
+                          PikoMenuEntry(
+                            label: 'Add members',
+                            icon: LucideIcons.userPlus,
+                            onTap: onAddGroupMembers!,
+                          ),
+                        if (onLeaveGroup != null) ...<PikoMenuEntry>[
+                          const PikoMenuEntry.divider(),
+                          PikoMenuEntry(
+                            label: 'Leave group',
+                            icon: LucideIcons.logOut,
+                            isDanger: true,
+                            onTap: () => onLeaveGroup!(block: false),
+                          ),
+                          PikoMenuEntry(
+                            label: 'Leave & block',
+                            icon: LucideIcons.ban,
+                            isDanger: true,
+                            onTap: () => onLeaveGroup!(block: true),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+          ],
           Builder(
             builder: (pinCtx) => PikoIconButton(
               icon: LucideIcons.pin,

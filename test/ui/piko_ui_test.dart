@@ -558,4 +558,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Second toast'), findsNothing);
   });
+
+  testWidgets('PikoCheckbox toggles, honors disabled state, and exposes semantics',
+      (tester) async {
+    var checked = false;
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              PikoCheckbox(
+                value: checked,
+                semanticLabel: 'Accept terms',
+                onChanged: (v) => setState(() => checked = v),
+              ),
+              const PikoCheckbox(
+                value: true,
+                semanticLabel: 'Locked',
+                onChanged: null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.bySemanticsLabel('Accept terms'));
+    await tester.pumpAndSettle();
+    expect(checked, isTrue);
+
+    await tester.tap(find.bySemanticsLabel('Locked'));
+    await tester.pumpAndSettle();
+    expect(checked, isTrue);
+  });
 }

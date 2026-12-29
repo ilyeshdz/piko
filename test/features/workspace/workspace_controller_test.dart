@@ -520,6 +520,104 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     }
   }
 
+  final Map<String, String> fakeFriends = <String, String>{};
+  bool failNextFriendAction = false;
+  bool failNextDmWithCaptcha = false;
+
+  @override
+  Future<String> uploadMediaAsset({
+    required String bucket,
+    required String localPath,
+    required String name,
+    required String mime,
+  }) async => '$bucket/$name';
+
+  @override
+  Future<Map<String, String>> fetchFriendships() async =>
+      Map<String, String>.from(fakeFriends);
+
+  @override
+  Future<void> sendFriendRequest({
+    required String targetUsername,
+    String? note,
+  }) async {
+    if (failNextFriendAction) {
+      failNextFriendAction = false;
+      throw Exception('user not found');
+    }
+    fakeFriends['u-$targetUsername'] = 'outgoing';
+  }
+
+  @override
+  Future<void> respondFriendRequest({
+    required String otherUserId,
+    required bool accept,
+  }) async {
+    if (failNextFriendAction) {
+      failNextFriendAction = false;
+      throw Exception('friend rpc failed');
+    }
+    if (accept) {
+      fakeFriends[otherUserId] = 'accepted';
+    } else {
+      fakeFriends.remove(otherUserId);
+    }
+  }
+
+  @override
+  Future<void> removeFriend(String otherUserId) async {
+    if (failNextFriendAction) {
+      failNextFriendAction = false;
+      throw Exception('remove failed');
+    }
+    fakeFriends.remove(otherUserId);
+  }
+
+  @override
+  Future<String> openSelfChat() async => 'dm-self';
+
+  @override
+  Future<YapinChannel> createGroupDm({
+    required List<String> memberIds,
+    String? name,
+    String? iconPath,
+  }) async {
+    dmCounter++;
+    return YapinChannel(
+      id: 'grp-$dmCounter',
+      kind: 'group',
+      name: name,
+      iconPath: iconPath,
+      memberIds: <String>['u-me', ...memberIds],
+      lastMessageAt: DateTime.utc(2026, 12, 29, 5, 0),
+    );
+  }
+
+  @override
+  Future<void> updateGroupDm({
+    required String channelId,
+    String? name,
+    String? iconPath,
+  }) async {}
+
+  @override
+  Future<void> addGroupMembers({
+    required String channelId,
+    required List<String> memberIds,
+  }) async {}
+
+  @override
+  Future<void> removeGroupMember({
+    required String channelId,
+    required String userId,
+  }) async {}
+
+  @override
+  Future<void> leaveGroupDm({
+    required String channelId,
+    bool block = false,
+  }) async {}
+
   @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async =>
       const ServerMembersSnapshot(memberIds: <String>['u-me', 'u-2']);

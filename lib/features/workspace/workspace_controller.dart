@@ -219,10 +219,19 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         mutedChannelIds: payload.mutedChannelIds,
         mutedServerIds: payload.mutedServerIds,
         blockedUserIds: payload.blockedIds,
+        friends: payload.friends,
+        showingFriendsView: initialServerId == null && initialChannelId == null,
         emojisById: mergedEmojis,
         activeServerId: initialServerId,
         activeChannelId: initialChannelId,
       );
+      final friendAndBlockIds = <String>{
+        ...payload.friends.keys,
+        ...payload.blockedIds,
+      }.where((id) => !mergedProfiles.containsKey(id)).toList();
+      if (friendAndBlockIds.isNotEmpty) {
+        unawaited(_fetchProfilesDeduplicated(repo, friendAndBlockIds));
+      }
 
       _eventSub = repo.liveEvents.listen((event) {
         if (gen == _generation) _handleRealtimeEvent(event);
@@ -346,6 +355,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       navSection: targetSection,
       activeServerId: serverId,
       activeChannelId: nextChannelId,
+      showingFriendsView: serverId == null && nextChannelId == null,
       messageSearchQuery: '',
       channelFilter: '',
       clearNotice: true,
@@ -648,7 +658,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     state = state.copyWith(
       navSection: WorkspaceNavSection.favorites,
       activeServerId: null,
+      showingFriendsView: false,
       channelFilter: '',
+      clearNotice: true,
+    );
+  }
+
+  void selectFriendsView() {
+    state = state.copyWith(
+      navSection: WorkspaceNavSection.dms,
+      activeServerId: null,
+      showingFriendsView: true,
       clearNotice: true,
     );
   }
@@ -1392,6 +1412,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         navSection: WorkspaceNavSection.dms,
         activeServerId: null,
         activeChannelId: cid,
+        showingFriendsView: false,
         dmChannels: updatedDms,
         messageSearchQuery: '',
         clearNotice: true,
@@ -1400,7 +1421,288 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       await _openAndMarkRead(cid);
     } on Object catch (err) {
       if (!ref.mounted) return;
-      state = state.copyWith(noticeMessage: 'Could not open DM: $err');
+      final text = err.toString().toLowerCase();
+      state = state.copyWith(
+        noticeMessage: text.contains('captcha')
+            ? 'Human verification is required on yapin.gg before starting a new DM with this user.'
+            : 'Could not open DM: $err',
+      );
+    }
+  }
+
+  Future<void> refreshFriends() async {
+    final repo = _repo;
+    if (repo == null) return;
+    final gen = _generation;
+    try {
+      final fetched = await repo.fetchFriendships();
+      if (!ref.mounted || gen != _generation) return;
+      state = state.copyWith(friends: fetched);
+      final missing = fetched.keys
+          .where((id) => !state.profiles.containsKey(id))
+          .toList();
+      if (missing.isNotEmpty) {
+        unawaited(_fetchProfilesDeduplicated(repo, missing));
+      }
+    } on Object {
+      // Non-fatal background refresh.
+    }
+  }
+
+  Future<String?> sendFriendRequest(String username, {String? note}) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    final trimmed = username.trim().replaceFirst(RegExp(r'^@'), '');
+    if (trimmed.isEmpty) return 'Enter a username.';
+    try {
+      await repo.sendFriendRequest(targetUsername: trimmed, note: note);
+      if (!ref.mounted) return null;
+      await refreshFriends();
+      return null;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<void> respondFriendRequest(
+    String userId, {
+    required bool accept,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final previous = Map<String, String>.from(state.friends);
+    final next = Map<String, String>.from(state.friends);
+    if (accept) {
+      next[userId] = 'accepted';
+    } else {
+      next.remove(userId);
+    }
+    state = state.copyWith(friends: next);
+    try {
+      await repo.respondFriendRequest(otherUserId: userId, accept: accept);
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        friends: previous,
+        noticeMessage: 'Could not update friend request: $err',
+      );
+    }
+  }
+
+  Future<void> removeFriend(String userId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final previous = Map<String, String>.from(state.friends);
+    final next = Map<String, String>.from(state.friends)..remove(userId);
+    state = state.copyWith(friends: next);
+    try {
+      await repo.removeFriend(userId);
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        friends: previous,
+        noticeMessage: 'Could not remove friend: $err',
+      );
+    }
+  }
+
+  Future<void> openSavedNotes() async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      final cid = await repo.openSelfChat();
+      if (!ref.mounted) return;
+      final exists = state.dmChannels.any((c) => c.id == cid);
+      final updatedDms = exists
+          ? state.dmChannels
+          : <YapinChannel>[
+              YapinChannel(
+                id: cid,
+                kind: 'dm',
+                name: 'Saved Notes',
+                memberIds: <String>[state.currentUserId],
+                lastMessageAt: DateTime.now().toUtc(),
+              ),
+              ...state.dmChannels,
+            ];
+      state = state.copyWith(
+        navSection: WorkspaceNavSection.dms,
+        activeServerId: null,
+        activeChannelId: cid,
+        showingFriendsView: false,
+        dmChannels: updatedDms,
+        messageSearchQuery: '',
+        clearNotice: true,
+      );
+      _syncTopics();
+      await _openAndMarkRead(cid);
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(noticeMessage: 'Could not open Saved Notes: $err');
+    }
+  }
+
+  Future<String?> createGroupDm({
+    required List<String> memberIds,
+    String? name,
+    PickedLocalFile? iconFile,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    final unique = memberIds
+        .where((id) => id.isNotEmpty && id != state.currentUserId)
+        .toSet()
+        .toList();
+    if (unique.isEmpty) return 'Select at least one friend.';
+    final maxMembers = state.maxGroupMembers;
+    if (unique.length > maxMembers) {
+      return 'You can add up to $maxMembers friends to a group.';
+    }
+    try {
+      String? iconPath;
+      if (iconFile != null) {
+        iconPath = await repo.uploadMediaAsset(
+          bucket: 'icons',
+          localPath: iconFile.path,
+          name: iconFile.name,
+          mime: iconFile.mime,
+        );
+        if (!ref.mounted) return null;
+      }
+      final created = await repo.createGroupDm(
+        memberIds: unique,
+        name: name,
+        iconPath: iconPath,
+      );
+      if (!ref.mounted) return null;
+      final updatedDms = <YapinChannel>[
+        created,
+        ...state.dmChannels.where((c) => c.id != created.id),
+      ];
+      state = state.copyWith(
+        navSection: WorkspaceNavSection.dms,
+        activeServerId: null,
+        activeChannelId: created.id,
+        showingFriendsView: false,
+        dmChannels: updatedDms,
+        messageSearchQuery: '',
+        clearNotice: true,
+      );
+      _syncTopics();
+      await _openAndMarkRead(created.id);
+      return null;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<String?> updateGroupDm({
+    required String channelId,
+    String? name,
+    PickedLocalFile? iconFile,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      String? iconPath;
+      if (iconFile != null) {
+        iconPath = await repo.uploadMediaAsset(
+          bucket: 'icons',
+          localPath: iconFile.path,
+          name: iconFile.name,
+          mime: iconFile.mime,
+        );
+        if (!ref.mounted) return null;
+      }
+      final existing = state.dmChannels
+          .where((c) => c.id == channelId)
+          .firstOrNull;
+      final resolvedIcon = iconPath ?? existing?.iconPath;
+      await repo.updateGroupDm(
+        channelId: channelId,
+        name: name,
+        iconPath: resolvedIcon,
+      );
+      if (!ref.mounted) return null;
+      final updatedDms = state.dmChannels
+          .map(
+            (c) => c.id == channelId
+                ? c.copyWith(name: name, iconPath: resolvedIcon)
+                : c,
+          )
+          .toList();
+      state = state.copyWith(dmChannels: updatedDms);
+      return null;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<String?> addGroupMembers(
+    String channelId,
+    List<String> memberIds,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    final unique = memberIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) return 'Select at least one friend.';
+    try {
+      await repo.addGroupMembers(channelId: channelId, memberIds: unique);
+      if (!ref.mounted) return null;
+      final updatedDms = state.dmChannels.map((c) {
+        if (c.id != channelId) return c;
+        final merged = <String>{...c.memberIds, ...unique}.toList();
+        return c.copyWith(memberIds: merged);
+      }).toList();
+      state = state.copyWith(dmChannels: updatedDms);
+      return null;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<String?> removeGroupMember(String channelId, String userId) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.removeGroupMember(channelId: channelId, userId: userId);
+      if (!ref.mounted) return null;
+      final updatedDms = state.dmChannels.map((c) {
+        if (c.id != channelId) return c;
+        return c.copyWith(
+          memberIds: c.memberIds.where((id) => id != userId).toList(),
+        );
+      }).toList();
+      state = state.copyWith(dmChannels: updatedDms);
+      return null;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<void> leaveGroupDm(String channelId, {bool block = false}) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      await repo.leaveGroupDm(channelId: channelId, block: block);
+      if (!ref.mounted) return;
+      final remaining = state.dmChannels
+          .where((c) => c.id != channelId)
+          .toList();
+      final wasActive = state.activeChannelId == channelId;
+      state = state.copyWith(
+        dmChannels: remaining,
+        activeChannelId: wasActive
+            ? (remaining.isNotEmpty ? remaining.first.id : null)
+            : state.activeChannelId,
+        showingFriendsView: wasActive && remaining.isEmpty
+            ? true
+            : state.showingFriendsView,
+      );
+      _syncTopics();
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(noticeMessage: 'Could not leave group: $err');
     }
   }
 
@@ -1482,6 +1784,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       navSection: nextSection,
       activeServerId: keepFavorites ? null : channel.serverId,
       activeChannelId: channel.id,
+      showingFriendsView: false,
       messageSearchQuery: '',
       clearNotice: true,
     );
@@ -2560,6 +2863,89 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             profiles[incoming.id] =
                 existing != null ? existing.mergeWith(incoming) : incoming;
             state = state.copyWith(profiles: profiles);
+          }
+        } else if (event.eventType == 'friendship' ||
+            event.eventType == 'friends') {
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          if (data != null) {
+            final requester = data['requester']?.toString() ?? '';
+            final addressee = data['addressee']?.toString() ?? '';
+            final other = requester == state.currentUserId
+                ? addressee
+                : requester;
+            if (other.isNotEmpty && other != state.currentUserId) {
+              final next = Map<String, String>.from(state.friends);
+              if (event.operation == 'DELETE') {
+                next.remove(other);
+              } else {
+                final status = data['status']?.toString() ?? '';
+                next[other] = status == 'accepted'
+                    ? 'accepted'
+                    : (requester == state.currentUserId
+                          ? 'outgoing'
+                          : 'incoming');
+              }
+              state = state.copyWith(friends: next);
+              if (_repo != null && !state.profiles.containsKey(other)) {
+                unawaited(_fetchProfilesDeduplicated(_repo!, <String>[other]));
+              }
+            }
+          }
+        } else if (event.eventType == 'channel' && event.record != null) {
+          final cid = event.record!['id']?.toString() ?? '';
+          if (cid.isNotEmpty && state.dmChannels.any((c) => c.id == cid)) {
+            if (event.operation == 'DELETE') {
+              final remaining = state.dmChannels
+                  .where((c) => c.id != cid)
+                  .toList();
+              state = state.copyWith(
+                dmChannels: remaining,
+                activeChannelId: state.activeChannelId == cid
+                    ? (remaining.isNotEmpty ? remaining.first.id : null)
+                    : state.activeChannelId,
+              );
+            } else if (event.operation == 'UPDATE') {
+              final updatedName = event.record!['name'] is String
+                  ? event.record!['name'] as String
+                  : null;
+              final updatedIcon = event.record!['icon_path'] is String
+                  ? event.record!['icon_path'] as String
+                  : null;
+              state = state.copyWith(
+                dmChannels: state.dmChannels.map((c) {
+                  if (c.id != cid) return c;
+                  return c.copyWith(
+                    name: updatedName ?? c.name,
+                    iconPath: updatedIcon ?? c.iconPath,
+                  );
+                }).toList(),
+              );
+            }
+          }
+        } else if (event.eventType == 'member' &&
+            event.table == 'channel_members') {
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          final cid = data?['channel_id']?.toString() ?? '';
+          final uid = data?['user_id']?.toString() ?? '';
+          if (cid.isNotEmpty &&
+              uid.isNotEmpty &&
+              state.dmChannels.any((c) => c.id == cid)) {
+            state = state.copyWith(
+              dmChannels: state.dmChannels.map((c) {
+                if (c.id != cid) return c;
+                final members = Set<String>.from(c.memberIds);
+                if (event.operation == 'DELETE') {
+                  members.remove(uid);
+                } else {
+                  members.add(uid);
+                }
+                return c.copyWith(memberIds: members.toList());
+              }).toList(),
+            );
           }
         }
       case RtAuthAck():

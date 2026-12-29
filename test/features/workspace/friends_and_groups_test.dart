@@ -1,0 +1,227 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:piko/app/theme.dart';
+import 'package:piko/core/models/profile.dart';
+import 'package:piko/core/repositories/workspace_repository.dart';
+import 'package:piko/features/workspace/widgets/create_group_dialog.dart';
+import 'package:piko/features/workspace/widgets/friends_pane.dart';
+import 'package:piko/features/workspace/workspace_controller.dart';
+import 'package:piko/features/workspace/workspace_state.dart';
+import 'package:piko/ui/piko_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  test('DemoWorkspaceRepository and WorkspaceController support friends and group DMs',
+      () async {
+    final repo = DemoWorkspaceRepository(simulateReplies: false);
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(repo),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await repo.dispose();
+    });
+
+    final ctrl = container.read(workspaceControllerProvider.notifier);
+    // Allow bootstrap microtask to settle.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    var state = container.read(workspaceControllerProvider);
+    expect(state.acceptedFriendIds, hasLength(3));
+    expect(state.incomingFriendRequestIds, hasLength(1));
+
+    // Accept incoming request
+    final incomingId = state.incomingFriendRequestIds.first;
+    await ctrl.respondFriendRequest(incomingId, accept: true);
+    state = container.read(workspaceControllerProvider);
+    expect(state.friends[incomingId], 'accepted');
+    expect(state.pendingFriendRequestCount, 0);
+
+    // Send friend request
+    final sendErr = await ctrl.sendFriendRequest('newbie');
+    expect(sendErr, isNull);
+    state = container.read(workspaceControllerProvider);
+    expect(state.outgoingFriendRequestIds, hasLength(1));
+
+    // Remove friend
+    await ctrl.removeFriend(incomingId);
+    state = container.read(workspaceControllerProvider);
+    expect(state.friends.containsKey(incomingId), isFalse);
+
+    // Open Saved Notes
+    await ctrl.openSavedNotes();
+    state = container.read(workspaceControllerProvider);
+    expect(state.activeChannel?.id, 'dm-self-notes');
+    expect(state.showingFriendsView, isFalse);
+
+    // Create, update, add/remove member, leave Group DM
+    final createErr = await ctrl.createGroupDm(
+      memberIds: state.acceptedFriendIds.take(2).toList(),
+      name: 'Weekend Crew',
+    );
+    expect(createErr, isNull);
+    state = container.read(workspaceControllerProvider);
+    final group = state.activeChannel!;
+    expect(group.kind, 'group');
+    expect(group.name, 'Weekend Crew');
+    expect(group.memberIds, hasLength(3));
+
+    final updateErr = await ctrl.updateGroupDm(
+      channelId: group.id,
+      name: 'Ship Crew',
+    );
+    expect(updateErr, isNull);
+    expect(container.read(workspaceControllerProvider).activeChannel?.name, 'Ship Crew');
+
+    final remainingFriend = state.acceptedFriendIds
+        .firstWhere((id) => !group.memberIds.contains(id));
+    final addErr = await ctrl.addGroupMembers(group.id, <String>[remainingFriend]);
+    expect(addErr, isNull);
+    expect(
+      container.read(workspaceControllerProvider).activeChannel?.memberIds,
+      contains(remainingFriend),
+    );
+
+    final rmErr = await ctrl.removeGroupMember(group.id, remainingFriend);
+    expect(rmErr, isNull);
+    expect(
+      container.read(workspaceControllerProvider).activeChannel?.memberIds,
+      isNot(contains(remainingFriend)),
+    );
+
+    await ctrl.leaveGroupDm(group.id);
+    expect(
+      container.read(workspaceControllerProvider).dmChannels.any((c) => c.id == group.id),
+      isFalse,
+    );
+  });
+
+  testWidgets('FriendsPane navigates tabs, accepts requests, and sends friend request',
+      (tester) async {
+    String? acceptedId;
+    String? requestedUsername;
+
+    const state = WorkspaceState(
+      currentUserId: 'u-me',
+      profiles: <String, YapinProfile>{
+        'u-1': YapinProfile(id: 'u-1', username: 'alex', displayName: 'Alex'),
+        'u-2': YapinProfile(id: 'u-2', username: 'sam', displayName: 'Sam'),
+      },
+      friends: <String, String>{
+        'u-1': 'accepted',
+        'u-2': 'incoming',
+      },
+      presenceByUser: <String, String>{'u-1': 'online', 'u-2': 'idle'},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: FriendsPane(
+            state: state,
+            onOpenDm: (_) {},
+            onOpenProfile: (_, _) {},
+            onSendFriendRequest: (username, {note}) async {
+              requestedUsername = username;
+              return null;
+            },
+            onRespondFriendRequest: (uid, {required accept}) {
+              if (accept) acceptedId = uid;
+            },
+            onRemoveFriend: (_) {},
+            onToggleBlock: (_) {},
+            onCreateGroup: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Alex'), findsOneWidget);
+    await tester.tap(find.text('Pending'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sam'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Accept'));
+    expect(acceptedId, 'u-2');
+
+    await tester.tap(find.text('Add Friend'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'maya');
+    await tester.tap(find.text('Send Friend Request'));
+    await tester.pumpAndSettle();
+
+    expect(requestedUsername, 'maya');
+    expect(find.text('Friend request sent to @maya.'), findsOneWidget);
+  });
+
+  testWidgets('CreateGroupDialog supports search, chip selection, and 2-step submission',
+      (tester) async {
+    List<String>? createdMembers;
+    String? createdName;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: Center(
+            child: CreateGroupDialog(
+              friendIds: const <String>['u-1', 'u-2'],
+              profiles: const <String, YapinProfile>{
+                'u-1': YapinProfile(
+                  id: 'u-1',
+                  username: 'xeq',
+                  displayName: '6ipdmg',
+                ),
+                'u-2': YapinProfile(
+                  id: 'u-2',
+                  username: 'diggleburb',
+                  displayName: 'Diggle',
+                ),
+              },
+              presenceByUser: const <String, String>{
+                'u-1': 'online',
+                'u-2': 'idle',
+              },
+              maxMembers: 24,
+              onCreate: ({required memberIds, name, iconFile}) async {
+                createdMembers = memberIds;
+                createdName = name;
+                return null;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Create a group'), findsOneWidget);
+    expect(find.text("Pick who's in it (up to 24 friends)."), findsOneWidget);
+    expect(find.byType(PikoCheckbox), findsNWidgets(2));
+
+    // Select 6ipdmg via row/checkbox
+    await tester.tap(find.bySemanticsLabel('Select 6ipdmg'));
+    await tester.pumpAndSettle();
+
+    // Advance to step 2
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Customize your group'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Late Night');
+    await tester.tap(find.text('Create group'));
+    await tester.pumpAndSettle();
+
+    expect(createdMembers, <String>['u-1']);
+    expect(createdName, 'Late Night');
+  });
+}

@@ -192,6 +192,42 @@ abstract class WorkspaceRepository {
   });
   Future<YapinMutuals> fetchMutuals(String otherUserId);
   Future<void> setUserBlocked(String userId, {required bool blocked});
+  Future<String> uploadMediaAsset({
+    required String bucket,
+    required String localPath,
+    required String name,
+    required String mime,
+  });
+  Future<Map<String, String>> fetchFriendships();
+  Future<void> sendFriendRequest({
+    required String targetUsername,
+    String? note,
+  });
+  Future<void> respondFriendRequest({
+    required String otherUserId,
+    required bool accept,
+  });
+  Future<void> removeFriend(String otherUserId);
+  Future<String> openSelfChat();
+  Future<YapinChannel> createGroupDm({
+    required List<String> memberIds,
+    String? name,
+    String? iconPath,
+  });
+  Future<void> updateGroupDm({
+    required String channelId,
+    String? name,
+    String? iconPath,
+  });
+  Future<void> addGroupMembers({
+    required String channelId,
+    required List<String> memberIds,
+  });
+  Future<void> removeGroupMember({
+    required String channelId,
+    required String userId,
+  });
+  Future<void> leaveGroupDm({required String channelId, bool block = false});
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId);
   Future<List<String>> searchServerMembers(String serverId, String query);
 
@@ -1637,6 +1673,222 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<String> uploadMediaAsset({
+    required String bucket,
+    required String localPath,
+    required String name,
+    required String mime,
+  }) async {
+    final file = File(localPath);
+    final size = await file.length();
+    final extension = _mediaExtension(name, mime);
+    final randomSuffix = _uuid.v4().replaceAll('-', '').substring(0, 6);
+    final storagePath =
+        '$currentUserId/${DateTime.now().millisecondsSinceEpoch}-$randomSuffix.$extension';
+
+    final uploadTicket = await httpClient.webApiPost(
+      '/api/media/upload-url',
+      <String, dynamic>{
+        'bucket': bucket,
+        'path': storagePath,
+        'type': mime,
+        'size': size,
+      },
+    );
+    final putUrl = uploadTicket['url'];
+    if (putUrl is! String || putUrl.isEmpty) {
+      throw YapinApiException(
+        (uploadTicket['error'] as String?) ?? 'Could not obtain upload URL.',
+      );
+    }
+    final headers = <String, String>{};
+    if (uploadTicket['headers'] is Map) {
+      (uploadTicket['headers'] as Map).forEach((k, v) {
+        headers[k.toString()] = v.toString();
+      });
+    }
+    headers.putIfAbsent('Content-Type', () => mime);
+
+    await httpClient.putBinary(
+      putUrl,
+      file.openRead(),
+      contentLength: size,
+      headers: headers,
+    );
+
+    final scan = await httpClient.webApiPost(
+      '/api/media/scan',
+      <String, dynamic>{
+        'bucket': bucket,
+        'path': storagePath,
+      },
+    );
+    final verdict = scan['verdict'];
+    if (verdict != null && verdict != 'ok') {
+      throw YapinApiException(
+        (scan['reason'] as String?) ?? 'Image rejected by safety scan.',
+        code: 'scan_rejected',
+      );
+    }
+    return storagePath;
+  }
+
+  @override
+  Future<Map<String, String>> fetchFriendships() async {
+    final raw = await httpClient.restGet(
+      'friendships',
+      queryParameters: const <String, dynamic>{
+        'select': 'requester,addressee,status',
+        'limit': '1000',
+      },
+    );
+    final out = <String, String>{};
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final requester = item['requester']?.toString() ?? '';
+        final addressee = item['addressee']?.toString() ?? '';
+        final status = item['status']?.toString() ?? '';
+        final other = requester == currentUserId ? addressee : requester;
+        if (other.isEmpty || other == currentUserId) continue;
+        out[other] = status == 'accepted'
+            ? 'accepted'
+            : (requester == currentUserId ? 'outgoing' : 'incoming');
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<void> sendFriendRequest({
+    required String targetUsername,
+    String? note,
+  }) async {
+    final trimmedNote = note?.trim();
+    await httpClient.rpc(
+      'send_friend_request',
+      params: <String, dynamic>{
+        'target_username': targetUsername.trim(),
+        if (trimmedNote != null && trimmedNote.isNotEmpty) 'note': trimmedNote,
+      },
+    );
+  }
+
+  @override
+  Future<void> respondFriendRequest({
+    required String otherUserId,
+    required bool accept,
+  }) async {
+    await httpClient.rpc(
+      'respond_friend_request',
+      params: <String, dynamic>{'other': otherUserId, 'accept': accept},
+    );
+  }
+
+  @override
+  Future<void> removeFriend(String otherUserId) async {
+    await httpClient.rpc(
+      'remove_friend',
+      params: <String, dynamic>{'other': otherUserId},
+    );
+  }
+
+  @override
+  Future<String> openSelfChat() async {
+    final raw = await httpClient.rpc('open_self_chat');
+    if (raw is String && raw.isNotEmpty) return raw;
+    if (raw is Map && raw['id'] is String && (raw['id'] as String).isNotEmpty) {
+      return raw['id'] as String;
+    }
+    throw const YapinApiException('Could not open Saved Notes.');
+  }
+
+  @override
+  Future<YapinChannel> createGroupDm({
+    required List<String> memberIds,
+    String? name,
+    String? iconPath,
+  }) async {
+    final trimmedName = name?.trim();
+    final raw = await httpClient.rpc(
+      'create_group',
+      params: <String, dynamic>{
+        'group_name':
+            (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : null,
+        'group_icon': iconPath,
+        'member_ids': memberIds,
+      },
+    );
+    final cid = raw is String
+        ? raw
+        : (raw is Map ? (raw['id'] ?? raw['channel_id'])?.toString() ?? '' : '');
+    if (cid.isEmpty) {
+      throw const YapinApiException('Could not create group conversation.');
+    }
+    final dedupMembers = <String>[
+      currentUserId,
+      ...memberIds.where((id) => id.isNotEmpty && id != currentUserId).toSet(),
+    ];
+    return YapinChannel(
+      id: cid,
+      kind: 'group',
+      name: (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : null,
+      iconPath: iconPath,
+      memberIds: dedupMembers,
+      lastMessageAt: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<void> updateGroupDm({
+    required String channelId,
+    String? name,
+    String? iconPath,
+  }) async {
+    await httpClient.rpc(
+      'update_group',
+      params: <String, dynamic>{
+        'cid': channelId,
+        'group_name': name,
+        'group_icon': iconPath,
+      },
+    );
+  }
+
+  @override
+  Future<void> addGroupMembers({
+    required String channelId,
+    required List<String> memberIds,
+  }) async {
+    await httpClient.rpc(
+      'add_group_members',
+      params: <String, dynamic>{'cid': channelId, 'member_ids': memberIds},
+    );
+  }
+
+  @override
+  Future<void> removeGroupMember({
+    required String channelId,
+    required String userId,
+  }) async {
+    await httpClient.rpc(
+      'remove_group_member',
+      params: <String, dynamic>{'cid': channelId, 'uid': userId},
+    );
+  }
+
+  @override
+  Future<void> leaveGroupDm({
+    required String channelId,
+    bool block = false,
+  }) async {
+    await httpClient.rpc(
+      block ? 'leave_group_block' : 'leave_group',
+      params: <String, dynamic>{'cid': channelId},
+    );
+  }
+
+  @override
   Future<Map<String, String>> fetchWhoOnline({
     String? serverId,
     List<String> extraIds = const <String>[],
@@ -1740,6 +1992,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   late BootstrapPayload _bootstrap;
   final Map<String, YapinProfile> _profiles = <String, YapinProfile>{};
+  final Map<String, String> _friends = <String, String>{};
   final List<YapinChannel> _dmChannels = <YapinChannel>[];
   final Map<String, List<YapinMessage>> _messages =
       <String, List<YapinMessage>>{};
@@ -2521,7 +2774,12 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           alexId: <String>['role-y-dev'],
         },
       },
-      friends: const <String, String>{alexId: 'accepted', mayaId: 'accepted'},
+      friends: const <String, String>{
+        alexId: 'accepted',
+        mayaId: 'accepted',
+        priyaId: 'accepted',
+        samId: 'incoming',
+      },
       blockedIds: const <String>{},
       unreadByChannel: const <String, int>{
         'ch-general': 3,
@@ -2533,11 +2791,32 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       mutedChannelIds: const <String>{},
       featureFlags: const <String>{'demo_mode', 'api_hetzner'},
     );
+    _friends
+      ..clear()
+      ..addAll(_bootstrap.friends);
   }
 
   @override
   Future<BootstrapPayload> bootstrap({String? openServerId}) async {
-    return _bootstrap;
+    return BootstrapPayload(
+      profiles: _bootstrap.profiles,
+      servers: _bootstrap.servers,
+      categories: _bootstrap.categories,
+      channels: _bootstrap.channels,
+      dmChannels: List<YapinChannel>.from(_dmChannels),
+      membersByServer: _bootstrap.membersByServer,
+      memberNicknames: _bootstrap.memberNicknames,
+      rolesByServer: _bootstrap.rolesByServer,
+      memberRolesByServer: _bootstrap.memberRolesByServer,
+      friends: Map<String, String>.from(_friends),
+      blockedIds: _bootstrap.blockedIds,
+      unreadByChannel: _bootstrap.unreadByChannel,
+      mentionsByChannel: _bootstrap.mentionsByChannel,
+      mutedChannelIds: _bootstrap.mutedChannelIds,
+      mutedServerIds: _bootstrap.mutedServerIds,
+      emojis: _bootstrap.emojis,
+      featureFlags: _bootstrap.featureFlags,
+    );
   }
 
   @override
@@ -3348,6 +3627,159 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         _bootstrap.rolesByServer[serverId] ?? const <YapinRole>[],
       ),
     );
+  }
+
+  @override
+  Future<String> uploadMediaAsset({
+    required String bucket,
+    required String localPath,
+    required String name,
+    required String mime,
+  }) async {
+    return '$demoUserId/demo-${DateTime.now().millisecondsSinceEpoch}-$name';
+  }
+
+  @override
+  Future<Map<String, String>> fetchFriendships() async {
+    return Map<String, String>.from(_friends);
+  }
+
+  @override
+  Future<void> sendFriendRequest({
+    required String targetUsername,
+    String? note,
+  }) async {
+    final normalized = targetUsername.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      throw const YapinApiException('Enter a username.');
+    }
+    final match = _profiles.values
+        .where(
+          (p) =>
+              p.id != demoUserId &&
+              p.username.toLowerCase() == normalized,
+        )
+        .firstOrNull;
+    if (match != null) {
+      _friends[match.id] = 'outgoing';
+      return;
+    }
+    final id = _uuid.v4();
+    _profiles[id] = YapinProfile(
+      id: id,
+      username: targetUsername.trim(),
+      displayName: targetUsername.trim(),
+    );
+    _friends[id] = 'outgoing';
+  }
+
+  @override
+  Future<void> respondFriendRequest({
+    required String otherUserId,
+    required bool accept,
+  }) async {
+    if (accept) {
+      _friends[otherUserId] = 'accepted';
+    } else {
+      _friends.remove(otherUserId);
+    }
+  }
+
+  @override
+  Future<void> removeFriend(String otherUserId) async {
+    _friends.remove(otherUserId);
+  }
+
+  @override
+  Future<String> openSelfChat() async {
+    const selfDmId = 'dm-self-notes';
+    if (!_dmChannels.any((c) => c.id == selfDmId)) {
+      _dmChannels.insert(
+        0,
+        YapinChannel(
+          id: selfDmId,
+          kind: 'dm',
+          name: 'Saved Notes',
+          memberIds: const <String>[demoUserId],
+          lastMessageAt: DateTime.now().toUtc(),
+        ),
+      );
+    }
+    return selfDmId;
+  }
+
+  @override
+  Future<YapinChannel> createGroupDm({
+    required List<String> memberIds,
+    String? name,
+    String? iconPath,
+  }) async {
+    final trimmedName = name?.trim();
+    final created = YapinChannel(
+      id: 'grp-${_uuid.v4().substring(0, 8)}',
+      kind: 'group',
+      name: (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : null,
+      iconPath: iconPath,
+      memberIds: <String>[
+        demoUserId,
+        ...memberIds.where((id) => id != demoUserId).toSet(),
+      ],
+      lastMessageAt: DateTime.now().toUtc(),
+    );
+    _dmChannels.insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<void> updateGroupDm({
+    required String channelId,
+    String? name,
+    String? iconPath,
+  }) async {
+    final idx = _dmChannels.indexWhere((c) => c.id == channelId);
+    if (idx != -1) {
+      _dmChannels[idx] = _dmChannels[idx].copyWith(
+        name: name,
+        iconPath: iconPath ?? _dmChannels[idx].iconPath,
+      );
+    }
+  }
+
+  @override
+  Future<void> addGroupMembers({
+    required String channelId,
+    required List<String> memberIds,
+  }) async {
+    final idx = _dmChannels.indexWhere((c) => c.id == channelId);
+    if (idx != -1) {
+      final merged = <String>{
+        ..._dmChannels[idx].memberIds,
+        ...memberIds,
+      }.toList();
+      _dmChannels[idx] = _dmChannels[idx].copyWith(memberIds: merged);
+    }
+  }
+
+  @override
+  Future<void> removeGroupMember({
+    required String channelId,
+    required String userId,
+  }) async {
+    final idx = _dmChannels.indexWhere((c) => c.id == channelId);
+    if (idx != -1) {
+      final updated = _dmChannels[idx].memberIds
+          .where((id) => id != userId)
+          .toList();
+      _dmChannels[idx] = _dmChannels[idx].copyWith(memberIds: updated);
+    }
+  }
+
+  @override
+  Future<void> leaveGroupDm({
+    required String channelId,
+    bool block = false,
+  }) async {
+    _dmChannels.removeWhere((c) => c.id == channelId);
   }
 
   @override
