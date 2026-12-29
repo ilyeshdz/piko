@@ -124,3 +124,11 @@ flutter analyze --no-pub && flutter test --no-pub
 ```
 
 Both commands must pass with zero issues and zero failing tests.
+
+
+## 5. Conventional Commits
+
+- Configure this checkout once with `git config core.hooksPath .githooks` so Git checks commit messages locally.
+- Commit every completed, coherent code change, including small fixes. Stage the files for that change and keep unrelated edits in separate commits.
+- Use Conventional Commits for all commits. Write subjects as `type(scope): describe the change`, such as `fix(profile): preserve the saved banner`. The scope is optional. Use `!` for a breaking change and explain the migration in the commit body.
+- Keep the commit hook enabled. CI also checks every new non-merge commit in pushes to main and pull requests.

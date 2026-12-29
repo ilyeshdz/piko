@@ -13,6 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  commits:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check commit subjects
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            range=HEAD
+          else
+            range="$BASE..HEAD"
+          fi
+          git log --no-merges --format='%s' "$range" | while IFS= read -r subject; do
+            if ! .githooks/commit-msg <(printf '%s\n' "$subject"); then
+              printf 'Invalid commit subject: %s\n' "$subject" >&2
+              exit 1
+            fi
+          done
+
   quality:
     name: Flutter analyze and test
     runs-on: ubuntu-latest

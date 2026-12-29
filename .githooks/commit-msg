@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -eu
+
+IFS= read -r subject < "$1" || true
+pattern='^[a-z][a-z0-9-]*(\([a-zA-Z0-9][a-zA-Z0-9._/-]*\))?!?: [^[:space:]].*$'
+if [[ ! "$subject" =~ $pattern ]]; then
+  printf 'Use a Conventional Commit subject, such as feat(profile): add a theme picker.\n' >&2
+  exit 1
+fi
