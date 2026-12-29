@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: daily-alpha-release
-  cancel-in-progress: false
+  group: daily-alpha-release-v2
+  cancel-in-progress: true
 
 jobs:
   quality:
