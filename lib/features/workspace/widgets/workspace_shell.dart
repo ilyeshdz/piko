@@ -31,6 +31,8 @@ import 'profile_popover.dart';
 import 'quick_switcher_dialog.dart';
 import 'rich_text_renderer.dart';
 import 'server_rail.dart';
+import 'server_discovery_pane.dart';
+import 'create_server_dialog.dart';
 
 class WorkspaceShell extends ConsumerStatefulWidget {
   const WorkspaceShell({super.key});
@@ -580,6 +582,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       final isFriendsView =
           state.navSection == WorkspaceNavSection.dms &&
           state.showingFriendsView;
+      final isDiscoverView = state.navSection == WorkspaceNavSection.discover;
       final mediaBridge = ref.read(nativeMediaBridgeProvider);
 
       void openCreateGroupDialog() {
@@ -596,6 +599,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                 name: name,
                 iconFile: iconFile,
               ),
+        );
+      }
+
+      void openCreateServerDialog() {
+        CreateServerDialog.show(
+          context: context,
+          onCreate: (name, description) =>
+              controller.createServer(name: name, description: description),
         );
       }
 
@@ -660,6 +671,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           onSelectDmChannel: (cid) =>
                               controller.selectChannel(cid),
                           onSelectFavorites: controller.selectFavorites,
+                          onSelectDiscover: controller.selectDiscover,
                           onSelectServer: (sid) => controller.selectServer(sid),
                           onToggleFolder: settingsCtrl.toggleFolderOpen,
                           onMarkServerRead: controller.markServerRead,
@@ -744,7 +756,19 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           ),
           Expanded(
             child: RepaintBoundary(
-              child: isFriendsView
+              child: isDiscoverView
+                  ? ServerDiscoveryPane(
+                      servers: state.discoverableServers,
+                      loading: state.isLoadingDiscover,
+                      query: state.discoverQuery,
+                      onQueryChanged: controller.setDiscoverQuery,
+                      onJoin: controller.joinPublicServerFromTag,
+                      onCreate: openCreateServerDialog,
+                      onRefresh: () => controller.loadDiscoverableServers(
+                        query: state.discoverQuery,
+                      ),
+                    )
+                  : isFriendsView
                   ? FriendsPane(
                       state: state,
                       onOpenDm: controller.openDmWithUser,
@@ -892,7 +916,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             ),
           ),
           ),
-          if (state.showMembers && !isFriendsView)
+          if (state.showMembers && !isFriendsView && !isDiscoverView)
             RepaintBoundary(
               child: MemberListPane(
                 state: state,

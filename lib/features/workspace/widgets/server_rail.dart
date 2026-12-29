@@ -27,6 +27,7 @@ class ServerRail extends StatelessWidget {
     required this.isDemo,
     required this.onSelectDms,
     required this.onSelectFavorites,
+    required this.onSelectDiscover,
     required this.onSelectServer,
     required this.onToggleFolder,
     required this.onMarkServerRead,
@@ -66,6 +67,7 @@ class ServerRail extends StatelessWidget {
   final bool developerMode;
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
+  final VoidCallback onSelectDiscover;
   final ValueChanged<String> onSelectServer;
   final ValueChanged<String> onToggleFolder;
   final ValueChanged<String> onMarkServerRead;
@@ -258,6 +260,20 @@ class ServerRail extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: 8),
+          _RailTile(
+            tooltip: 'Discover servers',
+            selected: navSection == WorkspaceNavSection.discover,
+            unreadCount: 0,
+            onTap: onSelectDiscover,
+            child: Icon(
+              LucideIcons.compass,
+              size: 21,
+              color: navSection == WorkspaceNavSection.discover
+                  ? Colors.white
+                  : colors.textSecondary,
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Divider(height: 1, color: colors.border),

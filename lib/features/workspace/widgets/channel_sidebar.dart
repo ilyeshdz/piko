@@ -86,6 +86,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         ),
         WorkspaceNavSection.dms => _buildDmsView(context),
         WorkspaceNavSection.favorites => _buildFavoritesView(context),
+        WorkspaceNavSection.discover => const SizedBox.shrink(),
       },
     );
   }

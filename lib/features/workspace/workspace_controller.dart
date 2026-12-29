@@ -76,6 +76,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   StreamSubscription<RealtimeEvent>? _eventSub;
   StreamSubscription<RealtimeConnectionState>? _connSub;
   Timer? _heartbeatTimer;
+  Timer? _discoverSearchTimer;
+  int _discoverRequestGeneration = 0;
   bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final List<String> _recentChannelIds = <String>[];
@@ -140,6 +142,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _connSub = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _discoverSearchTimer?.cancel();
+    _discoverSearchTimer = null;
+    _discoverRequestGeneration++;
     for (final timer in _typingTimers.values) {
       timer.cancel();
     }
@@ -244,8 +249,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           state = state.copyWith(connectionState: connState);
           if (connState == RealtimeConnectionState.connected) {
             if (!repo.isDemo && initialPresenceSent && !wasConnected) {
-              final myStatus =
-                  ref.read(settingsControllerProvider).presenceStatus;
+              final myStatus = ref
+                  .read(settingsControllerProvider)
+                  .presenceStatus;
               repo.sendPresence(myStatus);
             }
             unawaited(
@@ -587,8 +593,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         final profiles = Map<String, YapinProfile>.from(state.profiles);
         for (final profile in fetched) {
           final existing = profiles[profile.id];
-          profiles[profile.id] =
-              existing != null ? existing.mergeWith(profile) : profile;
+          profiles[profile.id] = existing != null
+              ? existing.mergeWith(profile)
+              : profile;
         }
         state = state.copyWith(profiles: profiles);
       }
@@ -626,8 +633,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           final profiles = Map<String, YapinProfile>.from(state.profiles);
           for (final profile in fetched) {
             final existing = profiles[profile.id];
-            profiles[profile.id] =
-                existing != null ? existing.mergeWith(profile) : profile;
+            profiles[profile.id] = existing != null
+                ? existing.mergeWith(profile)
+                : profile;
           }
           state = state.copyWith(profiles: profiles);
         }
@@ -662,6 +670,70 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       channelFilter: '',
       clearNotice: true,
     );
+  }
+
+  Future<void> selectDiscover() async {
+    state = state.copyWith(
+      navSection: WorkspaceNavSection.discover,
+      clearNotice: true,
+    );
+    await loadDiscoverableServers(query: state.discoverQuery);
+  }
+
+  Future<void> loadDiscoverableServers({String query = ''}) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final request = ++_discoverRequestGeneration;
+    state = state.copyWith(discoverQuery: query, isLoadingDiscover: true);
+    try {
+      final servers = await repo.fetchDiscoverableServers(query: query);
+      if (!ref.mounted || request != _discoverRequestGeneration) return;
+      state = state.copyWith(
+        discoverableServers: servers,
+        isLoadingDiscover: false,
+      );
+    } on Object catch (err) {
+      if (!ref.mounted || request != _discoverRequestGeneration) return;
+      state = state.copyWith(
+        isLoadingDiscover: false,
+        noticeMessage: 'Could not load Discover: $err',
+      );
+    }
+  }
+
+  void setDiscoverQuery(String query) {
+    state = state.copyWith(discoverQuery: query);
+    _discoverSearchTimer?.cancel();
+    _discoverSearchTimer = Timer(const Duration(milliseconds: 260), () {
+      if (ref.mounted && state.navSection == WorkspaceNavSection.discover) {
+        unawaited(loadDiscoverableServers(query: query));
+      }
+    });
+  }
+
+  Future<bool> createServer({
+    required String name,
+    String description = '',
+  }) async {
+    final repo = _repo;
+    if (repo == null) return false;
+    try {
+      final server = await repo.createServer(
+        name: name,
+        description: description,
+      );
+      if (!ref.mounted) return false;
+      await reload();
+      if (!ref.mounted) return false;
+      await selectServer(server.id);
+      if (!ref.mounted) return false;
+      state = state.copyWith(noticeMessage: 'Server created.');
+      return true;
+    } on Object catch (err) {
+      if (!ref.mounted) return false;
+      state = state.copyWith(noticeMessage: 'Could not create server: $err');
+      return false;
+    }
   }
 
   void selectFriendsView() {
@@ -2057,8 +2129,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           // Retry once below.
         }
         final fetchedIds = fetched.map((e) => e.id).toSet();
-        final stillMissing =
-            missingEmojis.where((id) => !fetchedIds.contains(id)).toList();
+        final stillMissing = missingEmojis
+            .where((id) => !fetchedIds.contains(id))
+            .toList();
         if (stillMissing.isNotEmpty && ref.mounted && gen == _generation) {
           await Future<void>.delayed(const Duration(milliseconds: 350));
           if (ref.mounted && gen == _generation) {
@@ -2860,8 +2933,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           if (incoming.id.isNotEmpty) {
             final profiles = Map<String, YapinProfile>.from(state.profiles);
             final existing = profiles[incoming.id];
-            profiles[incoming.id] =
-                existing != null ? existing.mergeWith(incoming) : incoming;
+            profiles[incoming.id] = existing != null
+                ? existing.mergeWith(incoming)
+                : incoming;
             state = state.copyWith(profiles: profiles);
           }
         } else if (event.eventType == 'friendship' ||

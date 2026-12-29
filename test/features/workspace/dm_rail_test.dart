@@ -62,6 +62,7 @@ void main() {
               onSelectDms: () {},
               onSelectDmChannel: (id) => selectedDmId = id,
               onSelectFavorites: () {},
+              onSelectDiscover: () {},
               onSelectServer: (_) {},
               onToggleFolder: (_) {},
               onMarkServerRead: (_) {},

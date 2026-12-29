@@ -9,7 +9,7 @@ import '../../core/permissions/yapin_permissions.dart' as perms;
 import '../../core/realtime/realtime_models.dart';
 
 /// Top-level rail navigation mode.
-enum WorkspaceNavSection { server, dms, favorites }
+enum WorkspaceNavSection { server, dms, favorites, discover }
 
 /// Immutable snapshot of the active Piko desktop workspace.
 class WorkspaceState {
@@ -39,6 +39,9 @@ class WorkspaceState {
     this.friends = const <String, String>{},
     this.showingFriendsView = false,
     this.serverFolders = const <YapinServerFolder>[],
+    this.discoverableServers = const <YapinServer>[],
+    this.isLoadingDiscover = false,
+    this.discoverQuery = '',
     this.emojisById = const <String, YapinEmoji>{},
     this.stickersById = const <String, YapinSticker>{},
     this.inviteCardsByCode = const <String, YapinInviteCard>{},
@@ -87,6 +90,9 @@ class WorkspaceState {
   final Map<String, String> friends;
   final bool showingFriendsView;
   final List<YapinServerFolder> serverFolders;
+  final List<YapinServer> discoverableServers;
+  final bool isLoadingDiscover;
+  final String discoverQuery;
 
   List<String> get acceptedFriendIds => friends.entries
       .where((e) => e.value == 'accepted')
@@ -358,6 +364,9 @@ class WorkspaceState {
     Map<String, String>? friends,
     bool? showingFriendsView,
     List<YapinServerFolder>? serverFolders,
+    List<YapinServer>? discoverableServers,
+    bool? isLoadingDiscover,
+    String? discoverQuery,
     Map<String, YapinEmoji>? emojisById,
     Map<String, YapinSticker>? stickersById,
     Map<String, YapinInviteCard>? inviteCardsByCode,
@@ -406,6 +415,9 @@ class WorkspaceState {
       friends: friends ?? this.friends,
       showingFriendsView: showingFriendsView ?? this.showingFriendsView,
       serverFolders: serverFolders ?? this.serverFolders,
+      discoverableServers: discoverableServers ?? this.discoverableServers,
+      isLoadingDiscover: isLoadingDiscover ?? this.isLoadingDiscover,
+      discoverQuery: discoverQuery ?? this.discoverQuery,
       emojisById: emojisById ?? this.emojisById,
       stickersById: stickersById ?? this.stickersById,
       inviteCardsByCode: inviteCardsByCode ?? this.inviteCardsByCode,

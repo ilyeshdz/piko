@@ -18,6 +18,43 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test('Discover searches, joins public demo servers, and creates a server', () async {
+    final repo = DemoWorkspaceRepository(simulateReplies: false);
+    final container = ProviderContainer(
+      overrides: [workspaceRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await repo.dispose();
+    });
+
+    final ctrl = container.read(workspaceControllerProvider.notifier);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await ctrl.selectDiscover();
+    expect(container.read(workspaceControllerProvider).discoverableServers,
+        hasLength(2));
+
+    await ctrl.loadDiscoverableServers(query: 'co-op');
+    expect(
+      container.read(workspaceControllerProvider).discoverableServers.single.name,
+      'Co-op Corner',
+    );
+
+    await ctrl.joinPublicServerFromTag('demo-discover-gaming');
+    var state = container.read(workspaceControllerProvider);
+    expect(state.activeServerId, 'demo-discover-gaming');
+    expect(state.activeChannel?.name, 'general');
+
+    final created = await ctrl.createServer(
+      name: 'My new space',
+      description: 'A place to hang out.',
+    );
+    state = container.read(workspaceControllerProvider);
+    expect(created, isTrue);
+    expect(state.activeServer?.name, 'My new space');
+    expect(state.activeChannel?.name, 'general');
+  });
+
   test('DemoWorkspaceRepository and WorkspaceController support friends and group DMs',
       () async {
     final repo = DemoWorkspaceRepository(simulateReplies: false);

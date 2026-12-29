@@ -169,6 +169,11 @@ abstract class WorkspaceRepository {
   Future<YapinInviteCard?> fetchInviteCard(String code);
   Future<String> joinServerByInvite(String code);
   Future<YapinServer?> fetchPublicServerById(String serverId);
+  Future<List<YapinServer>> fetchDiscoverableServers({String query = ''});
+  Future<YapinServer> createServer({
+    required String name,
+    String description = '',
+  });
   Future<void> joinPublicServer(String serverId);
   Future<String?> pressMessageButton(String messageId, String customId);
   Future<List<YapinInteractionReply>> fetchInteractionReplies(
@@ -1249,6 +1254,57 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<List<YapinServer>> fetchDiscoverableServers({
+    String query = '',
+  }) async {
+    final trimmed = query.trim();
+    final raw = await httpClient.restGet(
+      'servers',
+      queryParameters: <String, dynamic>{
+        'discoverable': 'eq.true',
+        'shut_down_at': 'is.null',
+        'select': '*',
+        'order': 'member_count.desc,name.asc',
+        'limit': '100',
+        if (trimmed.isNotEmpty) 'name': 'ilike.*$trimmed*',
+      },
+    );
+    if (raw is! List) return const <YapinServer>[];
+    final joinedIds = <String>{};
+    return raw
+        .whereType<Map>()
+        .map((row) => YapinServer.fromJson(Map<String, dynamic>.from(row)))
+        .where((server) => server.id.isNotEmpty && joinedIds.add(server.id))
+        .toList();
+  }
+
+  @override
+  Future<YapinServer> createServer({
+    required String name,
+    String description = '',
+  }) async {
+    final safeName = name.trim();
+    if (safeName.isEmpty || safeName.length > 80) {
+      throw const YapinApiException('Server name must be 1–80 characters.');
+    }
+    final raw = await httpClient.restPost(
+      'servers',
+      body: <String, dynamic>{
+        'name': safeName,
+        'description': description.trim(),
+        'owner_id': currentUserId,
+      },
+    );
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      return YapinServer.fromJson(Map<String, dynamic>.from(raw.first as Map));
+    }
+    if (raw is Map) return YapinServer.fromJson(Map<String, dynamic>.from(raw));
+    throw const YapinApiException(
+      'The server was created without a response row.',
+    );
+  }
+
+  @override
   Future<void> joinPublicServer(String serverId) async {
     await httpClient.rpc(
       'join_public_server',
@@ -1718,10 +1774,7 @@ class LiveYapinRepository implements WorkspaceRepository {
 
     final scan = await httpClient.webApiPost(
       '/api/media/scan',
-      <String, dynamic>{
-        'bucket': bucket,
-        'path': storagePath,
-      },
+      <String, dynamic>{'bucket': bucket, 'path': storagePath},
     );
     final verdict = scan['verdict'];
     if (verdict != null && verdict != 'ok') {
@@ -1813,15 +1866,18 @@ class LiveYapinRepository implements WorkspaceRepository {
     final raw = await httpClient.rpc(
       'create_group',
       params: <String, dynamic>{
-        'group_name':
-            (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : null,
+        'group_name': (trimmedName != null && trimmedName.isNotEmpty)
+            ? trimmedName
+            : null,
         'group_icon': iconPath,
         'member_ids': memberIds,
       },
     );
     final cid = raw is String
         ? raw
-        : (raw is Map ? (raw['id'] ?? raw['channel_id'])?.toString() ?? '' : '');
+        : (raw is Map
+              ? (raw['id'] ?? raw['channel_id'])?.toString() ?? ''
+              : '');
     if (cid.isEmpty) {
       throw const YapinApiException('Could not create group conversation.');
     }
@@ -1832,7 +1888,9 @@ class LiveYapinRepository implements WorkspaceRepository {
     return YapinChannel(
       id: cid,
       kind: 'group',
-      name: (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : null,
+      name: (trimmedName != null && trimmedName.isNotEmpty)
+          ? trimmedName
+          : null,
       iconPath: iconPath,
       memberIds: dedupMembers,
       lastMessageAt: DateTime.now().toUtc(),
@@ -3415,12 +3473,113 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   Future<String> joinServerByInvite(String code) async => 'srv-piko-hq';
 
   @override
-  Future<YapinServer?> fetchPublicServerById(String serverId) async => null;
+  Future<YapinServer?> fetchPublicServerById(String serverId) async =>
+      _demoDiscoverableServers.where((s) => s.id == serverId).firstOrNull;
+
+  @override
+  Future<List<YapinServer>> fetchDiscoverableServers({
+    String query = '',
+  }) async => <YapinServer>[
+    for (final server in _demoDiscoverableServers)
+      if (query.trim().isEmpty ||
+          server.name.toLowerCase().contains(query.trim().toLowerCase()))
+        server,
+  ];
+
+  final List<YapinServer> _demoDiscoverableServers = <YapinServer>[
+    const YapinServer(
+      id: 'demo-discover-piko',
+      name: 'Piko Community',
+      ownerId: demoUserId,
+      description: 'Chat about Piko, desktop apps, and community projects.',
+      memberCount: 128,
+      discoverable: true,
+    ),
+    const YapinServer(
+      id: 'demo-discover-gaming',
+      name: 'Co-op Corner',
+      ownerId: 'demo-owner',
+      description: 'Find teammates for relaxed co-op games.',
+      memberCount: 74,
+      discoverable: true,
+    ),
+  ];
+
+  @override
+  Future<YapinServer> createServer({
+    required String name,
+    String description = '',
+  }) async {
+    final safeName = name.trim();
+    if (safeName.isEmpty || safeName.length > 80) {
+      throw const YapinApiException('Server name must be 1–80 characters.');
+    }
+    final server = YapinServer(
+      id: 'demo-server-${_uuid.v4().substring(0, 8)}',
+      name: safeName,
+      ownerId: demoUserId,
+      description: description.trim(),
+      memberCount: 1,
+      createdAt: DateTime.now().toUtc(),
+    );
+    _demoDiscoverableServers.add(server);
+    _addDemoServerToWorkspace(server);
+    return server;
+  }
 
   @override
   Future<void> joinPublicServer(String serverId) async {
-    throw const YapinApiException(
-      'Public server joining is unavailable in the demo repository.',
+    final server = _demoDiscoverableServers
+        .where((candidate) => candidate.id == serverId)
+        .firstOrNull;
+    if (server == null) {
+      throw const YapinApiException('This demo server is no longer available.');
+    }
+    _addDemoServerToWorkspace(server);
+  }
+
+  void _addDemoServerToWorkspace(YapinServer server) {
+    if (_bootstrap.servers.any((existing) => existing.id == server.id)) return;
+    final categoryId = 'demo-category-${server.id}';
+    final channelId = 'demo-channel-${server.id}';
+    final members = Map<String, List<String>>.from(_bootstrap.membersByServer)
+      ..[server.id] = <String>[demoUserId];
+    _bootstrap = BootstrapPayload(
+      profiles: _bootstrap.profiles,
+      servers: <YapinServer>[..._bootstrap.servers, server],
+      categories: <ChannelCategory>[
+        ..._bootstrap.categories,
+        ChannelCategory(
+          id: categoryId,
+          serverId: server.id,
+          name: 'General',
+          position: 0,
+        ),
+      ],
+      channels: <YapinChannel>[
+        ..._bootstrap.channels,
+        YapinChannel(
+          id: channelId,
+          kind: 'text',
+          name: 'general',
+          serverId: server.id,
+          categoryId: categoryId,
+          position: 0,
+        ),
+      ],
+      dmChannels: _bootstrap.dmChannels,
+      membersByServer: members,
+      memberNicknames: _bootstrap.memberNicknames,
+      rolesByServer: _bootstrap.rolesByServer,
+      memberRolesByServer: _bootstrap.memberRolesByServer,
+      friends: _bootstrap.friends,
+      blockedIds: _bootstrap.blockedIds,
+      unreadByChannel: _bootstrap.unreadByChannel,
+      mentionsByChannel: _bootstrap.mentionsByChannel,
+      mutedChannelIds: _bootstrap.mutedChannelIds,
+      mutedServerIds: _bootstrap.mutedServerIds,
+      emojis: _bootstrap.emojis,
+      featureFlags: _bootstrap.featureFlags,
     );
   }
 
@@ -3655,9 +3814,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     }
     final match = _profiles.values
         .where(
-          (p) =>
-              p.id != demoUserId &&
-              p.username.toLowerCase() == normalized,
+          (p) => p.id != demoUserId && p.username.toLowerCase() == normalized,
         )
         .firstOrNull;
     if (match != null) {
@@ -3718,7 +3875,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     final created = YapinChannel(
       id: 'grp-${_uuid.v4().substring(0, 8)}',
       kind: 'group',
-      name: (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : null,
+      name: (trimmedName != null && trimmedName.isNotEmpty)
+          ? trimmedName
+          : null,
       iconPath: iconPath,
       memberIds: <String>[
         demoUserId,

@@ -468,6 +468,17 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<YapinServer?> fetchPublicServerById(String serverId) async => null;
 
   @override
+  Future<List<YapinServer>> fetchDiscoverableServers({String query = ''}) async =>
+      const <YapinServer>[];
+
+  @override
+  Future<YapinServer> createServer({
+    required String name,
+    String description = '',
+  }) async =>
+      YapinServer(id: 'created-server', name: name, ownerId: currentUserId);
+
+  @override
   Future<void> joinPublicServer(String serverId) async {}
 
   @override
