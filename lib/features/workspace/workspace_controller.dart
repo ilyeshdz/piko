@@ -2194,7 +2194,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (missingStickers.isNotEmpty) {
       try {
         final fetched = await repo.fetchStickers(stickerIds: missingStickers);
-        if (gen == _generation && fetched.isNotEmpty) {
+        if (!ref.mounted || gen != _generation) return;
+        if (fetched.isNotEmpty) {
           final stickers = Map<String, YapinSticker>.from(state.stickersById);
           for (final sticker in fetched) {
             stickers[sticker.id] = sticker;
@@ -2206,13 +2207,15 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
 
+    if (!ref.mounted || gen != _generation) return;
     final missingUsers = userIds
         .where((id) => !state.profiles.containsKey(id))
         .toList();
     if (missingUsers.isNotEmpty) {
       try {
         final fetched = await repo.fetchProfiles(missingUsers);
-        if (ref.mounted && gen == _generation && fetched.isNotEmpty) {
+        if (!ref.mounted || gen != _generation) return;
+        if (fetched.isNotEmpty) {
           unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
           final profiles = Map<String, YapinProfile>.from(state.profiles);
           for (final p in fetched) {
@@ -2226,6 +2229,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
 
+    if (!ref.mounted || gen != _generation) return;
     final missingEmojis = emojiIds
         .where(
           (id) =>
@@ -2276,6 +2280,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
 
+    if (!ref.mounted || gen != _generation) return;
     final missingInvites = inviteCodes
         .where((code) => !state.inviteCardsByCode.containsKey(code))
         .take(5)
@@ -2283,7 +2288,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     for (final code in missingInvites) {
       try {
         final card = await repo.fetchInviteCard(code);
-        if (gen == _generation && card != null) {
+        if (!ref.mounted || gen != _generation) return;
+        if (card != null) {
           final cards = Map<String, YapinInviteCard>.from(
             state.inviteCardsByCode,
           )..[code] = card;

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
+import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
 import 'package:piko/core/models/server_template.dart';
@@ -13,6 +14,13 @@ import 'package:piko/features/workspace/workspace_controller.dart';
 import 'package:piko/features/workspace/workspace_state.dart';
 import 'package:piko/ui/piko_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _waitForBootstrap(ProviderContainer container) async {
+  for (var i = 0; i < 50; i++) {
+    if (!container.read(workspaceControllerProvider).isBootstrapping) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -65,7 +73,10 @@ void main() {
   test('Discover searches, joins public demo servers, and creates a server', () async {
     final repo = DemoWorkspaceRepository(simulateReplies: false);
     final container = ProviderContainer(
-      overrides: [workspaceRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(repo),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
     );
     addTearDown(() async {
       container.dispose();
@@ -73,7 +84,7 @@ void main() {
     });
 
     final ctrl = container.read(workspaceControllerProvider.notifier);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _waitForBootstrap(container);
     await ctrl.selectDiscover();
     expect(container.read(workspaceControllerProvider).discoverableServers,
         hasLength(2));
@@ -122,6 +133,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         workspaceRepositoryProvider.overrideWithValue(repo),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
       ],
     );
     addTearDown(() async {
@@ -130,8 +142,7 @@ void main() {
     });
 
     final ctrl = container.read(workspaceControllerProvider.notifier);
-    // Allow bootstrap microtask to settle.
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _waitForBootstrap(container);
 
     var state = container.read(workspaceControllerProvider);
     expect(state.acceptedFriendIds, hasLength(3));
