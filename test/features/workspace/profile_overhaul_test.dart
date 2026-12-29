@@ -171,7 +171,11 @@ void main() {
       ),
     );
 
-    expect(find.byType(ShaderMask), findsOneWidget);
+    // Gradient names paint through TextStyle.foreground without an offscreen
+    // ShaderMask layer.
+    expect(find.byType(ShaderMask), findsNothing);
+    final gradientName = tester.widget<Text>(find.text('Gradient Kari'));
+    expect(gradientName.style?.foreground?.shader, isNotNull);
     expect(find.text('Gradient Kari'), findsOneWidget);
     expect(find.text('Solid Alex'), findsOneWidget);
     expect(find.byType(SvgPicture), findsOneWidget);
@@ -646,7 +650,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(find.byType(ShaderMask), findsNothing);
+    final staticName = tester.widget<Text>(find.text('Static Nova'));
+    expect(staticName.style?.foreground?.shader, isNotNull);
     expect(find.text('Static Nova'), findsOneWidget);
   });
 }

@@ -557,28 +557,31 @@ class _MemberRowState extends State<_MemberRow> {
         child: GestureDetector(
           onTapDown: widget.onTapDown,
           onSecondaryTapDown: widget.onSecondaryTapDown,
-          child: Opacity(
-            opacity: widget.dimmed && !_hovered ? 0.52 : 1,
-            child: PikoMemberRow(
-              name: widget.name, initials: widget.initials,
-              avatarUrl: widget.avatarUrl, status: widget.status,
-              decoration: widget.decoration, nameStyle: widget.nameStyle,
-              nameBanner: widget.nameBanner, roleColor: widget.roleColor,
-              avatarColor: widget.avatarColor, isBot: widget.isBot,
-              hovered: _hovered,
-              subtitle: widget.subtitle == null || widget.subtitle!.isEmpty
-                  ? null : PikoRichText(
-                    text: widget.subtitle!,
-                    profiles: const <String, YapinProfile>{},
-                    channels: const <YapinChannel>[],
-                    roles: const <YapinRole>[],
-                    emojisById: widget.emojisById,
-                    interactive: false,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    baseStyle: TextStyle(color: colors.textMuted, fontSize: 11),
+          child: PikoMemberRow(
+            name: widget.name, initials: widget.initials,
+            avatarUrl: widget.avatarUrl, status: widget.status,
+            decoration: widget.decoration, nameStyle: widget.nameStyle,
+            nameBanner: widget.nameBanner, roleColor: widget.roleColor,
+            avatarColor: widget.avatarColor, isBot: widget.isBot,
+            hovered: _hovered,
+            dimmed: widget.dimmed && !_hovered,
+            subtitle: widget.subtitle == null || widget.subtitle!.isEmpty
+                ? null : PikoRichText(
+                  text: widget.subtitle!,
+                  profiles: const <String, YapinProfile>{},
+                  channels: const <YapinChannel>[],
+                  roles: const <YapinRole>[],
+                  emojisById: widget.emojisById,
+                  interactive: false,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  baseStyle: TextStyle(
+                    color: widget.dimmed && !_hovered
+                        ? colors.textMuted.withValues(alpha: 0.52)
+                        : colors.textMuted,
+                    fontSize: 11,
                   ),
-            ),
+                ),
           ),
         ),
       ),

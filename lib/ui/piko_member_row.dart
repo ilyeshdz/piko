@@ -24,6 +24,7 @@ class PikoMemberRow extends StatelessWidget {
     this.avatarColor,
     this.isBot = false,
     this.hovered = false,
+    this.dimmed = false,
     this.ignoreCosmeticsScope = false,
     this.subtitle,
   });
@@ -40,12 +41,17 @@ class PikoMemberRow extends StatelessWidget {
   final Color? avatarColor;
   final bool isBot;
   final bool hovered;
+
+  /// Dims the foreground content (avatar, name, subtitle) without an
+  /// intermediate `Opacity` render layer over the whole row.
+  final bool dimmed;
   final bool ignoreCosmeticsScope;
   final Widget? subtitle;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final contentOpacity = dimmed ? 0.52 : 1.0;
     final value = nameBanner?.trim().toLowerCase() ?? '';
     final hasPlate =
         (ignoreCosmeticsScope ||
@@ -78,6 +84,7 @@ class PikoMemberRow extends StatelessWidget {
               presenceStatus: status ?? 'off',
               cutoutColor: rowBg,
               ignoreCosmeticsScope: ignoreCosmeticsScope,
+              opacity: contentOpacity,
             ),
             const SizedBox(width: 9),
             Expanded(
@@ -95,6 +102,7 @@ class PikoMemberRow extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           hoverUnderline: true,
                           ignoreCosmeticsScope: ignoreCosmeticsScope,
+                          opacity: contentOpacity,
                         ),
                       ),
                       if (isBot) ...[
