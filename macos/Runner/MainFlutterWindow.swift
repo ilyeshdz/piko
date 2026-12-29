@@ -4,7 +4,7 @@ import FlutterMacOS
 import UniformTypeIdentifiers
 import WebKit
 
-class MainFlutterWindow: NSWindow {
+class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var browserBridge: PikoNativeBrowserBridge?
   private var mediaBridge: PikoNativeMediaBridge?
   private var windowChannel: FlutterMethodChannel?
@@ -79,9 +79,8 @@ class MainFlutterWindow: NSWindow {
     mChannel.setMethodCallHandler { [weak mBridge] call, result in
       mBridge?.handle(call, result: result)
     }
-    self.registerForDraggedTypes([.fileURL])
-
     super.awakeFromNib()
+    self.registerForDraggedTypes([.fileURL])
   }
 
   @IBAction func openPikoSettings(_ sender: Any?) {
@@ -93,6 +92,14 @@ class MainFlutterWindow: NSWindow {
     guard !urls.isEmpty else { return [] }
     mediaChannel?.invokeMethod("onDragStateChanged", arguments: true)
     return .copy
+  }
+
+  func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    return PikoNativeMediaBridge.extractFileURLs(from: sender).isEmpty ? [] : .copy
+  }
+
+  func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    return !PikoNativeMediaBridge.extractFileURLs(from: sender).isEmpty
   }
 
   func draggingExited(_ sender: NSDraggingInfo?) {
@@ -107,6 +114,10 @@ class MainFlutterWindow: NSWindow {
     guard !payload.isEmpty else { return false }
     mediaChannel?.invokeMethod("onFilesDropped", arguments: payload)
     return true
+  }
+
+  func concludeDragOperation(_ sender: NSDraggingInfo?) {
+    mediaChannel?.invokeMethod("onDragStateChanged", arguments: false)
   }
 }
 
