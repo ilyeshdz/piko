@@ -51,6 +51,8 @@ class PikoTooltip extends StatefulWidget {
     required this.label,
     required this.child,
     this.leading,
+    this.artwork,
+    this.description,
     this.shortcuts = const <String>[],
     this.direction = PikoTooltipDirection.top,
   });
@@ -58,6 +60,8 @@ class PikoTooltip extends StatefulWidget {
   final String label;
   final Widget child;
   final Widget? leading;
+  final Widget? artwork;
+  final String? description;
   final List<String> shortcuts;
   final PikoTooltipDirection direction;
 
@@ -113,6 +117,8 @@ class _PikoTooltipState extends State<PikoTooltip> {
               child: _TooltipBubble(
                 label: widget.label,
                 leading: widget.leading,
+                artwork: widget.artwork,
+                description: widget.description,
                 shortcuts: widget.shortcuts,
                 direction: effectiveDirection,
                 colors: colors,
@@ -250,10 +256,14 @@ class _TooltipBubble extends StatelessWidget {
     required this.direction,
     required this.colors,
     this.leading,
+    this.artwork,
+    this.description,
   });
 
   final String label;
   final Widget? leading;
+  final Widget? artwork;
+  final String? description;
   final List<String> shortcuts;
   final PikoTooltipDirection direction;
   final PikoColors colors;
@@ -278,6 +288,10 @@ class _TooltipBubble extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          if (artwork != null) ...[
+            Padding(padding: const EdgeInsets.all(8), child: artwork!),
+            const SizedBox(height: 4),
+          ],
           Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -300,6 +314,12 @@ class _TooltipBubble extends StatelessWidget {
               ),
             ],
           ),
+          if (description != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Text(description!, textAlign: TextAlign.center,
+                style: TextStyle(color: colors.textSecondary, fontSize: 12)),
+            ),
           if (shortcuts.isNotEmpty) ...<Widget>[
             const SizedBox(height: 5),
             Row(

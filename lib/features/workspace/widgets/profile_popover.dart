@@ -231,113 +231,6 @@ class _ProfileEffectLayer extends StatelessWidget {
   }
 }
 
-/// Profile badge bar rendering `BOT`, `PLUS`, server tag, verified, level, and
-/// other profile badges. `PikoPlusBadge` is strictly rendered here (and never
-/// inline next to chat messages).
-class _ProfileBadgeStrip extends StatelessWidget {
-  const _ProfileBadgeStrip({required this.profile, this.compact = false});
-
-  final YapinProfile profile;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.pikoColors;
-    final chips = <Widget>[];
-    final isBot = profile.badges.contains('bot');
-    if (isBot) {
-      chips.add(const PikoBotBadge());
-    }
-    if (profile.isPlus) {
-      chips.add(PikoPlusBadge(compact: compact));
-    }
-    final tag = profile.effectiveTag;
-    if (tag != null) {
-      chips.add(PikoServerTagBadge(tag: tag));
-    }
-    if (profile.isVerified) {
-      chips.add(
-        PikoProfileBadgeChip(
-          icon: LucideIcons.verified,
-          label: 'Verified: ${profile.verifiedAs}',
-          color: const Color(0xFF38BDF8),
-        ),
-      );
-    }
-    if (profile.accountLevel != null && profile.accountLevel! > 0) {
-      chips.add(
-        PikoBadgePill(
-          label: 'Lv.${profile.accountLevel}',
-          backgroundColor: colors.composerBg,
-          foregroundColor: colors.textSecondary,
-          borderColor: colors.borderStrong,
-          fontSize: 9.5,
-          letterSpacing: 0.2,
-        ),
-      );
-    }
-    for (final raw in profile.badges) {
-      final b = raw.toLowerCase();
-      if (b == 'bot' || b == 'plus') continue;
-      final spec = _badgeSpec(b);
-      if (spec != null) {
-        chips.add(
-          PikoProfileBadgeChip(
-            icon: spec.icon,
-            label: spec.label,
-            color: spec.color,
-          ),
-        );
-      }
-    }
-
-    if (chips.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: 5,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: chips,
-    );
-  }
-
-  ({IconData icon, String label, Color color})? _badgeSpec(String key) {
-    switch (key) {
-      case 'staff':
-        return (
-          icon: LucideIcons.shield,
-          label: 'Staff',
-          color: const Color(0xFF818CF8),
-        );
-      case 'partner':
-        return (
-          icon: LucideIcons.home,
-          label: 'Partner',
-          color: const Color(0xFF60A5FA),
-        );
-      case 'early':
-        return (
-          icon: LucideIcons.bolt,
-          label: 'Early Supporter',
-          color: const Color(0xFFFBBF24),
-        );
-      case 'supporter':
-        return (
-          icon: LucideIcons.heart,
-          label: 'Supporter',
-          color: const Color(0xFFFB7185),
-        );
-      case 'bug_hunter':
-        return (
-          icon: LucideIcons.bug,
-          label: 'Bug Hunter',
-          color: const Color(0xFF34D399),
-        );
-      default:
-        return null;
-    }
-  }
-}
-
 class _ProfileLinksList extends StatelessWidget {
   const _ProfileLinksList({required this.links, this.onLinkTap});
 
@@ -625,7 +518,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                       ),
                     ],
                     const SizedBox(height: 6),
-                    _ProfileBadgeStrip(profile: profile, compact: true),
+                    PikoProfileBadgeStrip(profile: profile, compact: true),
                     if (profile.customStatus != null &&
                         profile.customStatus!.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 8),
@@ -1036,7 +929,7 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
                         ),
                       ],
                       const SizedBox(height: 6),
-                      _ProfileBadgeStrip(profile: profile, compact: true),
+                      PikoProfileBadgeStrip(profile: profile, compact: true),
                       if (profile.customStatus != null &&
                           profile.customStatus!.isNotEmpty) ...<Widget>[
                         const SizedBox(height: 8),
@@ -1495,7 +1388,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    _ProfileBadgeStrip(profile: profile),
+                    PikoProfileBadgeStrip(profile: profile),
                     if (profile.customStatus != null &&
                         profile.customStatus!.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 10),

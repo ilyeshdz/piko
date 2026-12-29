@@ -2,6 +2,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models/channel.dart';
+import '../core/models/profile.dart';
 import 'tokens.dart';
 import 'piko_tooltip.dart';
 
@@ -253,19 +254,24 @@ class PikoProfileBadgeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.pikoColors;
     return PikoTooltip(
       label: label,
-      child: Container(
-        width: 20,
-        height: 20,
-        decoration: BoxDecoration(
-          color: colors.composerBg,
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: colors.borderStrong),
+      artwork: Icon(icon, size: 44, color: color),
+      description: switch (label) {
+        'Staff' => 'Member of the Yapin team',
+        'Partner' => 'Yapin community partner',
+        'Early Supporter' => 'Supported Yapin early on',
+        'Bug Hunter' => 'Helped find bugs in Yapin',
+        _ => null,
+      },
+      child: Semantics(
+        label: label,
+        image: true,
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: Icon(icon, size: 17, color: color),
         ),
-        alignment: Alignment.center,
-        child: Icon(icon, size: 12.5, color: color),
       ),
     );
   }
@@ -346,5 +352,137 @@ class PikoChannelIcon extends StatelessWidget {
       size: size,
       color: color ?? colors.textMuted,
     );
+  }
+}
+
+/// Profile badge bar rendering `BOT`, `PLUS`, server tag, verified, level, and
+/// other profile badges. `PikoPlusBadge` is strictly rendered here (and never
+/// inline next to chat messages).
+class PikoProfileBadgeStrip extends StatelessWidget {
+  const PikoProfileBadgeStrip({
+    super.key,
+    required this.profile,
+    this.compact = false,
+  });
+
+  final YapinProfile profile;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final chips = <Widget>[];
+    final isBot = profile.badges.contains('bot');
+    if (isBot) {
+      chips.add(
+        const PikoTooltip(
+          label: 'Bot account',
+          artwork: Icon(LucideIcons.bot, size: 44),
+          child: PikoBotBadge(),
+        ),
+      );
+    }
+    if (profile.isPlus) {
+      chips.add(
+        PikoTooltip(
+          label: 'Yapin Plus',
+          artwork: const PikoPlusBadge(),
+          child: PikoPlusBadge(compact: compact),
+        ),
+      );
+    }
+    final tag = profile.effectiveTag;
+    if (tag != null) {
+      chips.add(PikoServerTagBadge(tag: tag));
+    }
+    if (profile.isVerified) {
+      chips.add(
+        PikoProfileBadgeChip(
+          icon: LucideIcons.verified,
+          label: 'Verified: ${profile.verifiedAs}',
+          color: const Color(0xFF38BDF8),
+        ),
+      );
+    }
+    if (profile.accountLevel != null && profile.accountLevel! > 0) {
+      chips.add(
+        PikoBadgePill(
+          label: 'Lv.${profile.accountLevel}',
+          backgroundColor: colors.composerBg,
+          foregroundColor: colors.textSecondary,
+          borderColor: colors.borderStrong,
+          fontSize: 9.5,
+          letterSpacing: 0.2,
+        ),
+      );
+    }
+    for (final raw in profile.badges) {
+      final b = raw.toLowerCase();
+      if (b == 'bot' || b == 'plus') continue;
+      final spec = _badgeSpec(b);
+      if (spec != null) {
+        chips.add(
+          PikoProfileBadgeChip(
+            icon: spec.icon,
+            label: spec.label,
+            color: spec.color,
+          ),
+        );
+      }
+    }
+
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.composerBg,
+        borderRadius: BorderRadius.circular(PikoRadii.md),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: chips,
+        ),
+      ),
+    );
+  }
+
+  ({IconData icon, String label, Color color})? _badgeSpec(String key) {
+    switch (key) {
+      case 'staff':
+        return (
+          icon: LucideIcons.shield,
+          label: 'Staff',
+          color: const Color(0xFF818CF8),
+        );
+      case 'partner':
+        return (
+          icon: LucideIcons.home,
+          label: 'Partner',
+          color: const Color(0xFF60A5FA),
+        );
+      case 'early':
+        return (
+          icon: LucideIcons.bolt,
+          label: 'Early Supporter',
+          color: const Color(0xFFFBBF24),
+        );
+      case 'supporter':
+        return (
+          icon: LucideIcons.heart,
+          label: 'Supporter',
+          color: const Color(0xFFFB7185),
+        );
+      case 'bug_hunter':
+        return (
+          icon: LucideIcons.bug,
+          label: 'Bug Hunter',
+          color: const Color(0xFF34D399),
+        );
+      default:
+        return null;
+    }
   }
 }

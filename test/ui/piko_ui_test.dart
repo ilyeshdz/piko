@@ -68,6 +68,38 @@ void main() {
     expect(saved, isTrue);
   });
 
+  testWidgets('Profile badge hover shows enlarged artwork and details', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const PikoProfileBadgeChip(
+          label: 'Staff',
+          icon: LucideIcons.shield,
+          color: Color(0xFF818CF8),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byType(PikoProfileBadgeChip)));
+    await tester.pump();
+    expect(find.text('Member of the Yapin team'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Icon &&
+            widget.icon == LucideIcons.shield &&
+            widget.size == 44,
+      ),
+      findsOneWidget,
+    );
+    await mouse.moveTo(Offset.zero);
+    await tester.pump();
+    expect(find.text('Member of the Yapin team'), findsNothing);
+  });
+
   testWidgets(
     'PikoTooltip renders compact bounded bubble on hover for all directions and dismisses',
     (tester) async {
