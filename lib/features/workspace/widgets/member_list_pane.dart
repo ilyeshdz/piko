@@ -308,6 +308,7 @@ class _MemberListPaneState extends State<MemberListPane> {
       avatarUrl: YapinMediaUrlBuilder.resolve('avatars', profile?.avatarPath),
       decoration: profile?.avatarDeco,
       nameStyle: profile?.nameStyle,
+      nameBanner: profile?.nameBanner,
       subtitle: profile?.customStatus,
       emojisById: state.emojisById,
       status: status,
@@ -375,6 +376,7 @@ class _MemberRow extends StatefulWidget {
     this.avatarUrl,
     this.decoration,
     this.nameStyle,
+    this.nameBanner,
     this.subtitle,
     this.emojisById = const <String, YapinEmoji>{},
     this.roleColor,
@@ -388,6 +390,7 @@ class _MemberRow extends StatefulWidget {
   final String? avatarUrl;
   final String? decoration;
   final YapinNameStyle? nameStyle;
+  final String? nameBanner;
   final String? subtitle;
   final Map<String, YapinEmoji> emojisById;
   final String? status;
@@ -418,66 +421,74 @@ class _MemberRowState extends State<_MemberRow> {
         onSecondaryTapDown: widget.onSecondaryTapDown,
         child: Opacity(
           opacity: widget.dimmed && !_hovered ? 0.52 : 1,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-            decoration: BoxDecoration(
-              color: _hovered ? colors.hoverBg : Colors.transparent,
-              borderRadius: BorderRadius.circular(PikoRadii.sm),
-            ),
-            child: Row(
-              children: <Widget>[
-                PikoAvatar(
-                  initials: widget.initials,
-                  imageUrl: widget.avatarUrl,
-                  radius: 15,
-                  tint: widget.avatarColor,
-                  decoration: widget.decoration,
-                  presenceStatus: widget.status ?? 'off',
-                  cutoutColor: _hovered ? colors.hoverBg : colors.sidebarBg,
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Flexible(
-                            child: PikoStyledName(
-                              text: widget.name,
-                              nameStyle: widget.nameStyle,
-                              fallbackColor:
-                                  widget.roleColor ?? colors.textPrimary,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              hoverUnderline: true,
+          child: PikoNameplate(
+            value: widget.nameBanner,
+            minHeight: 40,
+            padding: EdgeInsets.zero,
+            borderRadius: PikoRadii.sm,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              decoration: BoxDecoration(
+                color: widget.nameBanner == null
+                    ? (_hovered ? colors.hoverBg : Colors.transparent)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+              ),
+              child: Row(
+                children: <Widget>[
+                  PikoAvatar(
+                    initials: widget.initials,
+                    imageUrl: widget.avatarUrl,
+                    radius: 15,
+                    tint: widget.avatarColor,
+                    decoration: widget.decoration,
+                    presenceStatus: widget.status ?? 'off',
+                    cutoutColor: _hovered ? colors.hoverBg : colors.sidebarBg,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: PikoStyledName(
+                                text: widget.name,
+                                nameStyle: widget.nameStyle,
+                                fallbackColor:
+                                    widget.roleColor ?? colors.textPrimary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                hoverUnderline: true,
+                              ),
+                            ),
+                            if (widget.isBot) ...<Widget>[
+                              const SizedBox(width: 5),
+                              const PikoBotBadge(),
+                            ],
+                          ],
+                        ),
+                        if (widget.subtitle != null &&
+                            widget.subtitle!.isNotEmpty)
+                          PikoRichText(
+                            text: widget.subtitle!,
+                            profiles: const <String, YapinProfile>{},
+                            channels: const <YapinChannel>[],
+                            roles: const <YapinRole>[],
+                            emojisById: widget.emojisById,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            baseStyle: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11,
                             ),
                           ),
-                          if (widget.isBot) ...<Widget>[
-                            const SizedBox(width: 5),
-                            const PikoBotBadge(),
-                          ],
-                        ],
-                      ),
-                      if (widget.subtitle != null &&
-                          widget.subtitle!.isNotEmpty)
-                        PikoRichText(
-                          text: widget.subtitle!,
-                          profiles: const <String, YapinProfile>{},
-                          channels: const <YapinChannel>[],
-                          roles: const <YapinRole>[],
-                          emojisById: widget.emojisById,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          baseStyle: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

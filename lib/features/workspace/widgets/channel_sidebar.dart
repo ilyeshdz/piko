@@ -257,6 +257,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                     return _ChannelRow(
                       label: title,
                       nameStyle: otherProfile?.nameStyle,
+                      nameBanner: otherProfile?.nameBanner,
                       subtitle: otherProfile?.customStatus,
                       selected: widget.state.activeChannelId == channel.id,
                       unreadCount:
@@ -596,11 +597,13 @@ class _ChannelRow extends StatefulWidget {
     required this.leading,
     required this.onTap,
     this.nameStyle,
+    this.nameBanner,
     this.onSecondaryTapDown,
   });
 
   final String label;
   final YapinNameStyle? nameStyle;
+  final String? nameBanner;
   final String? subtitle;
   final bool selected;
   final int unreadCount;
@@ -626,6 +629,10 @@ class _ChannelRowState extends State<_ChannelRow> {
     final fg = widget.selected || widget.unreadCount > 0 || _hovered
         ? colors.textPrimary
         : (widget.muted ? colors.textMuted : colors.textSecondary);
+    final nameplateUrl = YapinMediaUrlBuilder.resolve(
+      'banners',
+      widget.nameBanner,
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
@@ -637,71 +644,89 @@ class _ChannelRowState extends State<_ChannelRow> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           onSecondaryTapDown: widget.onSecondaryTapDown,
-          child: Container(
-            height: widget.subtitle != null ? 42 : 32,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(PikoRadii.sm),
-            ),
-            child: Row(
-              children: <Widget>[
-                widget.leading,
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      if (widget.nameStyle != null)
-                        PikoStyledName(
-                          text: widget.label,
-                          nameStyle: widget.nameStyle,
-                          fallbackColor: fg,
-                          fontSize: 13.5,
-                          fontWeight: widget.selected || widget.unreadCount > 0
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          hoverUnderline: true,
-                        )
-                      else
-                        Text(
-                          widget.label,
-                          style: TextStyle(
-                            color: fg,
-                            fontSize: 13.5,
-                            fontWeight:
-                                widget.selected || widget.unreadCount > 0
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(PikoRadii.sm),
+            child: SizedBox(
+              height: widget.subtitle != null ? 42 : 32,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  if (nameplateUrl != null)
+                    Image.network(
+                      nameplateUrl,
+                      fit: BoxFit.cover,
+                      cacheWidth: 720,
+                      errorBuilder: (_, _, _) => ColoredBox(color: bg),
+                    )
+                  else
+                    ColoredBox(color: bg),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    color: nameplateUrl == null ? Colors.transparent : null,
+                    child: Row(
+                      children: <Widget>[
+                        widget.leading,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              if (widget.nameStyle != null)
+                                PikoStyledName(
+                                  text: widget.label,
+                                  nameStyle: widget.nameStyle,
+                                  fallbackColor: fg,
+                                  fontSize: 13.5,
+                                  fontWeight:
+                                      widget.selected || widget.unreadCount > 0
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  hoverUnderline: true,
+                                )
+                              else
+                                Text(
+                                  widget.label,
+                                  style: TextStyle(
+                                    color: fg,
+                                    fontSize: 13.5,
+                                    fontWeight:
+                                        widget.selected ||
+                                            widget.unreadCount > 0
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              if (widget.subtitle != null)
+                                Text(
+                                  widget.subtitle!,
+                                  style: TextStyle(
+                                    color: colors.textMuted,
+                                    fontSize: 10.5,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      if (widget.subtitle != null)
-                        Text(
-                          widget.subtitle!,
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 10.5,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
+                        if (widget.isVoice)
+                          PikoBadgePill(
+                            label: 'SOON',
+                            backgroundColor: colors.composerBg,
+                            foregroundColor: colors.textMuted,
+                            borderColor: colors.border,
+                            compact: true,
+                            fontSize: 9,
+                            letterSpacing: 0.3,
+                          )
+                        else if (widget.unreadCount > 0)
+                          PikoUnreadBadge(count: widget.unreadCount),
+                      ],
+                    ),
                   ),
-                ),
-                if (widget.isVoice)
-                  PikoBadgePill(
-                    label: 'SOON',
-                    backgroundColor: colors.composerBg,
-                    foregroundColor: colors.textMuted,
-                    borderColor: colors.border,
-                    compact: true,
-                    fontSize: 9,
-                    letterSpacing: 0.3,
-                  )
-                else if (widget.unreadCount > 0)
-                  PikoUnreadBadge(count: widget.unreadCount),
-              ],
+                ],
+              ),
             ),
           ),
         ),

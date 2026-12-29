@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -406,5 +407,18 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('Color #10B981'));
     expect(pickedHex, '#10B981');
+  });
+
+  testWidgets('PikoLogo renders the branded mark at the requested size',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrap(const PikoLogo(size: 92)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PikoLogo), findsOneWidget);
+    expect(find.byType(SvgPicture), findsOneWidget);
+    expect(find.bySemanticsLabel('Piko logo'), findsOneWidget);
+    expect(tester.getSize(find.byType(SvgPicture)).height, 92);
   });
 }

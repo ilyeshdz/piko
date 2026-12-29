@@ -68,6 +68,10 @@ class LoginScreen extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
+                          const Center(
+                            child: PikoLogo(size: 92),
+                          ),
+                          const SizedBox(height: 20),
                           Text(
                             "Sign in to Yapin'",
                             textAlign: TextAlign.center,

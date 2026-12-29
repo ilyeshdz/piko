@@ -2168,6 +2168,7 @@ class _MessageRowState extends State<_MessageRow> {
                                         child: PikoStyledName(
                                           text: authorName,
                                           nameStyle: author?.nameStyle,
+                                          nameBanner: author?.nameBanner,
                                           fallbackColor: nameColor,
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w600,

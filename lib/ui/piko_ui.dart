@@ -7,6 +7,8 @@ export 'piko_dialog.dart';
 export 'piko_dropdown.dart';
 export 'piko_icon_button.dart';
 export 'piko_input.dart';
+export 'piko_logo.dart';
+export 'piko_nameplate.dart';
 export 'piko_popover_menu.dart';
 export 'piko_progress.dart';
 export 'piko_server_icon.dart';

@@ -929,6 +929,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
                             PikoStyledName(
                               text: profile?.effectiveName ?? 'Piko User',
                               nameStyle: profile?.nameStyle,
+                              nameBanner: profile?.nameBanner,
                               fallbackColor: colors.textPrimary,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,

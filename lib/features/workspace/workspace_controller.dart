@@ -1460,77 +1460,95 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
     final existing =
         state.messagesByChannel[channelId] ?? const <YapinMessage>[];
-    final before = older && existing.isNotEmpty
-        ? existing.first.createdAt
-        : null;
+    var before = older && existing.isNotEmpty ? existing.first.createdAt : null;
 
     final loading = Set<String>.from(state.loadingChannels)..add(channelId);
     state = state.copyWith(loadingChannels: loading);
 
     try {
-      final page = await repo.fetchChannelMessages(
-        channelId,
-        before: before,
-        limit: limit,
-      );
-      final profiles = Map<String, YapinProfile>.from(state.profiles);
-      for (final p in page.profiles) {
-        profiles[p.id] = p;
-      }
+      while (true) {
+        final page = await repo.fetchChannelMessages(
+          channelId,
+          before: before,
+          limit: limit,
+        );
+        if (!ref.mounted) return;
 
-      final currentList =
-          state.messagesByChannel[channelId] ?? const <YapinMessage>[];
-      final merged = _mergeMessages(currentList, page.messages);
+        final profiles = Map<String, YapinProfile>.from(state.profiles);
+        for (final p in page.profiles) {
+          profiles[p.id] = p;
+        }
 
-      final reactions = Map<String, List<YapinReaction>>.from(
-        state.reactionsByMessage,
-      );
-      final pageIds = page.messages.map((m) => m.id).toSet();
-      for (final id in pageIds) {
-        reactions.remove(id);
-      }
-      for (final r in page.reactions) {
-        reactions.putIfAbsent(r.messageId, () => <YapinReaction>[]).add(r);
+        final currentList =
+            state.messagesByChannel[channelId] ?? const <YapinMessage>[];
+        final merged = _mergeMessages(currentList, page.messages);
+
+        final reactions = Map<String, List<YapinReaction>>.from(
+          state.reactionsByMessage,
+        );
+        final pageIds = page.messages.map((m) => m.id).toSet();
+        for (final id in pageIds) {
+          reactions.remove(id);
+        }
+        for (final r in page.reactions) {
+          reactions.putIfAbsent(r.messageId, () => <YapinReaction>[]).add(r);
+        }
+
+        final oldest = page.messages.isEmpty
+            ? null
+            : page.messages
+                  .map((message) => message.createdAt)
+                  .reduce((a, b) => a.isBefore(b) ? a : b);
+        final cursorMoved =
+            before == null || (oldest != null && oldest.isBefore(before));
+        final hasMore = page.messages.length >= limit && cursorMoved;
+        final nextMessages = Map<String, List<YapinMessage>>.from(
+          state.messagesByChannel,
+        )..[channelId] = merged;
+        final nextHasMore = Map<String, bool>.from(state.hasMoreByChannel)
+          ..[channelId] = hasMore;
+
+        state = state.copyWith(
+          profiles: profiles,
+          messagesByChannel: nextMessages,
+          reactionsByMessage: reactions,
+          hasMoreByChannel: nextHasMore,
+        );
+        _touchAndPruneChannelCache(state.activeChannelId ?? channelId);
+
+        final texts = <String>[
+          for (final m in page.messages) ...<String>[
+            m.content,
+            for (final e in m.embeds) ...<String>[
+              if (e.description != null) e.description!,
+              for (final f in e.fields) f.value,
+            ],
+          ],
+          for (final p in page.profiles) ...<String>[
+            if (p.customStatus != null) p.customStatus!,
+            p.bio,
+          ],
+        ];
+        unawaited(
+          _hydrateReferencedEntities(
+            texts,
+            _generation,
+            referencedUserIds: page.messages.map((message) => message.authorId),
+          ),
+        );
+
+        // Fetch every page for the active channel so its full history is
+        // available without requiring the user to discover a load button.
+        if (!hasMore) break;
+        before = oldest;
       }
 
       final nextLoading = Set<String>.from(state.loadingChannels)
         ..remove(channelId);
-      final nextMessages = Map<String, List<YapinMessage>>.from(
-        state.messagesByChannel,
-      )..[channelId] = merged;
-      final nextHasMore = Map<String, bool>.from(state.hasMoreByChannel)
-        ..[channelId] = page.messages.length >= limit;
-
-      state = state.copyWith(
-        profiles: profiles,
-        messagesByChannel: nextMessages,
-        reactionsByMessage: reactions,
-        loadingChannels: nextLoading,
-        hasMoreByChannel: nextHasMore,
-      );
-      _touchAndPruneChannelCache(state.activeChannelId ?? channelId);
-      final texts = <String>[
-        for (final m in page.messages) ...<String>[
-          m.content,
-          for (final e in m.embeds) ...<String>[
-            if (e.description != null) e.description!,
-            for (final f in e.fields) f.value,
-          ],
-        ],
-        for (final p in page.profiles) ...<String>[
-          if (p.customStatus != null) p.customStatus!,
-          p.bio,
-        ],
-      ];
-      unawaited(
-        _hydrateReferencedEntities(
-          texts,
-          _generation,
-          referencedUserIds: page.messages.map((message) => message.authorId),
-        ),
-      );
+      state = state.copyWith(loadingChannels: nextLoading);
       unawaited(_hydrateChannelPolls(channelId, _generation));
     } on Object catch (err) {
+      if (!ref.mounted) return;
       final nextLoading = Set<String>.from(state.loadingChannels)
         ..remove(channelId);
       state = state.copyWith(

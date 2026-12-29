@@ -13,6 +13,7 @@ import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/workspace/widgets/workspace_shell.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
+import 'package:piko/ui/piko_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 String _jwt(String sub, {int exp = 2000000000}) {
@@ -84,6 +85,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Simple idle login UI
+      expect(find.byType(PikoLogo), findsOneWidget);
       expect(find.text("Sign in to Yapin'"), findsNWidgets(2));
       expect(
         find.text('Sign in with email, username, or Google.'),

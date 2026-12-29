@@ -101,6 +101,127 @@ class _ProfileBanner extends StatelessWidget {
   }
 }
 
+({Color primary, Color secondary, Color muted}) _profileTextColors(
+  YapinProfile profile,
+  PikoColors fallback,
+) {
+  final first = parseHexColor(profile.accentColor);
+  final second = parseHexColor(profile.accentColor2);
+  if (first == null && second == null) {
+    return (
+      primary: fallback.textPrimary,
+      secondary: fallback.textSecondary,
+      muted: fallback.textMuted,
+    );
+  }
+  final luminance =
+      ((first ?? second!).computeLuminance() +
+          (second ?? first!).computeLuminance()) /
+      2;
+  return luminance > 0.52
+      ? (
+          primary: const Color(0xFF17191F),
+          secondary: const Color(0xFF424750),
+          muted: const Color(0xFF626A75),
+        )
+      : (
+          primary: Colors.white,
+          secondary: const Color(0xFFD1D5DB),
+          muted: const Color(0xFF9CA3AF),
+        );
+}
+
+/// Draws Yapin's profile theme and effect over the complete profile card.
+class _ProfileCardBackdrop extends StatelessWidget {
+  const _ProfileCardBackdrop({
+    required this.profile,
+    required this.fallbackSurface,
+    required this.child,
+  });
+
+  final YapinProfile profile;
+  final Color fallbackSurface;
+  final Widget child;
+
+  static String? _effectUrl(YapinProfile profile) {
+    final effect = profile.profileEffect?.trim();
+    if (effect == null || effect.isEmpty) return null;
+    if (effect == 'staff' || effect == 'advent') {
+      return '/premade/effects/$effect.svg';
+    }
+    if (effect == 'starry-night' || effect == 'embers') {
+      return '/premade/effects/$effect-tile.svg';
+    }
+    if (effect.startsWith('p:') && effect.length > 2) {
+      return YapinMediaUrlBuilder.resolve('avatars', effect.substring(2));
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final first = parseHexColor(profile.accentColor);
+    final second = parseHexColor(profile.accentColor2);
+    final hasTheme = first != null || second != null;
+    final top = first ?? second;
+    final bottom = second ?? first;
+    final effectUrl = _effectUrl(profile);
+
+    return Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.hardEdge,
+      children: <Widget>[
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: hasTheme ? null : fallbackSurface,
+              gradient: hasTheme
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[top!, bottom!],
+                    )
+                  : null,
+            ),
+          ),
+        ),
+        if (effectUrl != null)
+          Positioned.fill(
+            child: IgnorePointer(child: _ProfileEffectLayer(url: effectUrl)),
+          ),
+        child,
+      ],
+    );
+  }
+}
+
+class _ProfileEffectLayer extends StatelessWidget {
+  const _ProfileEffectLayer({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    if (url.toLowerCase().split('?').first.endsWith('.svg')) {
+      return SvgPicture.network(
+        url,
+        fit: BoxFit.fill,
+        alignment: Alignment.topCenter,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+    return Image.network(
+      url,
+      cacheWidth: 640,
+      cacheHeight: 1252,
+      fit: BoxFit.fitWidth,
+      alignment: Alignment.topCenter,
+      repeat: ImageRepeat.repeatY,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
 /// Profile badge bar rendering `BOT`, `PLUS`, server tag, verified, level, and
 /// other profile badges. `PikoPlusBadge` is strictly rendered here (and never
 /// inline next to chat messages).
@@ -401,6 +522,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
+    final profileText = _profileTextColors(profile, colors);
     final avatarUrl = YapinMediaUrlBuilder.resolve(
       'avatars',
       profile.avatarPath,
@@ -411,196 +533,205 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
       padding: EdgeInsets.zero,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(PikoRadii.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            SizedBox(
-              height: 118,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: <Widget>[
-                  _ProfileBanner(profile: profile, height: 86),
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: PikoIconButton(
+        child: _ProfileCardBackdrop(
+          profile: profile,
+          fallbackSurface: colors.surfaceElevated,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SizedBox(
+                height: 118,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: <Widget>[
+                    _ProfileBanner(profile: profile, height: 86),
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: PikoIconButton(
+                        icon: LucideIcons.edit,
+                        tooltip: 'Edit profile',
+                        color: Colors.white,
+                        size: 28,
+                        iconSize: 15,
+                        onPressed: widget.onEditProfile,
+                      ),
+                    ),
+                    Positioned(
+                      left: 14,
+                      bottom: 0,
+                      child: _ClickableProfileAvatar(
+                        profile: profile,
+                        avatarUrl: avatarUrl,
+                        tint: bannerTint,
+                        presenceStatus: widget.presenceStatus,
+                        cutoutColor: colors.surfaceElevated,
+                        onTap: widget.onViewFullProfile,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    PikoStyledName(
+                      text: profile.effectiveName,
+                      nameStyle: profile.nameStyle,
+                      nameBanner: profile.nameBanner,
+                      fallbackColor: profileText.primary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      profile.handle,
+                      style: TextStyle(
+                        color: profileText.secondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    if (profile.pronouns != null &&
+                        profile.pronouns!.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        profile.pronouns!,
+                        style: TextStyle(
+                          color: profileText.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    _ProfileBadgeStrip(profile: profile, compact: true),
+                    if (profile.customStatus != null &&
+                        profile.customStatus!.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 8),
+                      PikoRichText(
+                        text: profile.customStatus!,
+                        profiles: widget.profiles,
+                        channels: widget.channels,
+                        roles: const <YapinRole>[],
+                        emojisById: widget.emojisById,
+                        baseStyle: TextStyle(
+                          color: profileText.secondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                    if (profile.bio.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 8),
+                      PikoRichText(
+                        text: profile.bio,
+                        profiles: widget.profiles,
+                        channels: widget.channels,
+                        roles: const <YapinRole>[],
+                        emojisById: widget.emojisById,
+                        selectable: true,
+                        onLinkTap: widget.onLinkTap,
+                        baseStyle: TextStyle(
+                          color: profileText.primary,
+                          fontSize: 12.5,
+                          height: 1.38,
+                        ),
+                      ),
+                    ],
+                    if (profile.links.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 8),
+                      _ProfileLinksList(
+                        links: profile.links,
+                        onLinkTap: widget.onLinkTap,
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colors.chatBg,
+                        borderRadius: BorderRadius.circular(PikoRadii.md),
+                        border: Border.all(color: colors.border),
+                      ),
+                      padding: const EdgeInsets.all(4),
+                      child: PikoMenuList(
+                        entries: <PikoMenuEntry>[
+                          PikoMenuEntry(
+                            label: colors.presenceLabel(widget.presenceStatus),
+                            hasSubmenu: true,
+                            leadingWidget: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: colors.presenceColor(
+                                  widget.presenceStatus,
+                                ),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            onTap: () => setState(
+                              () => _pickingStatus = !_pickingStatus,
+                            ),
+                          ),
+                          if (_pickingStatus) ...<PikoMenuEntry>[
+                            for (final st in const <String>[
+                              'online',
+                              'idle',
+                              'dnd',
+                              'invisible',
+                            ])
+                              PikoMenuEntry(
+                                label: colors.presenceLabel(st),
+                                leadingWidget: Container(
+                                  width: 8,
+                                  height: 8,
+                                  margin: const EdgeInsets.only(left: 8),
+                                  decoration: BoxDecoration(
+                                    color: colors.presenceColor(st),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                onTap: () {
+                                  widget.onChangePresence(st);
+                                  setState(() => _pickingStatus = false);
+                                },
+                              ),
+                          ],
+                          const PikoMenuEntry.divider(),
+                          PikoMenuEntry(
+                            label: 'Switch account / Sign out',
+                            leadingWidget: Icon(
+                              LucideIcons.repeat2,
+                              size: 16,
+                              color: profileText.secondary,
+                            ),
+                            onTap: widget.onSignOut,
+                          ),
+                          PikoMenuEntry(
+                            label: 'Copy user ID',
+                            leadingWidget: Icon(
+                              LucideIcons.badge,
+                              size: 16,
+                              color: profileText.secondary,
+                            ),
+                            onTap: widget.onCopyId,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    PikoButton(
+                      label: 'Edit profile',
                       icon: LucideIcons.edit,
-                      tooltip: 'Edit profile',
-                      color: Colors.white,
-                      size: 28,
-                      iconSize: 15,
+                      expand: true,
                       onPressed: widget.onEditProfile,
                     ),
-                  ),
-                  Positioned(
-                    left: 14,
-                    bottom: 0,
-                    child: _ClickableProfileAvatar(
-                      profile: profile,
-                      avatarUrl: avatarUrl,
-                      tint: bannerTint,
-                      presenceStatus: widget.presenceStatus,
-                      cutoutColor: colors.surfaceElevated,
-                      onTap: widget.onViewFullProfile,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  PikoStyledName(
-                    text: profile.effectiveName,
-                    nameStyle: profile.nameStyle,
-                    fallbackColor: colors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    profile.handle,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                  if (profile.pronouns != null &&
-                      profile.pronouns!.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 2),
-                    Text(
-                      profile.pronouns!,
-                      style: TextStyle(color: colors.textMuted, fontSize: 12),
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  _ProfileBadgeStrip(profile: profile, compact: true),
-                  if (profile.customStatus != null &&
-                      profile.customStatus!.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 8),
-                    PikoRichText(
-                      text: profile.customStatus!,
-                      profiles: widget.profiles,
-                      channels: widget.channels,
-                      roles: const <YapinRole>[],
-                      emojisById: widget.emojisById,
-                      baseStyle: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                  if (profile.bio.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 8),
-                    PikoRichText(
-                      text: profile.bio,
-                      profiles: widget.profiles,
-                      channels: widget.channels,
-                      roles: const <YapinRole>[],
-                      emojisById: widget.emojisById,
-                      selectable: true,
-                      onLinkTap: widget.onLinkTap,
-                      baseStyle: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 12.5,
-                        height: 1.38,
-                      ),
-                    ),
-                  ],
-                  if (profile.links.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 8),
-                    _ProfileLinksList(
-                      links: profile.links,
-                      onLinkTap: widget.onLinkTap,
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: colors.chatBg,
-                      borderRadius: BorderRadius.circular(PikoRadii.md),
-                      border: Border.all(color: colors.border),
-                    ),
-                    padding: const EdgeInsets.all(4),
-                    child: PikoMenuList(
-                      entries: <PikoMenuEntry>[
-                        PikoMenuEntry(
-                          label: colors.presenceLabel(widget.presenceStatus),
-                          hasSubmenu: true,
-                          leadingWidget: Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: colors.presenceColor(
-                                widget.presenceStatus,
-                              ),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          onTap: () =>
-                              setState(() => _pickingStatus = !_pickingStatus),
-                        ),
-                        if (_pickingStatus) ...<PikoMenuEntry>[
-                          for (final st in const <String>[
-                            'online',
-                            'idle',
-                            'dnd',
-                            'invisible',
-                          ])
-                            PikoMenuEntry(
-                              label: colors.presenceLabel(st),
-                              leadingWidget: Container(
-                                width: 8,
-                                height: 8,
-                                margin: const EdgeInsets.only(left: 8),
-                                decoration: BoxDecoration(
-                                  color: colors.presenceColor(st),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              onTap: () {
-                                widget.onChangePresence(st);
-                                setState(() => _pickingStatus = false);
-                              },
-                            ),
-                        ],
-                        const PikoMenuEntry.divider(),
-                        PikoMenuEntry(
-                          label: 'Switch account / Sign out',
-                          leadingWidget: Icon(
-                            LucideIcons.repeat2,
-                            size: 16,
-                            color: colors.textSecondary,
-                          ),
-                          onTap: widget.onSignOut,
-                        ),
-                        PikoMenuEntry(
-                          label: 'Copy user ID',
-                          leadingWidget: Icon(
-                            LucideIcons.badge,
-                            size: 16,
-                            color: colors.textSecondary,
-                          ),
-                          onTap: widget.onCopyId,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  PikoButton(
-                    label: 'Edit profile',
-                    icon: LucideIcons.edit,
-                    expand: true,
-                    onPressed: widget.onEditProfile,
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -812,6 +943,7 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
+    final profileText = _profileTextColors(profile, colors);
     final avatarUrl = YapinMediaUrlBuilder.resolve(
       'avatars',
       profile.avatarPath,
@@ -827,178 +959,186 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
             borderRadius: BorderRadius.circular(PikoRadii.lg),
             border: Border.all(color: bannerTint.withValues(alpha: 0.45)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              SizedBox(
-                height: 118,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: <Widget>[
-                    _ProfileBanner(profile: profile, height: 86),
-                    Positioned(
-                      left: 14,
-                      bottom: 0,
-                      child: _ClickableProfileAvatar(
-                        profile: profile,
-                        avatarUrl: avatarUrl,
-                        tint: bannerTint,
-                        presenceStatus: widget.presenceStatus,
-                        cutoutColor: colors.surfaceElevated,
-                        onTap: widget.onViewFullProfile,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    PikoStyledName(
-                      text: profile.effectiveName,
-                      nameStyle: profile.nameStyle,
-                      fallbackColor: colors.textPrimary,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      profile.handle,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    if (profile.pronouns != null &&
-                        profile.pronouns!.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 2),
-                      Text(
-                        profile.pronouns!,
-                        style: TextStyle(color: colors.textMuted, fontSize: 12),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    _ProfileBadgeStrip(profile: profile, compact: true),
-                    if (profile.customStatus != null &&
-                        profile.customStatus!.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 8),
-                      PikoRichText(
-                        text: profile.customStatus!,
-                        profiles: widget.profiles,
-                        channels: widget.channels,
-                        roles: const <YapinRole>[],
-                        emojisById: widget.emojisById,
-                        baseStyle: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 12.5,
+          child: _ProfileCardBackdrop(
+            profile: profile,
+            fallbackSurface: colors.surfaceElevated,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                SizedBox(
+                  height: 118,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      _ProfileBanner(profile: profile, height: 86),
+                      Positioned(
+                        left: 14,
+                        bottom: 0,
+                        child: _ClickableProfileAvatar(
+                          profile: profile,
+                          avatarUrl: avatarUrl,
+                          tint: bannerTint,
+                          presenceStatus: widget.presenceStatus,
+                          cutoutColor: colors.surfaceElevated,
+                          onTap: widget.onViewFullProfile,
                         ),
                       ),
                     ],
-                    if (profile.bio.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 10),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 110),
-                        child: SingleChildScrollView(
-                          child: PikoRichText(
-                            text: profile.bio,
-                            profiles: widget.profiles,
-                            channels: widget.channels,
-                            roles: const <YapinRole>[],
-                            emojisById: widget.emojisById,
-                            selectable: true,
-                            onLinkTap: widget.onLinkTap,
-                            baseStyle: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 12.5,
-                              height: 1.4,
-                            ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      PikoStyledName(
+                        text: profile.effectiveName,
+                        nameStyle: profile.nameStyle,
+                        nameBanner: profile.nameBanner,
+                        fallbackColor: profileText.primary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        profile.handle,
+                        style: TextStyle(
+                          color: profileText.secondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      if (profile.pronouns != null &&
+                          profile.pronouns!.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 2),
+                        Text(
+                          profile.pronouns!,
+                          style: TextStyle(
+                            color: profileText.muted,
+                            fontSize: 12,
                           ),
                         ),
-                      ),
-                    ],
-                    if (profile.links.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 8),
-                      _ProfileLinksList(
-                        links: profile.links,
-                        onLinkTap: widget.onLinkTap,
-                      ),
-                    ],
-                    if (profile.createdAt != null) ...<Widget>[
-                      const SizedBox(height: 12),
-                      Text(
-                        'Member since',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        formatMemberSince(profile.createdAt),
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ],
-                    if (widget.roles.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 12),
-                      Text(
-                        'Roles',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      ],
                       const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: <Widget>[
-                          for (final role in widget.roles)
-                            PikoRolePill(
-                              name: role.name,
-                              color: parseHexColor(role.color),
-                            ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    if (widget.isSelf)
-                      PikoButton(
-                        label: 'Edit profile',
-                        icon: LucideIcons.edit,
-                        expand: true,
-                        onPressed: widget.onMessage,
-                      )
-                    else
-                      PikoInput(
-                        controller: _dmController,
-                        isDense: true,
-                        hintText: 'Message @${profile.username}',
-                        onSubmitted: (_) => _sendQuickDm(),
-                        suffix: Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: PikoIconButton(
-                            icon: LucideIcons.send,
-                            tooltip: 'Send message',
-                            color: colors.accent,
-                            size: 24,
-                            iconSize: 14,
-                            onPressed: _sendQuickDm,
+                      _ProfileBadgeStrip(profile: profile, compact: true),
+                      if (profile.customStatus != null &&
+                          profile.customStatus!.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 8),
+                        PikoRichText(
+                          text: profile.customStatus!,
+                          profiles: widget.profiles,
+                          channels: widget.channels,
+                          roles: const <YapinRole>[],
+                          emojisById: widget.emojisById,
+                          baseStyle: TextStyle(
+                            color: profileText.secondary,
+                            fontSize: 12.5,
                           ),
                         ),
-                      ),
-                  ],
+                      ],
+                      if (profile.bio.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 10),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 110),
+                          child: SingleChildScrollView(
+                            child: PikoRichText(
+                              text: profile.bio,
+                              profiles: widget.profiles,
+                              channels: widget.channels,
+                              roles: const <YapinRole>[],
+                              emojisById: widget.emojisById,
+                              selectable: true,
+                              onLinkTap: widget.onLinkTap,
+                              baseStyle: TextStyle(
+                                color: profileText.primary,
+                                fontSize: 12.5,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (profile.links.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 8),
+                        _ProfileLinksList(
+                          links: profile.links,
+                          onLinkTap: widget.onLinkTap,
+                        ),
+                      ],
+                      if (profile.createdAt != null) ...<Widget>[
+                        const SizedBox(height: 12),
+                        Text(
+                          'Member since',
+                          style: TextStyle(
+                            color: profileText.secondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          formatMemberSince(profile.createdAt),
+                          style: TextStyle(
+                            color: profileText.primary,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                      if (widget.roles.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 12),
+                        Text(
+                          'Roles',
+                          style: TextStyle(
+                            color: profileText.secondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            for (final role in widget.roles)
+                              PikoRolePill(
+                                name: role.name,
+                                color: parseHexColor(role.color),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      if (widget.isSelf)
+                        PikoButton(
+                          label: 'Edit profile',
+                          icon: LucideIcons.edit,
+                          expand: true,
+                          onPressed: widget.onMessage,
+                        )
+                      else
+                        PikoInput(
+                          controller: _dmController,
+                          isDense: true,
+                          hintText: 'Message @${profile.username}',
+                          onSubmitted: (_) => _sendQuickDm(),
+                          suffix: Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: PikoIconButton(
+                              icon: LucideIcons.send,
+                              tooltip: 'Send message',
+                              color: colors.accent,
+                              size: 24,
+                              iconSize: 14,
+                              onPressed: _sendQuickDm,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1203,6 +1343,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
+    final profileText = _profileTextColors(profile, colors);
     final avatarUrl = YapinMediaUrlBuilder.resolve(
       'avatars',
       profile.avatarPath,
@@ -1212,7 +1353,10 @@ class _FullProfileModalState extends State<FullProfileModal> {
       maxWidth: 580,
       maxHeight: 680,
       borderColor: bannerTint.withValues(alpha: 0.45),
-      child: SingleChildScrollView(
+      child: _ProfileCardBackdrop(
+        profile: profile,
+        fallbackSurface: colors.surfaceElevated,
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1303,7 +1447,8 @@ class _FullProfileModalState extends State<FullProfileModal> {
                     PikoStyledName(
                       text: profile.effectiveName,
                       nameStyle: profile.nameStyle,
-                      fallbackColor: colors.textPrimary,
+                      nameBanner: profile.nameBanner,
+                      fallbackColor: profileText.primary,
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.4,
@@ -1314,7 +1459,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                         Text(
                           profile.handle,
                           style: TextStyle(
-                            color: colors.textSecondary,
+                            color: profileText.secondary,
                             fontSize: 13.5,
                           ),
                         ),
@@ -1323,7 +1468,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                           Text(
                             '  •  ${profile.pronouns}',
                             style: TextStyle(
-                              color: colors.textMuted,
+                              color: profileText.muted,
                               fontSize: 13,
                             ),
                           ),
@@ -1342,7 +1487,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                         roles: const <YapinRole>[],
                         emojisById: widget.emojisById,
                         baseStyle: TextStyle(
-                          color: colors.textSecondary,
+                          color: profileText.secondary,
                           fontSize: 13,
                         ),
                       ),
@@ -1398,12 +1543,14 @@ class _FullProfileModalState extends State<FullProfileModal> {
               ),
             ],
           ),
+        ),
       ),
     );
   }
 
   Widget _buildTabBody(PikoColors colors) {
     final profile = widget.profile;
+    final profileText = _profileTextColors(profile, colors);
     switch (_tab) {
       case _ProfileModalTab.overview:
         return Column(
@@ -1421,7 +1568,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                 selectable: true,
                 onLinkTap: widget.onLinkTap,
                 baseStyle: TextStyle(
-                  color: colors.textPrimary,
+                  color: profileText.primary,
                   fontSize: 13.5,
                   height: 1.45,
                 ),
@@ -1450,7 +1597,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                         Text(
                           formatMemberSince(profile.createdAt),
                           style: TextStyle(
-                            color: colors.textPrimary,
+                            color: profileText.primary,
                             fontSize: 13,
                           ),
                         ),
@@ -1467,7 +1614,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                         Text(
                           formatMemberSince(profile.plusSince),
                           style: TextStyle(
-                            color: colors.textPrimary,
+                            color: profileText.primary,
                             fontSize: 13,
                           ),
                         ),
@@ -1506,7 +1653,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
         if (_mutuals.friendIds.isEmpty) {
           return Text(
             'No mutual friends yet.',
-            style: TextStyle(color: colors.textMuted, fontSize: 13),
+            style: TextStyle(color: profileText.muted, fontSize: 13),
           );
         }
         return Column(
@@ -1535,7 +1682,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
         if (matched.isEmpty) {
           return Text(
             'No mutual servers yet.',
-            style: TextStyle(color: colors.textMuted, fontSize: 13),
+            style: TextStyle(color: profileText.muted, fontSize: 13),
           );
         }
         return Column(
@@ -1551,10 +1698,11 @@ class _FullProfileModalState extends State<FullProfileModal> {
   }
 
   Widget _sectionHeading(PikoColors colors, String label) {
+    final profileText = _profileTextColors(widget.profile, colors);
     return Text(
       label,
       style: TextStyle(
-        color: colors.textMuted,
+        color: profileText.muted,
         fontSize: 11,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.6,
@@ -1637,6 +1785,7 @@ class _MutualFriendRow extends StatelessWidget {
               child: PikoStyledName(
                 text: profile.effectiveName,
                 nameStyle: profile.nameStyle,
+                nameBanner: profile.nameBanner,
                 fallbackColor: colors.textPrimary,
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,

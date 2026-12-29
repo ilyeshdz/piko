@@ -31,6 +31,8 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   final List<String> markedRead = <String>[];
   final List<String> sentPresences = <String>[];
   int dmCounter = 1;
+  List<YapinMessage>? messageFixture;
+  final List<DateTime?> messageCursors = <DateTime?>[];
 
   @override
   bool get isDemo => false;
@@ -52,9 +54,30 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
         ChannelCategory(id: 'cat1', serverId: 's1', name: 'Main', position: 0),
       ],
       channels: const <YapinChannel>[
-        YapinChannel(id: 'c1', kind: 'text', name: 'general', serverId: 's1', categoryId: 'cat1', position: 0),
-        YapinChannel(id: 'c2', kind: 'text', name: 'random', serverId: 's1', categoryId: 'cat1', position: 1),
-        YapinChannel(id: 'v1', kind: 'voice', name: 'Voice', serverId: 's1', categoryId: 'cat1', position: 2),
+        YapinChannel(
+          id: 'c1',
+          kind: 'text',
+          name: 'general',
+          serverId: 's1',
+          categoryId: 'cat1',
+          position: 0,
+        ),
+        YapinChannel(
+          id: 'c2',
+          kind: 'text',
+          name: 'random',
+          serverId: 's1',
+          categoryId: 'cat1',
+          position: 1,
+        ),
+        YapinChannel(
+          id: 'v1',
+          kind: 'voice',
+          name: 'Voice',
+          serverId: 's1',
+          categoryId: 'cat1',
+          position: 2,
+        ),
       ],
       dmChannels: const <YapinChannel>[
         YapinChannel(id: 'dm1', kind: 'dm', memberIds: <String>['u-me', 'u-2']),
@@ -65,8 +88,20 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       memberNicknames: const <String, Map<String, String>>{},
       rolesByServer: const <String, List<YapinRole>>{
         's1': <YapinRole>[
-          YapinRole(id: 'r-staff', serverId: 's1', name: 'Staff', color: '#60A5FA', position: 20),
-          YapinRole(id: 'r-mod', serverId: 's1', name: 'Mod', color: '#34D399', position: 10),
+          YapinRole(
+            id: 'r-staff',
+            serverId: 's1',
+            name: 'Staff',
+            color: '#60A5FA',
+            position: 20,
+          ),
+          YapinRole(
+            id: 'r-mod',
+            serverId: 's1',
+            name: 'Mod',
+            color: '#34D399',
+            position: 10,
+          ),
         ],
       },
       memberRolesByServer: const <String, Map<String, List<String>>>{
@@ -89,6 +124,24 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     DateTime? before,
     int limit = 50,
   }) async {
+    messageCursors.add(before);
+    final fixture = messageFixture;
+    if (fixture != null) {
+      final page =
+          fixture
+              .where(
+                (message) =>
+                    message.channelId == channelId &&
+                    (before == null || message.createdAt.isBefore(before)),
+              )
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return ChannelMessagesPage(
+        messages: page.take(limit).toList(),
+        profiles: const <YapinProfile>[],
+        reactions: const <YapinReaction>[],
+      );
+    }
     return ChannelMessagesPage(
       messages: <YapinMessage>[
         YapinMessage(
@@ -118,11 +171,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     if (pending != null) return pending.future;
     onProgress?.call(1);
     return UploadedAttachment(
-        path: 'u-me/test/$name',
-        name: name,
-        size: 100,
-        mime: mime,
-      );
+      path: 'u-me/test/$name',
+      name: name,
+      size: 100,
+      mime: mime,
+    );
   }
 
   @override
@@ -329,15 +382,14 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String? color,
     int position = 1,
     Map<String, dynamic> perms = const <String, dynamic>{},
-  }) async =>
-      YapinRole(
-        id: 'r-new',
-        serverId: serverId,
-        name: name,
-        color: color,
-        position: position,
-        perms: perms,
-      );
+  }) async => YapinRole(
+    id: 'r-new',
+    serverId: serverId,
+    name: name,
+    color: color,
+    position: position,
+    perms: perms,
+  );
 
   @override
   Future<void> updateRole(YapinRole role) async {}
@@ -359,9 +411,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       const <YapinServerBan>[];
 
   @override
-  Future<List<YapinServerTimeout>> fetchServerTimeouts(
-    String serverId,
-  ) async =>
+  Future<List<YapinServerTimeout>> fetchServerTimeouts(String serverId) async =>
       const <YapinServerTimeout>[];
 
   @override
@@ -416,8 +466,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<List<YapinInteractionReply>> fetchInteractionReplies(
     String interactionId,
-  ) async =>
-      const <YapinInteractionReply>[];
+  ) async => const <YapinInteractionReply>[];
 
   @override
   Future<List<YapinPoll>> fetchChannelPolls(String channelId) async =>
@@ -457,16 +506,13 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async =>
-      const ServerMembersSnapshot(
-        memberIds: <String>['u-me', 'u-2'],
-      );
+      const ServerMembersSnapshot(memberIds: <String>['u-me', 'u-2']);
 
   @override
   Future<List<String>> searchServerMembers(
     String serverId,
     String query,
-  ) async =>
-      const <String>['u-2'];
+  ) async => const <String>['u-2'];
 
   @override
   Stream<RealtimeEvent> get liveEvents => eventCtrl.stream;
@@ -529,125 +575,18 @@ Future<void> _pumpMicrotasks() async {
 }
 
 void main() {
-  test('bootstraps, selects channels, clears unread, and syncs RT topics', () async {
-    final fakeRepo = _FakeWorkspaceRepo();
-    final container = ProviderContainer(
-      overrides: [
-        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
-        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
-        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    container.read(workspaceControllerProvider);
-    await _pumpMicrotasks();
-
-    var state = container.read(workspaceControllerProvider);
-    expect(state.isBootstrapping, isFalse);
-    expect(state.activeServerId, 's1');
-    expect(state.activeChannelId, 'c1');
-    expect(state.activeMessages.single.content, 'Hello from c1');
-    expect(fakeRepo.lastTopics, containsAll(<String>['all', 'user:u-me', 'server:s1', 'chan:c1']));
-
-    // Selecting voice channel shows notice instead of navigating away
-    await container.read(workspaceControllerProvider.notifier).selectChannel('v1');
-    expect(container.read(workspaceControllerProvider).activeChannelId, 'c1');
-    expect(container.read(workspaceControllerProvider).noticeMessage, contains('Phase 2'));
-
-    // Switching to unread channel marks it read and populates unread banner
-    await container.read(workspaceControllerProvider.notifier).selectChannel('c2');
-    state = container.read(workspaceControllerProvider);
-    expect(state.activeChannelId, 'c2');
-    expect(state.unreadByChannel.containsKey('c2'), isFalse);
-    expect(state.activeUnreadBannerCount, 3);
-    expect(fakeRepo.markedRead, contains('c2'));
-    expect(fakeRepo.lastTopics, contains('chan:c2'));
-
-    // Primary role picks highest position role
-    expect(state.primaryRoleForMember('s1', 'u-2')?.name, 'Staff');
-
-    // Dismissing unread banner clears it
-    container.read(workspaceControllerProvider.notifier).dismissUnreadBanner();
-    expect(container.read(workspaceControllerProvider).activeUnreadBannerCount, 0);
-
-    // Search query filters active messages by content or author
-    container.read(workspaceControllerProvider.notifier).setMessageSearchQuery('alex');
-    expect(container.read(workspaceControllerProvider).filteredActiveMessages, hasLength(1));
-    container.read(workspaceControllerProvider.notifier).setMessageSearchQuery('nonexistent');
-    expect(container.read(workspaceControllerProvider).filteredActiveMessages, isEmpty);
-    container.read(workspaceControllerProvider.notifier).setMessageSearchQuery('');
-  });
-
-  test('supports optimistic send, failure retry, discard, edit, delete, reactions', () async {
-    final fakeRepo = _FakeWorkspaceRepo();
-    final container = ProviderContainer(
-      overrides: [
-        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
-        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
-        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    container.read(workspaceControllerProvider);
-    await _pumpMicrotasks();
-    final ctrl = container.read(workspaceControllerProvider.notifier);
-
-    // Failed send -> marked failed -> retry succeeds
-    fakeRepo.failNextSend = true;
-    await ctrl.sendMessage('retry me');
-    var sentMsg = container
-        .read(workspaceControllerProvider)
-        .activeMessages
-        .firstWhere((m) => m.content == 'retry me');
-    expect(sentMsg.sendStatus, MessageSendStatus.failed);
-
-    await ctrl.retryMessage(sentMsg.id, 'c1');
-    sentMsg = container
-        .read(workspaceControllerProvider)
-        .activeMessages
-        .firstWhere((m) => m.id == sentMsg.id);
-    expect(sentMsg.sendStatus, MessageSendStatus.sent);
-
-    // Edit & toggle reaction & delete
-    await ctrl.editMessage(messageId: sentMsg.id, channelId: 'c1', newContent: 'edited!');
-    expect(
-      container
-          .read(workspaceControllerProvider)
-          .activeMessages
-          .firstWhere((m) => m.id == sentMsg.id)
-          .isEdited,
-      isTrue,
-    );
-    await ctrl.toggleReaction(messageId: sentMsg.id, emoji: '🚀');
-    expect(
-      container.read(workspaceControllerProvider).reactionsByMessage[sentMsg.id],
-      hasLength(1),
-    );
-    await ctrl.deleteMessage(messageId: sentMsg.id, channelId: 'c1');
-    expect(
-      container.read(workspaceControllerProvider).activeMessages.any((m) => m.id == sentMsg.id),
-      isFalse,
-    );
-
-    // Discard failed message
-    fakeRepo.failNextSend = true;
-    await ctrl.sendMessage('drop me');
-    final failedMsg = container
-        .read(workspaceControllerProvider)
-        .activeMessages
-        .firstWhere((m) => m.content == 'drop me');
-    ctrl.discardFailedMessage(failedMsg.id, 'c1');
-    expect(
-      container.read(workspaceControllerProvider).activeMessages.any((m) => m.id == failedMsg.id),
-      isFalse,
-    );
-  });
-
-  test('shows an attachment message immediately with live upload progress', () async {
+  test('automatically loads every message history page', () async {
     final fakeRepo = _FakeWorkspaceRepo()
-      ..attachmentUploadCompleter = Completer<UploadedAttachment>();
+      ..messageFixture = List<YapinMessage>.generate(
+        123,
+        (index) => YapinMessage(
+          id: 'm-$index',
+          channelId: 'c1',
+          authorId: 'u-2',
+          content: 'Message $index',
+          createdAt: DateTime.utc(2026, 12, 1).add(Duration(minutes: index)),
+        ),
+      );
     final container = ProviderContainer(
       overrides: [
         workspaceRepositoryProvider.overrideWithValue(fakeRepo),
@@ -658,120 +597,309 @@ void main() {
     addTearDown(container.dispose);
 
     container.read(workspaceControllerProvider);
-    await _pumpMicrotasks();
-    final controller = container.read(workspaceControllerProvider.notifier);
-    final send = controller.sendMessageWithAttachment(
-      const PickedLocalFile(
-        path: '/tmp/photo.png',
-        name: 'photo.png',
-        size: 24000,
-        mime: 'image/png',
-      ),
-      caption: 'Here it is',
-    );
-
-    await _pumpMicrotasks();
-    var pending = container
-        .read(workspaceControllerProvider)
-        .activeMessages
-        .singleWhere((message) => message.attachmentName == 'photo.png');
-    expect(pending.content, 'Here it is');
-    expect(pending.sendStatus, MessageSendStatus.sending);
-    expect(pending.localAttachmentPath, '/tmp/photo.png');
-    expect(pending.uploadProgress, 0.42);
-
-    fakeRepo.attachmentUploadCompleter!.complete(
-      const UploadedAttachment(
-        path: 'u-me/test/photo.png',
-        name: 'photo.png',
-        size: 24000,
-        mime: 'image/png',
-      ),
-    );
-    await send;
-    pending = container
-        .read(workspaceControllerProvider)
-        .activeMessages
-        .singleWhere((message) => message.attachmentName == 'photo.png');
-    expect(pending.sendStatus, MessageSendStatus.sent);
-    expect(pending.attachmentPath, 'u-me/test/photo.png');
-    expect(pending.localAttachmentPath, isNull);
-  });
-
-  test('reduces live message, unread, reaction, typing, and presence events', () async {
-    final fakeRepo = _FakeWorkspaceRepo();
-    final container = ProviderContainer(
-      overrides: [
-        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
-        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
-        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    container.read(workspaceControllerProvider);
-    await _pumpMicrotasks();
-
-    // Presence
-    fakeRepo.eventCtrl.add(
-      const RtPresenceEvent(
-        full: true,
-        rows: <Map<String, dynamic>>[
-          <String, dynamic>{'uid': 'u-2', 'st': 'online'},
-        ],
-      ),
-    );
-    // Typing in active channel
-    fakeRepo.eventCtrl.add(
-      const RtTypingEvent(channelId: 'c1', userId: 'u-2', username: 'Alex'),
-    );
-    // Message in inactive channel increments unread
-    fakeRepo.eventCtrl.add(
-      const RtMessageEvent(
-        operation: 'INSERT',
-        record: <String, dynamic>{
-          'id': 'm-live-2',
-          'channel_id': 'c2',
-          'author_id': 'u-2',
-          'content': 'ping',
-          'created_at': '2026-12-29T10:10:00Z',
-        },
-      ),
-    );
-    // Message in active channel appends and clears typing
-    fakeRepo.eventCtrl.add(
-      const RtMessageEvent(
-        operation: 'INSERT',
-        record: <String, dynamic>{
-          'id': 'm-live-1',
-          'channel_id': 'c1',
-          'author_id': 'u-2',
-          'content': 'live hello',
-          'created_at': '2026-12-29T10:11:00Z',
-        },
-      ),
-    );
-    // Live reaction
-    fakeRepo.eventCtrl.add(
-      const RtReactionEvent(
-        operation: 'INSERT',
-        record: <String, dynamic>{
-          'id': 'r-live',
-          'message_id': 'm-live-1',
-          'user_id': 'u-2',
-          'emoji': '❤️',
-        },
-      ),
-    );
     await _pumpMicrotasks();
 
     final state = container.read(workspaceControllerProvider);
-    expect(state.presenceByUser['u-2'], 'online');
-    expect(state.activeTypingUsers, isEmpty);
-    expect(state.unreadByChannel['c2'], 4);
-    expect(state.activeMessages.last.content, 'live hello');
-    expect(state.reactionsByMessage['m-live-1']?.single.emoji, '❤️');
+    expect(state.activeMessages, hasLength(123));
+    expect(state.hasMoreByChannel['c1'], isFalse);
+    expect(fakeRepo.messageCursors, hasLength(3));
+    expect(fakeRepo.messageCursors.first, isNull);
   });
+
+  test(
+    'bootstraps, selects channels, clears unread, and syncs RT topics',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+
+      var state = container.read(workspaceControllerProvider);
+      expect(state.isBootstrapping, isFalse);
+      expect(state.activeServerId, 's1');
+      expect(state.activeChannelId, 'c1');
+      expect(state.activeMessages.single.content, 'Hello from c1');
+      expect(
+        fakeRepo.lastTopics,
+        containsAll(<String>['all', 'user:u-me', 'server:s1', 'chan:c1']),
+      );
+
+      // Selecting voice channel shows notice instead of navigating away
+      await container
+          .read(workspaceControllerProvider.notifier)
+          .selectChannel('v1');
+      expect(container.read(workspaceControllerProvider).activeChannelId, 'c1');
+      expect(
+        container.read(workspaceControllerProvider).noticeMessage,
+        contains('Phase 2'),
+      );
+
+      // Switching to unread channel marks it read and populates unread banner
+      await container
+          .read(workspaceControllerProvider.notifier)
+          .selectChannel('c2');
+      state = container.read(workspaceControllerProvider);
+      expect(state.activeChannelId, 'c2');
+      expect(state.unreadByChannel.containsKey('c2'), isFalse);
+      expect(state.activeUnreadBannerCount, 3);
+      expect(fakeRepo.markedRead, contains('c2'));
+      expect(fakeRepo.lastTopics, contains('chan:c2'));
+
+      // Primary role picks highest position role
+      expect(state.primaryRoleForMember('s1', 'u-2')?.name, 'Staff');
+
+      // Dismissing unread banner clears it
+      container
+          .read(workspaceControllerProvider.notifier)
+          .dismissUnreadBanner();
+      expect(
+        container.read(workspaceControllerProvider).activeUnreadBannerCount,
+        0,
+      );
+
+      // Search query filters active messages by content or author
+      container
+          .read(workspaceControllerProvider.notifier)
+          .setMessageSearchQuery('alex');
+      expect(
+        container.read(workspaceControllerProvider).filteredActiveMessages,
+        hasLength(1),
+      );
+      container
+          .read(workspaceControllerProvider.notifier)
+          .setMessageSearchQuery('nonexistent');
+      expect(
+        container.read(workspaceControllerProvider).filteredActiveMessages,
+        isEmpty,
+      );
+      container
+          .read(workspaceControllerProvider.notifier)
+          .setMessageSearchQuery('');
+    },
+  );
+
+  test(
+    'supports optimistic send, failure retry, discard, edit, delete, reactions',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+      final ctrl = container.read(workspaceControllerProvider.notifier);
+
+      // Failed send -> marked failed -> retry succeeds
+      fakeRepo.failNextSend = true;
+      await ctrl.sendMessage('retry me');
+      var sentMsg = container
+          .read(workspaceControllerProvider)
+          .activeMessages
+          .firstWhere((m) => m.content == 'retry me');
+      expect(sentMsg.sendStatus, MessageSendStatus.failed);
+
+      await ctrl.retryMessage(sentMsg.id, 'c1');
+      sentMsg = container
+          .read(workspaceControllerProvider)
+          .activeMessages
+          .firstWhere((m) => m.id == sentMsg.id);
+      expect(sentMsg.sendStatus, MessageSendStatus.sent);
+
+      // Edit & toggle reaction & delete
+      await ctrl.editMessage(
+        messageId: sentMsg.id,
+        channelId: 'c1',
+        newContent: 'edited!',
+      );
+      expect(
+        container
+            .read(workspaceControllerProvider)
+            .activeMessages
+            .firstWhere((m) => m.id == sentMsg.id)
+            .isEdited,
+        isTrue,
+      );
+      await ctrl.toggleReaction(messageId: sentMsg.id, emoji: '🚀');
+      expect(
+        container
+            .read(workspaceControllerProvider)
+            .reactionsByMessage[sentMsg.id],
+        hasLength(1),
+      );
+      await ctrl.deleteMessage(messageId: sentMsg.id, channelId: 'c1');
+      expect(
+        container
+            .read(workspaceControllerProvider)
+            .activeMessages
+            .any((m) => m.id == sentMsg.id),
+        isFalse,
+      );
+
+      // Discard failed message
+      fakeRepo.failNextSend = true;
+      await ctrl.sendMessage('drop me');
+      final failedMsg = container
+          .read(workspaceControllerProvider)
+          .activeMessages
+          .firstWhere((m) => m.content == 'drop me');
+      ctrl.discardFailedMessage(failedMsg.id, 'c1');
+      expect(
+        container
+            .read(workspaceControllerProvider)
+            .activeMessages
+            .any((m) => m.id == failedMsg.id),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'shows an attachment message immediately with live upload progress',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo()
+        ..attachmentUploadCompleter = Completer<UploadedAttachment>();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+      final controller = container.read(workspaceControllerProvider.notifier);
+      final send = controller.sendMessageWithAttachment(
+        const PickedLocalFile(
+          path: '/tmp/photo.png',
+          name: 'photo.png',
+          size: 24000,
+          mime: 'image/png',
+        ),
+        caption: 'Here it is',
+      );
+
+      await _pumpMicrotasks();
+      var pending = container
+          .read(workspaceControllerProvider)
+          .activeMessages
+          .singleWhere((message) => message.attachmentName == 'photo.png');
+      expect(pending.content, 'Here it is');
+      expect(pending.sendStatus, MessageSendStatus.sending);
+      expect(pending.localAttachmentPath, '/tmp/photo.png');
+      expect(pending.uploadProgress, 0.42);
+
+      fakeRepo.attachmentUploadCompleter!.complete(
+        const UploadedAttachment(
+          path: 'u-me/test/photo.png',
+          name: 'photo.png',
+          size: 24000,
+          mime: 'image/png',
+        ),
+      );
+      await send;
+      pending = container
+          .read(workspaceControllerProvider)
+          .activeMessages
+          .singleWhere((message) => message.attachmentName == 'photo.png');
+      expect(pending.sendStatus, MessageSendStatus.sent);
+      expect(pending.attachmentPath, 'u-me/test/photo.png');
+      expect(pending.localAttachmentPath, isNull);
+    },
+  );
+
+  test(
+    'reduces live message, unread, reaction, typing, and presence events',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+
+      // Presence
+      fakeRepo.eventCtrl.add(
+        const RtPresenceEvent(
+          full: true,
+          rows: <Map<String, dynamic>>[
+            <String, dynamic>{'uid': 'u-2', 'st': 'online'},
+          ],
+        ),
+      );
+      // Typing in active channel
+      fakeRepo.eventCtrl.add(
+        const RtTypingEvent(channelId: 'c1', userId: 'u-2', username: 'Alex'),
+      );
+      // Message in inactive channel increments unread
+      fakeRepo.eventCtrl.add(
+        const RtMessageEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'm-live-2',
+            'channel_id': 'c2',
+            'author_id': 'u-2',
+            'content': 'ping',
+            'created_at': '2026-12-29T10:10:00Z',
+          },
+        ),
+      );
+      // Message in active channel appends and clears typing
+      fakeRepo.eventCtrl.add(
+        const RtMessageEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'm-live-1',
+            'channel_id': 'c1',
+            'author_id': 'u-2',
+            'content': 'live hello',
+            'created_at': '2026-12-29T10:11:00Z',
+          },
+        ),
+      );
+      // Live reaction
+      fakeRepo.eventCtrl.add(
+        const RtReactionEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'r-live',
+            'message_id': 'm-live-1',
+            'user_id': 'u-2',
+            'emoji': '❤️',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+
+      final state = container.read(workspaceControllerProvider);
+      expect(state.presenceByUser['u-2'], 'online');
+      expect(state.activeTypingUsers, isEmpty);
+      expect(state.unreadByChannel['c2'], 4);
+      expect(state.activeMessages.last.content, 'live hello');
+      expect(state.reactionsByMessage['m-live-1']?.single.emoji, '❤️');
+    },
+  );
 
   test('supports favorites, opening existing/new DMs, profile updates, and presence', () async {
     final fakeRepo = _FakeWorkspaceRepo();
@@ -861,19 +989,34 @@ void main() {
     final ctrl = container.read(workspaceControllerProvider.notifier);
 
     await ctrl.addServerToFolder('s1', newFolderName: 'My Folder');
-    expect(container.read(workspaceControllerProvider).serverFolders, hasLength(1));
+    expect(
+      container.read(workspaceControllerProvider).serverFolders,
+      hasLength(1),
+    );
     expect(fakeRepo.savedFolders.single.name, 'My Folder');
 
     await ctrl.removeServerFromFolder('s1');
     expect(container.read(workspaceControllerProvider).serverFolders, isEmpty);
 
     await ctrl.toggleChannelMuted('c2');
-    expect(container.read(workspaceControllerProvider).mutedChannelIds, contains('c2'));
+    expect(
+      container.read(workspaceControllerProvider).mutedChannelIds,
+      contains('c2'),
+    );
     await ctrl.toggleServerMuted('s1');
-    expect(container.read(workspaceControllerProvider).mutedServerIds, contains('s1'));
-    expect(container.read(workspaceControllerProvider).unreadCountForServer('s1'), 0);
+    expect(
+      container.read(workspaceControllerProvider).mutedServerIds,
+      contains('s1'),
+    );
+    expect(
+      container.read(workspaceControllerProvider).unreadCountForServer('s1'),
+      0,
+    );
 
     await ctrl.markServerRead('s1');
-    expect(container.read(workspaceControllerProvider).unreadByChannel, isEmpty);
+    expect(
+      container.read(workspaceControllerProvider).unreadByChannel,
+      isEmpty,
+    );
   });
 }

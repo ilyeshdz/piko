@@ -185,143 +185,140 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       maxHeight: 670,
       backgroundColor: colors.chatBg,
       child: Row(
-            children: <Widget>[
-              // Left Navigation Rail
-              Container(
-                width: 236,
-                color: colors.sidebarBg,
-                padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    PikoInput(
-                      controller: _searchController,
-                      hintText: 'Search settings...',
-                      prefixIcon: LucideIcons.search,
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 12),
-                    InkWell(
+        children: <Widget>[
+          // Left Navigation Rail
+          Container(
+            width: 236,
+            color: colors.sidebarBg,
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                PikoInput(
+                  controller: _searchController,
+                  hintText: 'Search settings...',
+                  prefixIcon: LucideIcons.search,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(PikoRadii.md),
+                  onTap: () => setState(() => _activeTab = SettingsTab.profile),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: _activeTab == SettingsTab.profile
+                          ? colors.activeItemBg
+                          : colors.composerBg,
                       borderRadius: BorderRadius.circular(PikoRadii.md),
-                      onTap: () =>
-                          setState(() => _activeTab = SettingsTab.profile),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: _activeTab == SettingsTab.profile
+                      border: Border.all(color: colors.border),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        PikoAvatar(
+                          initials: profile?.initials ?? 'P',
+                          imageUrl: YapinMediaUrlBuilder.resolve(
+                            'avatars',
+                            profile?.avatarPath,
+                          ),
+                          radius: 17,
+                          tint: parseHexColor(profile?.accentColor),
+                          presenceStatus: ref
+                              .watch(settingsControllerProvider)
+                              .presenceStatus,
+                          cutoutColor: _activeTab == SettingsTab.profile
                               ? colors.activeItemBg
                               : colors.composerBg,
-                          borderRadius: BorderRadius.circular(PikoRadii.md),
-                          border: Border.all(color: colors.border),
                         ),
-                        child: Row(
-                          children: <Widget>[
-                            PikoAvatar(
-                              initials: profile?.initials ?? 'P',
-                              imageUrl: YapinMediaUrlBuilder.resolve(
-                                'avatars',
-                                profile?.avatarPath,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                profile?.effectiveName ?? 'User',
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              radius: 17,
-                              tint: parseHexColor(profile?.accentColor),
-                              presenceStatus: ref
-                                  .watch(settingsControllerProvider)
-                                  .presenceStatus,
-                              cutoutColor: _activeTab == SettingsTab.profile
-                                  ? colors.activeItemBg
-                                  : colors.composerBg,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    profile?.effectiveName ?? 'User',
-                                    style: TextStyle(
-                                      color: colors.textPrimary,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  Text(
-                                    'Edit your profile',
-                                    style: TextStyle(
-                                      color: colors.textMuted,
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                ],
+                              Text(
+                                'Edit your profile',
+                                style: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 11.5,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: ListView(
+                    children: <Widget>[
+                      if (accountTabs.isNotEmpty) ...<Widget>[
+                        _SidebarGroupLabel('Your account'),
+                        for (final tab in accountTabs) _navRow(tab),
+                        const SizedBox(height: 12),
+                      ],
+                      if (appTabs.isNotEmpty) ...<Widget>[
+                        _SidebarGroupLabel('App settings'),
+                        for (final tab in appTabs) _navRow(tab),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(width: 1, color: colors.border),
+          // Right Content Pane
+          Expanded(
+            child: Column(
+              children: <Widget>[
+                Container(
+                  height: 54,
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: colors.border)),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Text(
+                        _activeTab.label,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: ListView(
-                        children: <Widget>[
-                          if (accountTabs.isNotEmpty) ...<Widget>[
-                            _SidebarGroupLabel('Your account'),
-                            for (final tab in accountTabs) _navRow(tab),
-                            const SizedBox(height: 12),
-                          ],
-                          if (appTabs.isNotEmpty) ...<Widget>[
-                            _SidebarGroupLabel('App settings'),
-                            for (final tab in appTabs) _navRow(tab),
-                          ],
-                        ],
+                      const Spacer(),
+                      PikoIconButton(
+                        icon: LucideIcons.x,
+                        tooltip: 'Close',
+                        shortcuts: const <String>['ESC'],
+                        tooltipDirection: PikoTooltipDirection.bottom,
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Container(width: 1, color: colors.border),
-              // Right Content Pane
-              Expanded(
-                child: Column(
-                  children: <Widget>[
-                    Container(
-                      height: 54,
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: colors.border),
-                        ),
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Text(
-                            _activeTab.label,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const Spacer(),
-                          PikoIconButton(
-                            icon: LucideIcons.x,
-                            tooltip: 'Close',
-                            shortcuts: const <String>['ESC'],
-                            tooltipDirection: PikoTooltipDirection.bottom,
-                            onPressed: () => Navigator.of(context).pop(),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(24),
-                        child: _buildTabBody(context, profile),
-                      ),
-                    ),
-                  ],
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: _buildTabBody(context, profile),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
