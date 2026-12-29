@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,13 +32,24 @@ class PikoDropdown<T> extends StatefulWidget {
 
 class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
   bool _hovered = false;
+  bool _focused = false;
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   void _openMenu() {
     final onChanged = widget.onChanged;
     if (!widget.enabled || onChanged == null) return;
     final box = context.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context, rootOverlay: true).context.findRenderObject()
+            as RenderBox?;
     final origin = box != null
-        ? box.localToGlobal(Offset(0, box.size.height + 6))
+        ? box.localToGlobal(Offset(0, box.size.height + 6), ancestor: overlay)
         : Offset.zero;
     final menuWidth = widget.width ?? math.max(box?.size.width ?? 180, 180.0);
 
@@ -66,52 +78,79 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
       button: true,
       enabled: interactive,
       label: 'Choose ${widget.labelBuilder(widget.value)}',
-      child: MouseRegion(
-        cursor: interactive
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onEnter: interactive ? (_) => setState(() => _hovered = true) : null,
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: interactive ? _openMenu : null,
-          child: AnimatedOpacity(
-            opacity: interactive ? 1 : 0.5,
-            duration: PikoMotion.fast,
-            curve: PikoMotion.curve,
-            child: AnimatedContainer(
+      child: Focus(
+        focusNode: _focusNode,
+        canRequestFocus: interactive,
+        onFocusChange: (focused) => setState(() => _focused = focused),
+        onKeyEvent: (_, event) {
+          if (interactive &&
+              event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.space ||
+                  event.logicalKey == LogicalKeyboardKey.arrowDown)) {
+            _openMenu();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: MouseRegion(
+          cursor: interactive
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onEnter: interactive ? (_) => setState(() => _hovered = true) : null,
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: interactive
+                ? () {
+                    _focusNode.requestFocus();
+                    _openMenu();
+                  }
+                : null,
+            child: AnimatedOpacity(
+              opacity: interactive ? 1 : 0.5,
               duration: PikoMotion.fast,
               curve: PikoMotion.curve,
-              width: widget.width,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: _hovered && interactive
-                    ? colors.hoverBg
-                    : colors.composerBg,
-                borderRadius: BorderRadius.circular(PikoRadii.md),
-                border: Border.all(
-                  color: _hovered && interactive
-                      ? colors.accent
-                      : colors.borderStrong,
+              child: AnimatedContainer(
+                duration: PikoMotion.fast,
+                curve: PikoMotion.curve,
+                width: widget.width,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Flexible(
-                    child: Text(
-                      widget.labelBuilder(widget.value),
-                      style: TextStyle(color: colors.textPrimary, fontSize: 13),
-                      overflow: TextOverflow.ellipsis,
+                decoration: BoxDecoration(
+                  color: _hovered && interactive
+                      ? colors.hoverBg
+                      : colors.composerBg,
+                  borderRadius: BorderRadius.circular(PikoRadii.md),
+                  border: Border.all(
+                    color: (_hovered || _focused) && interactive
+                        ? colors.accent
+                        : colors.borderStrong,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        widget.labelBuilder(widget.value),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    LucideIcons.chevronDown,
-                    size: 16,
-                    color: colors.textMuted,
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Icon(
+                      LucideIcons.chevronDown,
+                      size: 16,
+                      color: colors.textMuted,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

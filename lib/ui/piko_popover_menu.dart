@@ -337,28 +337,45 @@ Future<void> showPikoPopoverMenu({
     barrierLabel: 'Dismiss menu',
     transitionDuration: const Duration(milliseconds: 90),
     builder: (dialogContext) {
-      final size = MediaQuery.of(dialogContext).size;
-      final maxLeft = math.max(12.0, size.width - width - 12.0);
-      final left = position.dx.clamp(12.0, maxLeft);
-      final maxTop = math.max(38.0, size.height - 290.0);
-      final maxBottom = math.max(16.0, size.height - 48.0);
-      return Stack(
-        children: <Widget>[
-          Positioned(
-            left: left,
-            top: anchorBottom ? null : position.dy.clamp(38.0, maxTop),
-            bottom: anchorBottom
-                ? (size.height - position.dy).clamp(16.0, maxBottom)
-                : null,
-            child: PikoPopoverSurface(
-              width: width,
-              child: PikoMenuList(
-                entries: entries,
-                onItemSelected: () => Navigator.of(dialogContext).pop(),
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.biggest;
+          final menuWidth = math.min(width, math.max(0.0, size.width - 24));
+          final maxLeft = math.max(12.0, size.width - menuWidth - 12.0);
+          final left = position.dx.clamp(12.0, maxLeft);
+          final maxHeight = math.max(0.0, size.height - 24);
+          final estimatedHeight = math.min(
+            maxHeight,
+            entries.length * 38.0 + 12.0,
+          );
+          final top =
+              (anchorBottom ? position.dy - estimatedHeight : position.dy)
+                  .clamp(
+                    12.0,
+                    math.max(12.0, size.height - estimatedHeight - 12),
+                  )
+                  .toDouble();
+          return Stack(
+            children: <Widget>[
+              Positioned(
+                left: left,
+                top: top,
+                child: PikoPopoverSurface(
+                  width: menuWidth,
+                  constraints: BoxConstraints(
+                    maxHeight: math.max(0.0, size.height - top - 12),
+                  ),
+                  child: SingleChildScrollView(
+                    child: PikoMenuList(
+                      entries: entries,
+                      onItemSelected: () => Navigator.of(dialogContext).pop(),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       );
     },
   );

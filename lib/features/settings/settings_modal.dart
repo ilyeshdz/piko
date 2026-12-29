@@ -644,32 +644,29 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PikoSettingsField(
+        PikoSlider(
           label: 'App zoom level',
-          child: PikoDropdown<int>(
-            value: settings.appZoom,
-            items: [
-              for (var value = 50; value <= 200; value += 10) value,
-              if (settings.appZoom % 10 != 0) settings.appZoom,
-            ],
-            labelBuilder: (value) => '$value%',
-            onChanged: controller.setAppZoom,
-          ),
+          value: settings.appZoom.toDouble(),
+          min: 50,
+          max: 200,
+          step: 5,
+          defaultValue: 100,
+          marks: const [50, 75, 100, 125, 150, 175, 200],
+          formatValue: (value) => '${value.round()}%',
+          description: 'Use Ctrl/Cmd + + or − to zoom; Ctrl/Cmd + 0 resets.',
+          onChanged: (value) => controller.setAppZoom(value.round()),
         ),
-        const SizedBox(height: 8),
-        Text(
-          'Use Ctrl/Cmd + + or − to zoom; Ctrl/Cmd + 0 resets.',
-          style: TextStyle(color: context.pikoColors.textSecondary),
-        ),
-        const SizedBox(height: 20),
-        PikoSettingsField(
+        const SizedBox(height: 24),
+        PikoSlider(
           label: 'Chat font size',
-          child: PikoDropdown<int>(
-            value: settings.chatFontSize,
-            items: [for (var value = 12; value <= 24; value++) value],
-            labelBuilder: (value) => '$value px',
-            onChanged: controller.setChatFontSize,
-          ),
+          value: settings.chatFontSize.toDouble(),
+          min: 12,
+          max: 24,
+          step: 1,
+          defaultValue: 14,
+          marks: const [12, 14, 16, 18, 20, 22, 24],
+          formatValue: (value) => '${value.round()} px',
+          onChanged: (value) => controller.setChatFontSize(value.round()),
         ),
         const SizedBox(height: 16),
         PikoSettingTile(

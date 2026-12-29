@@ -21,6 +21,7 @@ export 'piko_profile_effect.dart';
 export 'piko_profile_theme_frame.dart';
 export 'piko_profile_preview.dart';
 export 'piko_server_icon.dart';
+export 'piko_slider.dart';
 export 'piko_styled_name.dart';
 export 'piko_switch.dart';
 export 'piko_toast.dart';

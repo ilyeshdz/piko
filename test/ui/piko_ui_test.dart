@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -801,5 +802,129 @@ void main() {
     final trailingRect = tester.getRect(find.text('Update'));
     final titleRect = tester.getRect(find.text('Piko'));
     expect(trailingRect.right, lessThan(titleRect.left));
+  });
+  testWidgets(
+    'PikoSlider supports pointer, keyboard, semantics and disabled state',
+    (tester) async {
+      var value = 100.0;
+      var enabled = true;
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) => SizedBox(
+              width: 360,
+              child: PikoSlider(
+                label: 'Zoom',
+                value: value,
+                min: 50,
+                max: 200,
+                step: 5,
+                marks: const [50, 75, 100, 125, 150, 175, 200],
+                defaultValue: 100,
+                formatValue: (value) => '${value.round()}%',
+                onChanged: enabled
+                    ? (next) => setState(() => value = next)
+                    : null,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSemantics(find.byType(PikoSlider)).value, '100%');
+      final slider = find.byType(GestureDetector).last;
+      await tester.tapAt(tester.getTopLeft(slider) + const Offset(350, 15));
+      await tester.pump();
+      expect(value, 200);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(value, 195);
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pump();
+      expect(value, 50);
+      await tester.dragFrom(
+        tester.getTopLeft(slider) + const Offset(10, 15),
+        const Offset(340, 0),
+      );
+      await tester.pump();
+      expect(value, 200);
+      enabled = false;
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) => SizedBox(
+              width: 360,
+              child: PikoSlider(
+                label: 'Zoom',
+                value: value,
+                min: 50,
+                max: 200,
+                step: 5,
+                formatValue: (value) => '${value.round()}%',
+                onChanged: null,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tapAt(tester.getCenter(find.byType(PikoSlider)));
+      expect(value, 200);
+      semantics.dispose();
+    },
+  );
+
+  testWidgets('PikoDropdown constrains long menus and remains scrollable', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 220));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var selected = 0;
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => PikoDropdown<int>(
+            value: selected,
+            items: List.generate(30, (index) => index),
+            labelBuilder: (value) => 'Option $value',
+            onChanged: (value) => setState(() => selected = value),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Option 0'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.drag(
+      find.byType(SingleChildScrollView).last,
+      const Offset(0, -1500),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Option 29'));
+    await tester.pumpAndSettle();
+    expect(selected, 29);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('PikoDropdown anchors to the overlay through a transform', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        Transform.scale(
+          scale: 0.75,
+          child: PikoDropdown<String>(
+            value: 'First',
+            items: const ['First', 'Second'],
+            labelBuilder: (value) => value,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    final anchor = tester.getRect(find.byType(PikoDropdown<String>));
+    await tester.tap(find.text('First'));
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(find.byType(PikoPopoverSurface));
+    expect((menu.left - anchor.left).abs(), lessThan(2));
+    expect(menu.top, greaterThanOrEqualTo(anchor.bottom));
   });
 }
