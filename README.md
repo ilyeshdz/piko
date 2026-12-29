@@ -20,7 +20,7 @@
 </p>
 
 > [!WARNING]
-> **Early alpha.** Piko is still very early in development and is not yet ready as a polished daily driver. Expect bugs, missing features, and rough edges — the project is actively worked on every day to improve and become the best experience possible.
+> **Early alpha.** Piko is still very early in development and is not yet ready as a polished daily driver. Expect bugs, missing features, and rough edges, the project is actively worked on every day to improve and become the best experience possible.
 
 ## Download & automatic updates
 
