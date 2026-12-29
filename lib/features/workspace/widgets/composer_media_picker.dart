@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/emoji.dart';
 import '../../../core/models/media_picker.dart';
 import '../../../core/network/yapin_media_url.dart';
+import '../../../ui/piko_emoji_catalog.dart';
 import '../../../ui/piko_ui.dart';
 
 enum MediaPickerTab { gifs, favorites, stickers, emojis }
@@ -42,148 +43,6 @@ class ComposerMediaPicker extends StatefulWidget {
 }
 
 class ComposerMediaPickerState extends State<ComposerMediaPicker> {
-  static const List<(String, List<(String, String)>)> _emojiSections =
-      <(String, List<(String, String)>)>[
-        (
-          'Frequently used',
-          <(String, String)>[
-            ('grinning face', '😀'),
-            ('smiling face', '😄'),
-            ('joy', '😂'),
-            ('rolling on the floor laughing', '🤣'),
-            ('smiling with hearts', '🥰'),
-            ('heart eyes', '😍'),
-            ('thinking face', '🤔'),
-            ('crying', '😢'),
-            ('fire', '🔥'),
-            ('thumbs up', '👍'),
-            ('heart', '❤️'),
-            ('sparkles', '✨'),
-          ],
-        ),
-        (
-          'Smileys & people',
-          <(String, String)>[
-            ('grinning face', '😀'),
-            ('grinning squinting face', '😆'),
-            ('laughing', '😅'),
-            ('winking face', '😉'),
-            ('smiling face with halo', '😇'),
-            ('smiling face with sunglasses', '😎'),
-            ('face with hand over mouth', '🤭'),
-            ('shushing face', '🤫'),
-            ('face with raised eyebrow', '🤨'),
-            ('neutral face', '😐'),
-            ('unamused face', '😒'),
-            ('sobbing', '😭'),
-            ('angry face', '😠'),
-            ('face screaming', '😱'),
-            ('nerd face', '🤓'),
-            ('clown face', '🤡'),
-            ('skull', '💀'),
-            ('ghost', '👻'),
-            ('robot', '🤖'),
-            ('wave', '👋'),
-            ('clap', '👏'),
-            ('handshake', '🤝'),
-            ('pray', '🙏'),
-            ('muscle', '💪'),
-            ('eyes', '👀'),
-            ('brain', '🧠'),
-            ('person shrugging', '🤷'),
-          ],
-        ),
-        (
-          'Animals & nature',
-          <(String, String)>[
-            ('dog', '🐶'),
-            ('cat', '🐱'),
-            ('fox', '🦊'),
-            ('bear', '🐻'),
-            ('panda', '🐼'),
-            ('unicorn', '🦄'),
-            ('frog', '🐸'),
-            ('monkey', '🐵'),
-            ('penguin', '🐧'),
-            ('butterfly', '🦋'),
-            ('bee', '🐝'),
-            ('lady beetle', '🐞'),
-            ('rose', '🌹'),
-            ('sunflower', '🌻'),
-            ('four leaf clover', '🍀'),
-            ('tree', '🌳'),
-            ('rainbow', '🌈'),
-            ('sun', '☀️'),
-            ('moon', '🌙'),
-            ('cloud', '☁️'),
-            ('snowflake', '❄️'),
-            ('lightning', '⚡'),
-          ],
-        ),
-        (
-          'Food & drink',
-          <(String, String)>[
-            ('apple', '🍎'),
-            ('avocado', '🥑'),
-            ('pizza', '🍕'),
-            ('burger', '🍔'),
-            ('fries', '🍟'),
-            ('sushi', '🍣'),
-            ('taco', '🌮'),
-            ('cake', '🎂'),
-            ('cookie', '🍪'),
-            ('donut', '🍩'),
-            ('coffee', '☕'),
-            ('tea', '🍵'),
-            ('beer', '🍺'),
-            ('cheers', '🥂'),
-            ('watermelon', '🍉'),
-          ],
-        ),
-        (
-          'Activities & travel',
-          <(String, String)>[
-            ('soccer ball', '⚽'),
-            ('basketball', '🏀'),
-            ('video game', '🎮'),
-            ('guitar', '🎸'),
-            ('trophy', '🏆'),
-            ('rocket', '🚀'),
-            ('airplane', '✈️'),
-            ('car', '🚗'),
-            ('train', '🚆'),
-            ('earth', '🌍'),
-            ('tent', '⛺'),
-            ('party popper', '🎉'),
-            ('confetti ball', '🎊'),
-            ('gift', '🎁'),
-          ],
-        ),
-        (
-          'Symbols',
-          <(String, String)>[
-            ('red heart', '❤️'),
-            ('orange heart', '🧡'),
-            ('yellow heart', '💛'),
-            ('green heart', '💚'),
-            ('blue heart', '💙'),
-            ('purple heart', '💜'),
-            ('black heart', '🖤'),
-            ('white heart', '🤍'),
-            ('star', '⭐'),
-            ('check mark', '✅'),
-            ('cross mark', '❌'),
-            ('warning', '⚠️'),
-            ('information', 'ℹ️'),
-            ('question mark', '❓'),
-            ('100', '💯'),
-            ('infinity', '♾️'),
-            ('peace', '☮️'),
-            ('recycle', '♻️'),
-          ],
-        ),
-      ];
-
   static const List<String> _gifCategories = <String>[
     'Trending',
     'Reactions',
@@ -194,7 +53,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   ];
 
   static Iterable<(String, String)> get emojiAutocompleteCatalog =>
-      _emojiSections.expand((section) => section.$2);
+      kPikoEmojiSections.expand((section) => section.$2);
 
   late MediaPickerTab _tab;
   final TextEditingController _searchController = TextEditingController();
@@ -389,7 +248,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     switch (_tab) {
       case MediaPickerTab.emojis:
         final entries = <_PickerEntry>[];
-        for (final section in _emojiSections) {
+        for (final section in kPikoEmojiSections) {
           for (final (name, value) in section.$2) {
             if (query.isEmpty ||
                 name.contains(query) ||
@@ -591,7 +450,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   }) {
     if (_tab == MediaPickerTab.emojis && query.trim().isEmpty) {
       final sections = <(String, List<_PickerEntry>)>[
-        for (final section in _emojiSections)
+        for (final section in kPikoEmojiSections)
           (
             section.$1,
             <_PickerEntry>[

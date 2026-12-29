@@ -1036,4 +1036,82 @@ void main() {
       }
     },
   );
+  testWidgets('PikoEmojiInput searches, selects, and clears emoji', (
+    tester,
+  ) async {
+    String? value;
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => PikoEmojiInput(
+            value: value,
+            onChanged: (next) => setState(() => value = next),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(PikoEmojiInput));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose emoji'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'rocket');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('🚀'));
+    await tester.pumpAndSettle();
+    expect(value, '🚀');
+
+    await tester.tap(find.byType(PikoEmojiInput));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove emoji'));
+    await tester.pumpAndSettle();
+    expect(value, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PikoEmojiInput modal fits a small window', (tester) async {
+    tester.view.physicalSize = const Size(420, 300);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _wrap(const PikoEmojiInput(value: null, onChanged: _ignoreEmoji)),
+    );
+    await tester.tap(find.byType(PikoEmojiInput));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PikoSettingsField aligns controls right and wraps narrowly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        SizedBox(
+          width: 680,
+          child: PikoSettingsField(
+            label: 'Starting channel',
+            child: PikoButton(label: 'Choose channel', onPressed: () {}),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.getTopRight(find.text('Choose channel')).dx,
+      greaterThan(500),
+    );
+    await tester.pumpWidget(
+      _wrap(
+        SizedBox(
+          width: 240,
+          child: PikoSettingsField(
+            label: 'Starting channel',
+            child: PikoButton(label: 'Choose channel', onPressed: () {}),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
+
+
+void _ignoreEmoji(String? _) {}

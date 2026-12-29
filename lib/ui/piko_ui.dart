@@ -8,6 +8,7 @@ export 'piko_color_swatch.dart';
 export 'piko_cosmetics_scope.dart';
 export 'piko_dialog.dart';
 export 'piko_dropdown.dart';
+export 'piko_emoji_input.dart';
 export 'piko_icon_button.dart';
 export 'piko_image_cache.dart';
 export 'piko_input.dart';

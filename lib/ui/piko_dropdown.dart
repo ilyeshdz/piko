@@ -17,6 +17,7 @@ class PikoDropdown<T> extends StatefulWidget {
     required this.onChanged,
     this.width,
     this.enabled = true,
+    this.leadingBuilder,
   });
 
   final T value;
@@ -25,6 +26,7 @@ class PikoDropdown<T> extends StatefulWidget {
   final ValueChanged<T>? onChanged;
   final double? width;
   final bool enabled;
+  final Widget? Function(T value)? leadingBuilder;
 
   @override
   State<PikoDropdown<T>> createState() => _PikoDropdownState<T>();
@@ -59,6 +61,7 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
             (item) => PikoMenuEntry(
               label: widget.labelBuilder(item),
               icon: item == widget.value ? LucideIcons.check : null,
+              leadingWidget: widget.leadingBuilder?.call(item),
               onTap: () => onChanged(item),
             ),
           )
@@ -130,6 +133,11 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
+                    if (widget.leadingBuilder?.call(widget.value)
+                        case final leading?) ...[
+                      leading,
+                      const SizedBox(width: 8),
+                    ],
                     Flexible(
                       child: Text(
                         widget.labelBuilder(widget.value),

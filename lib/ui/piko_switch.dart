@@ -36,7 +36,9 @@ class _PikoSwitchState extends State<PikoSwitch> {
           _pressed = false;
         }),
         child: Listener(
-          onPointerDown: disabled ? null : (_) => setState(() => _pressed = true),
+          onPointerDown: disabled
+              ? null
+              : (_) => setState(() => _pressed = true),
           onPointerUp: (_) => setState(() => _pressed = false),
           onPointerCancel: (_) => setState(() => _pressed = false),
           child: GestureDetector(
@@ -215,27 +217,56 @@ class PikoSettingsField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          label,
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 520;
+        final details = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              label,
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (description != null) ...<Widget>[
+              const SizedBox(height: 3),
+              Text(
+                description!,
+                style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+              ),
+            ],
+          ],
+        );
+        final control = ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: wide
+                ? (constraints.maxWidth * .52).clamp(180, 320)
+                : constraints.maxWidth,
           ),
-        ),
-        if (description != null) ...<Widget>[
-          const SizedBox(height: 3),
-          Text(
-            description!,
-            style: TextStyle(color: colors.textMuted, fontSize: 11.5),
-          ),
-        ],
-        const SizedBox(height: 6),
-        child,
-      ],
+          child: child,
+        );
+        if (wide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Expanded(child: details),
+              const SizedBox(width: 20),
+              control,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            details,
+            const SizedBox(height: 7),
+            Align(alignment: Alignment.centerRight, child: control),
+          ],
+        );
+      },
     );
   }
 }
