@@ -1,0 +1,721 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/models/channel.dart';
+import '../../core/models/message.dart';
+import '../../core/models/profile.dart';
+import '../../core/network/yapin_http_client.dart';
+import '../../core/realtime/realtime_models.dart';
+import '../../core/realtime/yapin_realtime_client.dart';
+import '../../core/repositories/workspace_repository.dart';
+import '../auth/auth_controller.dart';
+import 'workspace_state.dart';
+
+final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
+  final auth = ref.watch(authControllerProvider);
+  if (auth.status == AuthStatus.demo) {
+    final repo = DemoWorkspaceRepository();
+    ref.onDispose(() {
+      unawaited(repo.dispose());
+    });
+    return repo;
+  }
+  if (auth.status == AuthStatus.authenticated && auth.session != null) {
+    final session = auth.session!;
+    final httpClient = YapinHttpClient(
+      getAccessToken: () =>
+          ref.read(authControllerProvider).session?.accessToken,
+      refreshAccessToken: () =>
+          ref.read(authControllerProvider.notifier).refreshActiveSession(),
+      onMfaRequired: () =>
+          ref.read(authControllerProvider.notifier).markMfaRequired(),
+    );
+    final realtimeClient = YapinRealtimeClient();
+    final repo = LiveYapinRepository(
+      httpClient: httpClient,
+      realtimeClient: realtimeClient,
+      currentUserId: session.user.id,
+    );
+    ref.onDispose(() {
+      unawaited(repo.dispose());
+    });
+    return repo;
+  }
+  return null;
+});
+
+final workspaceControllerProvider =
+    NotifierProvider<WorkspaceController, WorkspaceState>(
+  WorkspaceController.new,
+);
+
+class WorkspaceController extends Notifier<WorkspaceState> {
+  static const Uuid _uuid = Uuid();
+
+  WorkspaceRepository? _repo;
+  StreamSubscription<RealtimeEvent>? _eventSub;
+  StreamSubscription<RealtimeConnectionState>? _connSub;
+  final Map<String, Timer> _typingTimers = <String, Timer>{};
+  int _generation = 0;
+
+  @override
+  WorkspaceState build() {
+    final repo = ref.watch(workspaceRepositoryProvider);
+    final previous = _repo;
+    _repo = repo;
+    if (!identical(previous, repo)) {
+      _cancelSubscriptions();
+    }
+
+    ref.listen<AuthState>(authControllerProvider, (prev, next) {
+      final nextToken = next.session?.accessToken;
+      final prevToken = prev?.session?.accessToken;
+      if (next.status == AuthStatus.authenticated &&
+          nextToken != null &&
+          nextToken != prevToken) {
+        _repo?.updateAccessToken(nextToken);
+      }
+    });
+
+    ref.onDispose(_cancelSubscriptions);
+
+    final gen = ++_generation;
+    if (repo == null) {
+      return const WorkspaceState();
+    }
+
+    Future<void>.microtask(() => _initialize(repo, gen));
+    return WorkspaceState(
+      isBootstrapping: true,
+      isDemo: repo.isDemo,
+      currentUserId: repo.currentUserId,
+    );
+  }
+
+  void _cancelSubscriptions() {
+    _eventSub?.cancel();
+    _eventSub = null;
+    _connSub?.cancel();
+    _connSub = null;
+    for (final timer in _typingTimers.values) {
+      timer.cancel();
+    }
+    _typingTimers.clear();
+  }
+
+  Future<void> _initialize(WorkspaceRepository repo, int gen) async {
+    try {
+      final auth = ref.read(authControllerProvider);
+      if (!repo.isDemo && auth.deviceId != null) {
+        unawaited(repo.noteDevice(auth.deviceId!).catchError((_) {}));
+      }
+
+      final payload = await repo.bootstrap();
+      if (gen != _generation) return;
+
+      String? initialServerId;
+      String? initialChannelId;
+      if (payload.servers.isNotEmpty) {
+        initialServerId = payload.servers.first.id;
+        final textChannels = payload.channels
+            .where((c) => c.serverId == initialServerId && c.isTextLike)
+            .toList()
+          ..sort((a, b) => a.position.compareTo(b.position));
+        if (textChannels.isNotEmpty) {
+          initialChannelId = textChannels.first.id;
+        }
+      } else if (payload.dmChannels.isNotEmpty) {
+        initialChannelId = payload.dmChannels.first.id;
+      }
+
+      state = WorkspaceState(
+        isBootstrapping: false,
+        isDemo: repo.isDemo,
+        currentUserId: repo.currentUserId,
+        profiles: payload.profiles,
+        servers: payload.servers,
+        categories: payload.categories,
+        channels: payload.channels,
+        dmChannels: payload.dmChannels,
+        membersByServer: payload.membersByServer,
+        memberNicknames: payload.memberNicknames,
+        unreadByChannel: payload.unreadByChannel,
+        mentionsByChannel: payload.mentionsByChannel,
+        mutedChannelIds: payload.mutedChannelIds,
+        activeServerId: initialServerId,
+        activeChannelId: initialChannelId,
+      );
+
+      _eventSub = repo.liveEvents.listen((event) {
+        if (gen == _generation) _handleRealtimeEvent(event);
+      });
+      _connSub = repo.connectionStates.listen((connState) {
+        if (gen == _generation) {
+          state = state.copyWith(connectionState: connState);
+        }
+      });
+
+      final token = auth.session?.accessToken ?? 'demo-token';
+      await repo.connectRealtime(token);
+      if (gen != _generation) return;
+      _syncTopics();
+
+      if (initialChannelId != null) {
+        await loadMessages(initialChannelId);
+      }
+    } on Object catch (err) {
+      if (gen != _generation) return;
+      state = state.copyWith(
+        isBootstrapping: false,
+        errorMessage: err.toString(),
+      );
+    }
+  }
+
+  Future<void> reload() async {
+    final repo = _repo;
+    if (repo == null) return;
+    _cancelSubscriptions();
+    final gen = ++_generation;
+    state = state.copyWith(isBootstrapping: true, clearError: true);
+    await _initialize(repo, gen);
+  }
+
+  Future<void> selectServer(String? serverId) async {
+    if (serverId == state.activeServerId) return;
+    String? nextChannelId;
+    if (serverId == null) {
+      final dms = state.filteredDmChannels;
+      if (dms.isNotEmpty) nextChannelId = dms.first.id;
+    } else {
+      final list = state
+          .channelsForServer(serverId)
+          .where((c) => c.isTextLike)
+          .toList();
+      if (list.isNotEmpty) nextChannelId = list.first.id;
+    }
+
+    state = state.copyWith(
+      activeServerId: serverId,
+      activeChannelId: nextChannelId,
+      clearNotice: true,
+    );
+    _syncTopics();
+    if (nextChannelId != null) {
+      await _openAndMarkRead(nextChannelId);
+    }
+  }
+
+  Future<void> selectChannel(String channelId) async {
+    YapinChannel? channel;
+    for (final c in state.channels) {
+      if (c.id == channelId) {
+        channel = c;
+        break;
+      }
+    }
+    channel ??= state.dmChannels.where((c) => c.id == channelId).firstOrNull;
+    if (channel == null) return;
+
+    if (channel.isVoice) {
+      state = state.copyWith(
+        noticeMessage:
+            'Voice rooms and yapper-e2ee key exchange are planned for Phase 2.',
+      );
+      return;
+    }
+
+    state = state.copyWith(
+      activeServerId: channel.serverId,
+      activeChannelId: channel.id,
+      clearNotice: true,
+    );
+    _syncTopics();
+    await _openAndMarkRead(channel.id);
+  }
+
+  Future<void> _openAndMarkRead(String channelId) async {
+    final unread = Map<String, int>.from(state.unreadByChannel);
+    final mentions = Map<String, int>.from(state.mentionsByChannel);
+    final hadUnread = unread.remove(channelId) != null;
+    mentions.remove(channelId);
+    if (hadUnread) {
+      state = state.copyWith(
+        unreadByChannel: unread,
+        mentionsByChannel: mentions,
+      );
+      final repo = _repo;
+      if (repo != null) {
+        unawaited(repo.markRead(channelId).catchError((_) {}));
+      }
+    }
+
+    if (!state.messagesByChannel.containsKey(channelId)) {
+      await loadMessages(channelId);
+    }
+  }
+
+  Future<void> loadMessages(
+    String channelId, {
+    bool older = false,
+    int limit = 50,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    if (state.loadingChannels.contains(channelId)) return;
+
+    final existing = state.messagesByChannel[channelId] ?? const <YapinMessage>[];
+    final before = older && existing.isNotEmpty ? existing.first.createdAt : null;
+
+    final loading = Set<String>.from(state.loadingChannels)..add(channelId);
+    state = state.copyWith(loadingChannels: loading);
+
+    try {
+      final page = await repo.fetchChannelMessages(
+        channelId,
+        before: before,
+        limit: limit,
+      );
+      final profiles = Map<String, YapinProfile>.from(state.profiles);
+      for (final p in page.profiles) {
+        profiles[p.id] = p;
+      }
+
+      final currentList =
+          state.messagesByChannel[channelId] ?? const <YapinMessage>[];
+      final merged = _mergeMessages(currentList, page.messages);
+
+      final reactions = Map<String, List<YapinReaction>>.from(
+        state.reactionsByMessage,
+      );
+      final pageIds = page.messages.map((m) => m.id).toSet();
+      for (final id in pageIds) {
+        reactions.remove(id);
+      }
+      for (final r in page.reactions) {
+        reactions
+            .putIfAbsent(r.messageId, () => <YapinReaction>[])
+            .add(r);
+      }
+
+      final nextLoading = Set<String>.from(state.loadingChannels)
+        ..remove(channelId);
+      final nextMessages = Map<String, List<YapinMessage>>.from(
+        state.messagesByChannel,
+      )..[channelId] = merged;
+      final nextHasMore = Map<String, bool>.from(state.hasMoreByChannel)
+        ..[channelId] = page.messages.length >= limit;
+
+      state = state.copyWith(
+        profiles: profiles,
+        messagesByChannel: nextMessages,
+        reactionsByMessage: reactions,
+        loadingChannels: nextLoading,
+        hasMoreByChannel: nextHasMore,
+      );
+    } on Object catch (err) {
+      final nextLoading = Set<String>.from(state.loadingChannels)
+        ..remove(channelId);
+      state = state.copyWith(
+        loadingChannels: nextLoading,
+        noticeMessage: 'Failed to load messages: $err',
+      );
+    }
+  }
+
+  Future<void> sendMessage(
+    String rawContent, {
+    String? replyToId,
+    String? channelIdOverride,
+  }) async {
+    final repo = _repo;
+    final channelId = channelIdOverride ?? state.activeChannelId;
+    final content = rawContent.trim();
+    if (repo == null || channelId == null || content.isEmpty) return;
+
+    final tempId = _uuid.v4();
+    final optimistic = YapinMessage(
+      id: tempId,
+      channelId: channelId,
+      authorId: state.currentUserId,
+      content: content,
+      createdAt: DateTime.now().toUtc(),
+      replyToId: replyToId,
+      sendStatus: MessageSendStatus.sending,
+    );
+    _upsertMessage(optimistic);
+
+    try {
+      final confirmed = await repo.sendMessage(
+        id: tempId,
+        channelId: channelId,
+        authorId: state.currentUserId,
+        content: content,
+        replyToId: replyToId,
+      );
+      _upsertMessage(confirmed);
+    } on Object catch (err) {
+      _upsertMessage(
+        optimistic.copyWith(
+          sendStatus: MessageSendStatus.failed,
+          errorMessage: err.toString(),
+        ),
+      );
+    }
+  }
+
+  Future<void> retryMessage(String messageId, String channelId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final list = state.messagesByChannel[channelId];
+    if (list == null) return;
+    final target = list.where((m) => m.id == messageId).firstOrNull;
+    if (target == null) return;
+
+    _upsertMessage(
+      target.copyWith(
+        sendStatus: MessageSendStatus.sending,
+        clearError: true,
+      ),
+    );
+    try {
+      final confirmed = await repo.sendMessage(
+        id: target.id,
+        channelId: target.channelId,
+        authorId: target.authorId,
+        content: target.content,
+        replyToId: target.replyToId,
+      );
+      _upsertMessage(confirmed);
+    } on Object catch (err) {
+      _upsertMessage(
+        target.copyWith(
+          sendStatus: MessageSendStatus.failed,
+          errorMessage: err.toString(),
+        ),
+      );
+    }
+  }
+
+  void discardFailedMessage(String messageId, String channelId) {
+    final current = state.messagesByChannel[channelId];
+    if (current == null) return;
+    final updated = current.where((m) => m.id != messageId).toList();
+    final nextMap = Map<String, List<YapinMessage>>.from(state.messagesByChannel)
+      ..[channelId] = updated;
+    state = state.copyWith(messagesByChannel: nextMap);
+  }
+
+  Future<void> editMessage({
+    required String messageId,
+    required String channelId,
+    required String newContent,
+  }) async {
+    final repo = _repo;
+    final trimmed = newContent.trim();
+    if (repo == null || trimmed.isEmpty) return;
+    try {
+      final updated = await repo.editMessage(
+        messageId: messageId,
+        channelId: channelId,
+        content: trimmed,
+      );
+      _upsertMessage(updated);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not edit message: $err');
+    }
+  }
+
+  Future<void> deleteMessage({
+    required String messageId,
+    required String channelId,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      await repo.deleteMessage(messageId: messageId);
+      _removeMessage(messageId, channelId);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not delete message: $err');
+    }
+  }
+
+  Future<void> toggleReaction({
+    required String messageId,
+    required String emoji,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final userId = state.currentUserId;
+    final existing = state.reactionsByMessage[messageId] ?? const <YapinReaction>[];
+    final hasReacted =
+        existing.any((r) => r.userId == userId && r.emoji == emoji);
+
+    final nextReactions = Map<String, List<YapinReaction>>.from(
+      state.reactionsByMessage,
+    );
+    final updatedList = List<YapinReaction>.from(existing);
+    if (hasReacted) {
+      updatedList.removeWhere((r) => r.userId == userId && r.emoji == emoji);
+    } else {
+      updatedList.add(
+        YapinReaction(
+          id: 'local-$messageId-$emoji-$userId',
+          messageId: messageId,
+          userId: userId,
+          emoji: emoji,
+        ),
+      );
+    }
+    nextReactions[messageId] = updatedList;
+    state = state.copyWith(reactionsByMessage: nextReactions);
+
+    try {
+      await repo.toggleReaction(
+        messageId: messageId,
+        emoji: emoji,
+        add: !hasReacted,
+        userId: userId,
+      );
+    } on Object catch (err) {
+      // Revert optimistic reaction on error.
+      final reverted = Map<String, List<YapinReaction>>.from(
+        state.reactionsByMessage,
+      )..[messageId] = existing;
+      state = state.copyWith(
+        reactionsByMessage: reverted,
+        noticeMessage: 'Could not update reaction: $err',
+      );
+    }
+  }
+
+  void notifyTyping() {
+    final cid = state.activeChannelId;
+    if (cid != null) {
+      _repo?.sendTyping(cid);
+    }
+  }
+
+  void setChannelFilter(String query) {
+    state = state.copyWith(channelFilter: query);
+  }
+
+  void toggleMembersPane() {
+    state = state.copyWith(showMembers: !state.showMembers);
+  }
+
+  void dismissNotice() {
+    state = state.copyWith(clearNotice: true);
+  }
+
+  void _syncTopics() {
+    final repo = _repo;
+    if (repo == null || state.currentUserId.isEmpty) return;
+    final topics = <String>{
+      'all',
+      'user:${state.currentUserId}',
+      for (final s in state.servers) 'server:${s.id}',
+    };
+    final active = state.activeChannel;
+    if (active != null && active.serverId != null && active.isTextLike) {
+      topics.add('chan:${active.id}');
+    }
+    repo.updateSubscriptions(topics);
+  }
+
+  void _handleRealtimeEvent(RealtimeEvent event) {
+    switch (event) {
+      case RtMessageEvent():
+        _handleMessageEvent(event);
+      case RtReactionEvent():
+        _handleReactionEvent(event);
+      case RtTypingEvent():
+        _handleTypingEvent(event);
+      case RtPresenceEvent():
+        _handlePresenceEvent(event);
+      case RtReadEvent():
+        final unread = Map<String, int>.from(state.unreadByChannel);
+        final mentions = Map<String, int>.from(state.mentionsByChannel);
+        for (final cid in event.channelIds) {
+          unread.remove(cid);
+          mentions.remove(cid);
+        }
+        state = state.copyWith(
+          unreadByChannel: unread,
+          mentionsByChannel: mentions,
+        );
+      case RtServerOrChannelEvent():
+        if (event.eventType == 'unread' &&
+            event.operation == 'INSERT' &&
+            event.record != null) {
+          final cid = event.record!['channel_id']?.toString() ?? '';
+          if (cid.isNotEmpty && cid != state.activeChannelId) {
+            final unread = Map<String, int>.from(state.unreadByChannel);
+            unread[cid] = (unread[cid] ?? 0) + 1;
+            state = state.copyWith(unreadByChannel: unread);
+          }
+        }
+      case RtAuthAck():
+      case RtSubscribed():
+      case RtRevoked():
+      case RtUnknownEvent():
+        return;
+    }
+  }
+
+  void _handleMessageEvent(RtMessageEvent event) {
+    if (event.operation == 'DELETE') {
+      final data = event.oldRecord ?? event.record;
+      final id = data['id']?.toString() ?? '';
+      final cid = data['channel_id']?.toString() ?? '';
+      if (id.isNotEmpty && cid.isNotEmpty) {
+        _removeMessage(id, cid);
+      }
+      return;
+    }
+
+    final msg = YapinMessage.fromJson(event.record);
+    if (msg.id.isEmpty || msg.channelId.isEmpty) return;
+    _upsertMessage(msg);
+
+    if (event.operation == 'INSERT' &&
+        msg.authorId != state.currentUserId) {
+      _clearTyping(msg.channelId, msg.authorId);
+      if (msg.channelId == state.activeChannelId) {
+        unawaited(_repo?.markRead(msg.channelId).catchError((_) {}));
+      } else {
+        final unread = Map<String, int>.from(state.unreadByChannel);
+        unread[msg.channelId] = (unread[msg.channelId] ?? 0) + 1;
+        state = state.copyWith(unreadByChannel: unread);
+      }
+    }
+  }
+
+  void _handleReactionEvent(RtReactionEvent event) {
+    if (event.operation == 'DELETE') {
+      final data = event.oldRecord ?? event.record;
+      final msgId = data['message_id']?.toString() ?? '';
+      final userId = data['user_id']?.toString() ?? '';
+      final emoji = data['emoji']?.toString() ?? '';
+      if (msgId.isEmpty) return;
+      final current = state.reactionsByMessage[msgId];
+      if (current == null) return;
+      final updated = current
+          .where((r) => !(r.userId == userId && r.emoji == emoji))
+          .toList();
+      final next = Map<String, List<YapinReaction>>.from(
+        state.reactionsByMessage,
+      )..[msgId] = updated;
+      state = state.copyWith(reactionsByMessage: next);
+      return;
+    }
+
+    final reaction = YapinReaction.fromJson(event.record);
+    if (reaction.messageId.isEmpty || reaction.emoji.isEmpty) return;
+    final current = List<YapinReaction>.from(
+      state.reactionsByMessage[reaction.messageId] ?? const <YapinReaction>[],
+    );
+    final exists = current.any(
+      (r) => r.userId == reaction.userId && r.emoji == reaction.emoji,
+    );
+    if (!exists) {
+      current.add(reaction);
+      final next = Map<String, List<YapinReaction>>.from(
+        state.reactionsByMessage,
+      )..[reaction.messageId] = current;
+      state = state.copyWith(reactionsByMessage: next);
+    }
+  }
+
+  void _handleTypingEvent(RtTypingEvent event) {
+    if (event.userId == state.currentUserId) return;
+    final display = event.username ??
+        state.profiles[event.userId]?.effectiveName ??
+        'Someone';
+    final byChannel = Map<String, Map<String, String>>.from(
+      state.typingByChannel,
+    );
+    final users = Map<String, String>.from(
+      byChannel[event.channelId] ?? const <String, String>{},
+    )..[event.userId] = display;
+    byChannel[event.channelId] = users;
+    state = state.copyWith(typingByChannel: byChannel);
+
+    final timerKey = '${event.channelId}:${event.userId}';
+    _typingTimers[timerKey]?.cancel();
+    _typingTimers[timerKey] = Timer(const Duration(seconds: 6), () {
+      _clearTyping(event.channelId, event.userId);
+    });
+  }
+
+  void _clearTyping(String channelId, String userId) {
+    final timerKey = '$channelId:$userId';
+    _typingTimers.remove(timerKey)?.cancel();
+    final existing = state.typingByChannel[channelId];
+    if (existing == null || !existing.containsKey(userId)) return;
+    final byChannel = Map<String, Map<String, String>>.from(
+      state.typingByChannel,
+    );
+    final users = Map<String, String>.from(existing)..remove(userId);
+    if (users.isEmpty) {
+      byChannel.remove(channelId);
+    } else {
+      byChannel[channelId] = users;
+    }
+    state = state.copyWith(typingByChannel: byChannel);
+  }
+
+  void _handlePresenceEvent(RtPresenceEvent event) {
+    final next = event.full
+        ? <String, String>{}
+        : Map<String, String>.from(state.presenceByUser);
+    for (final row in event.rows) {
+      final uid = (row['uid'] ?? row['user_id'] ?? '').toString();
+      final status = (row['st'] ?? row['status'] ?? 'off').toString();
+      if (uid.isNotEmpty) {
+        next[uid] = status;
+      }
+    }
+    state = state.copyWith(presenceByUser: next);
+  }
+
+  void _upsertMessage(YapinMessage message) {
+    final current =
+        state.messagesByChannel[message.channelId] ?? const <YapinMessage>[];
+    final updated = _mergeMessages(current, <YapinMessage>[message]);
+    final nextMap = Map<String, List<YapinMessage>>.from(state.messagesByChannel)
+      ..[message.channelId] = updated;
+    state = state.copyWith(messagesByChannel: nextMap);
+  }
+
+  void _removeMessage(String messageId, String channelId) {
+    final current = state.messagesByChannel[channelId];
+    if (current == null) return;
+    final updated = current.where((m) => m.id != messageId).toList();
+    final nextMap = Map<String, List<YapinMessage>>.from(state.messagesByChannel)
+      ..[channelId] = updated;
+    final nextReactions = Map<String, List<YapinReaction>>.from(
+      state.reactionsByMessage,
+    )..remove(messageId);
+    state = state.copyWith(
+      messagesByChannel: nextMap,
+      reactionsByMessage: nextReactions,
+    );
+  }
+
+  List<YapinMessage> _mergeMessages(
+    List<YapinMessage> existing,
+    List<YapinMessage> incoming,
+  ) {
+    final byId = <String, YapinMessage>{
+      for (final m in existing) m.id: m,
+    };
+    for (final m in incoming) {
+      byId[m.id] = m;
+    }
+    return byId.values.toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  }
+}

@@ -1,0 +1,120 @@
+import 'profile.dart';
+
+/// Channel row from Yapin's `channels` table (server channels, DMs, groups,
+/// voice rooms, forums, and threads).
+class YapinChannel {
+  const YapinChannel({
+    required this.id,
+    required this.kind,
+    this.name,
+    this.serverId,
+    this.categoryId,
+    this.position = 0,
+    this.isPrivate = false,
+    this.readOnly = false,
+    this.slowmode = 0,
+    this.lastMessageAt,
+    this.iconPath,
+    this.memberIds = const <String>[],
+    this.stage = false,
+  });
+
+  final String id;
+  final String kind;
+  final String? name;
+  final String? serverId;
+  final String? categoryId;
+  final int position;
+  final bool isPrivate;
+  final bool readOnly;
+  final int slowmode;
+  final DateTime? lastMessageAt;
+  final String? iconPath;
+  final List<String> memberIds;
+  final bool stage;
+
+  bool get isDm => serverId == null && (kind == 'dm' || kind == 'group');
+  bool get isVoice => kind == 'voice';
+  bool get isTextLike =>
+      kind == 'text' ||
+      kind == 'dm' ||
+      kind == 'group' ||
+      kind == 'thread' ||
+      kind == 'forum';
+
+  String resolveTitle(
+    String currentUserId,
+    Map<String, YapinProfile> profiles,
+  ) {
+    final explicit = name?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      return explicit;
+    }
+    if (isDm) {
+      final others = memberIds
+          .where((id) => id != currentUserId)
+          .map((id) => profiles[id]?.effectiveName)
+          .whereType<String>()
+          .where((n) => n.isNotEmpty)
+          .toList();
+      if (others.isNotEmpty) {
+        return others.join(', ');
+      }
+      return memberIds.length == 1 ? 'Saved Notes' : 'Direct Message';
+    }
+    return isVoice ? 'voice' : 'general';
+  }
+
+  YapinChannel copyWith({
+    String? name,
+    DateTime? lastMessageAt,
+    List<String>? memberIds,
+    bool? isPrivate,
+    bool? readOnly,
+    int? position,
+  }) {
+    return YapinChannel(
+      id: id,
+      kind: kind,
+      name: name ?? this.name,
+      serverId: serverId,
+      categoryId: categoryId,
+      position: position ?? this.position,
+      isPrivate: isPrivate ?? this.isPrivate,
+      readOnly: readOnly ?? this.readOnly,
+      slowmode: slowmode,
+      lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      iconPath: iconPath,
+      memberIds: memberIds ?? this.memberIds,
+      stage: stage,
+    );
+  }
+
+  factory YapinChannel.fromJson(
+    Map<String, dynamic> json, {
+    List<String> memberIds = const <String>[],
+  }) {
+    final rawPos = json['position'];
+    final rawSlow = json['slowmode'];
+    return YapinChannel(
+      id: (json['id'] ?? '').toString(),
+      kind: (json['kind'] ?? 'text').toString(),
+      name: json['name'] is String ? json['name'] as String : null,
+      serverId:
+          json['server_id'] is String ? json['server_id'] as String : null,
+      categoryId:
+          json['category_id'] is String ? json['category_id'] as String : null,
+      position: rawPos is num ? rawPos.toInt() : 0,
+      isPrivate: json['private'] == true,
+      readOnly: json['read_only'] == true,
+      slowmode: rawSlow is num ? rawSlow.toInt() : 0,
+      lastMessageAt: json['last_message_at'] is String
+          ? DateTime.tryParse(json['last_message_at'] as String)
+          : null,
+      iconPath:
+          json['icon_path'] is String ? json['icon_path'] as String : null,
+      memberIds: memberIds,
+      stage: json['stage'] == true,
+    );
+  }
+}
