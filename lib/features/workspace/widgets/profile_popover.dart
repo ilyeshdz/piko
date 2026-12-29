@@ -103,35 +103,8 @@ class _ProfileBanner extends StatelessWidget {
   }
 }
 
-({Color primary, Color secondary, Color muted}) _profileTextColors(
-  YapinProfile profile,
-  PikoColors fallback,
-) {
-  final first = parseHexColor(profile.accentColor);
-  final second = parseHexColor(profile.accentColor2);
-  if (first == null && second == null) {
-    return (
-      primary: fallback.textPrimary,
-      secondary: fallback.textSecondary,
-      muted: fallback.textMuted,
-    );
-  }
-  final luminance =
-      ((first ?? second!).computeLuminance() +
-          (second ?? first!).computeLuminance()) /
-      2;
-  return luminance > 0.52
-      ? (
-          primary: const Color(0xFF17191F),
-          secondary: const Color(0xFF424750),
-          muted: const Color(0xFF626A75),
-        )
-      : (
-          primary: Colors.white,
-          secondary: const Color(0xFFD1D5DB),
-          muted: const Color(0xFF9CA3AF),
-        );
-}
+({Color primary, Color secondary, Color muted}) _profileTextColors(PikoColors colors) =>
+    (primary: colors.textPrimary, secondary: colors.textSecondary, muted: colors.textMuted);
 
 /// Draws Yapin's profile theme and effect over the complete profile card.
 class _ProfileCardBackdrop extends StatelessWidget {
@@ -145,88 +118,23 @@ class _ProfileCardBackdrop extends StatelessWidget {
   final Color fallbackSurface;
   final Widget child;
 
-  static String? _effectUrl(YapinProfile profile) {
-    final effect = profile.profileEffect?.trim();
-    if (effect == null || effect.isEmpty) return null;
-    if (effect == 'staff' || effect == 'advent') {
-      return YapinMediaUrlBuilder.resolve(
-        'avatars',
-        '/premade/effects/$effect.svg',
-      );
-    }
-    if (effect == 'starry-night' || effect == 'embers') {
-      return YapinMediaUrlBuilder.resolve(
-        'avatars',
-        '/premade/effects/$effect-tile.svg',
-      );
-    }
-    if (effect.startsWith('p:') && effect.length > 2) {
-      return YapinMediaUrlBuilder.resolve('avatars', effect.substring(2));
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final first = parseHexColor(profile.accentColor);
-    final second = parseHexColor(profile.accentColor2);
-    final hasTheme = first != null || second != null;
-    final top = first ?? second;
-    final bottom = second ?? first;
     final showEffect = PikoCosmeticsScope.of(context).effectiveProfileEffects;
-    final effectUrl = showEffect ? _effectUrl(profile) : null;
-
-    return Stack(
-      fit: StackFit.passthrough,
-      clipBehavior: Clip.hardEdge,
-      children: <Widget>[
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: hasTheme ? null : fallbackSurface,
-              gradient: hasTheme
-                  ? LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: <Color>[top!, bottom!],
-                    )
-                  : null,
+    return PikoProfileThemeFrame(
+      primary: parseHexColor(profile.accentColor),
+      secondary: parseHexColor(profile.accentColor2),
+      surface: fallbackSurface,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: <Widget>[
+          if (showEffect && profile.profileEffect?.isNotEmpty == true)
+            Positioned.fill(
+              child: IgnorePointer(child: PikoProfileEffect(value: profile.profileEffect)),
             ),
-          ),
-        ),
-        if (effectUrl != null)
-          Positioned.fill(
-            child: IgnorePointer(child: _ProfileEffectLayer(url: effectUrl)),
-          ),
-        child,
-      ],
-    );
-  }
-}
-
-class _ProfileEffectLayer extends StatelessWidget {
-  const _ProfileEffectLayer({required this.url});
-
-  final String url;
-
-  @override
-  Widget build(BuildContext context) {
-    if (url.toLowerCase().split('?').first.endsWith('.svg')) {
-      return SvgPicture.network(
-        url,
-        fit: BoxFit.fill,
-        alignment: Alignment.topCenter,
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-      );
-    }
-    return Image.network(
-      url,
-      cacheWidth: 640,
-      cacheHeight: 1252,
-      fit: BoxFit.fitWidth,
-      alignment: Alignment.topCenter,
-      repeat: ImageRepeat.repeatY,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          child,
+        ],
+      ),
     );
   }
 }
@@ -434,7 +342,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
-    final profileText = _profileTextColors(profile, colors);
+    final profileText = _profileTextColors(colors);
     final avatarUrl = YapinMediaUrlBuilder.resolve(
       'avatars',
       profile.avatarPath,
@@ -852,7 +760,7 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
-    final profileText = _profileTextColors(profile, colors);
+    final profileText = _profileTextColors(colors);
     final avatarUrl = YapinMediaUrlBuilder.resolve(
       'avatars',
       profile.avatarPath,
@@ -1256,7 +1164,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
-    final profileText = _profileTextColors(profile, colors);
+    final profileText = _profileTextColors(colors);
     final avatarUrl = YapinMediaUrlBuilder.resolve(
       'avatars',
       profile.avatarPath,
@@ -1462,7 +1370,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
 
   Widget _buildTabBody(PikoColors colors) {
     final profile = widget.profile;
-    final profileText = _profileTextColors(profile, colors);
+    final profileText = _profileTextColors(colors);
     switch (_tab) {
       case _ProfileModalTab.overview:
         return Column(
@@ -1610,7 +1518,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
   }
 
   Widget _sectionHeading(PikoColors colors, String label) {
-    final profileText = _profileTextColors(widget.profile, colors);
+    final profileText = _profileTextColors(colors);
     return Text(
       label,
       style: TextStyle(

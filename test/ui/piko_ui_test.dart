@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/profile.dart';
 import 'package:piko/ui/piko_ui.dart';
 
 Widget _wrap(Widget child, {PikoThemePreset preset = PikoThemePreset.oled}) {
@@ -44,6 +45,63 @@ void main() {
     expect(tapped, 1);
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
+
+  testWidgets('Name preview can switch between animations and close', (
+    tester,
+  ) async {
+    for (final animation in ['flow', 'rainbow', null, 'glow']) {
+      await tester.pumpWidget(
+        _wrap(
+          PikoStyledName(
+            text: 'Kari',
+            nameStyle: YapinNameStyle(animation: animation, color: '#A8AFFF'),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(_wrap(const SizedBox()));
+    expect(tester.takeException(), isNull);
+  });
+
+  test('SVG effect preview brings SMIL-only content onto the canvas', () {
+    final frame = yapinEffectPreviewFrame(
+      '<svg><g><animateTransform attributeName="transform" type="translate" '
+      'values="0 0;0 -400"/><animate attributeName="opacity" values="0;1;0"/>'
+      '<circle r="3"/></g></svg>',
+    );
+    expect(frame, contains('transform="translate(0 -400)"'));
+    expect(frame, contains('opacity="1"'));
+    expect(frame, isNot(contains('animate')));
+  });
+
+  testWidgets('Shared color field applies the exact RGB choice', (
+    tester,
+  ) async {
+    String? applied;
+    await tester.pumpWidget(
+      _wrap(
+        PikoColorField(
+          label: 'Profile color',
+          value: '#4E5CF6',
+          onChanged: (value) => applied = value,
+        ),
+      ),
+    );
+    await tester.tap(find.text('#4E5CF6'));
+    await tester.pumpAndSettle();
+    final hexField = find.descendant(
+      of: find.widgetWithText(PikoInput, 'Hex color'),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(hexField, 'ef4444');
+    expect(applied, isNull);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use color'));
+    await tester.pumpAndSettle();
+    expect(applied, '#EF4444');
   });
 
   testWidgets('PikoUnsavedChangesBar exposes reset and save actions', (

@@ -246,64 +246,182 @@ extension _ProfileCustomization on _SettingsModalState {
 
   Future<void> _editCosmetic(YapinProfile profile, _Cosmetic cosmetic) async {
     final original = _cosmeticValue(cosmetic);
-    final options = {'', ...cosmetic.options, original};
+    final repo = ref.read(workspaceRepositoryProvider);
+    final kind = switch (cosmetic) {
+      _Cosmetic.decoration => YapinCosmeticKind.decoration,
+      _Cosmetic.effect => YapinCosmeticKind.effect,
+      _Cosmetic.nameplate => YapinCosmeticKind.nameplate,
+    };
+    Future<List<YapinCommunityCosmetic>> fetchCatalog() =>
+        repo?.fetchCommunityCosmetics(kind) ?? Future.value(const []);
+    var catalog = fetchCatalog();
     var query = '';
+    const pageSize = 24;
+    var visibleCount = pageSize;
+    final avatar = _avatarFile == null
+        ? null
+        : FileImage(File(_avatarFile!.path));
+    final presence = ref.read(settingsControllerProvider).presenceStatus;
+    Widget memberSample(YapinProfile draft) => _ProfileMemberSample(
+      profile: draft,
+      avatarImage: avatar,
+      status: presence,
+    );
     final result = await _showProfileEditor<String>(
       context: context,
       title: cosmetic.title,
       initial: original,
-      controls: (selected, select, refresh) {
-        final matches = options
-            .where(
-              (value) =>
-                  cosmetic.label(value).toLowerCase().contains(query) ||
-                  value.toLowerCase().contains(query),
-            )
-            .toList();
-        return [
-          PikoInput(
-            label: 'Search ${cosmetic.title.toLowerCase()} options',
-            prefixIcon: LucideIcons.search,
-            onChanged: (value) {
-              query = value.trim().toLowerCase();
-              refresh();
-            },
-          ),
-          if (matches.isEmpty) const Text('No matching options.'),
-          for (final value in matches)
-            _ProfileChoice(
-              label: cosmetic.label(value),
-              selected: selected == value,
-              onPressed: () => select(value),
-              sample: switch (cosmetic) {
-                _Cosmetic.nameplate => _ProfileMemberSample(
-                  profile: cosmetic.apply(profile, value),
+      previewOnLeft: true,
+      controls: (selected, select, refresh) => [
+        PikoInput(
+          label: 'Search ${cosmetic.title.toLowerCase()} options',
+          prefixIcon: LucideIcons.search,
+          onChanged: (value) {
+            query = value.trim().toLowerCase();
+            visibleCount = pageSize;
+            refresh();
+          },
+        ),
+        FutureBuilder<List<YapinCommunityCosmetic>>(
+          future: catalog,
+          builder: (context, snapshot) {
+            final options = {
+              for (final value in {'', ...cosmetic.options, original})
+                value: cosmetic.label(value),
+              for (final entry in snapshot.data ?? <YapinCommunityCosmetic>[])
+                entry.value: entry.name,
+            };
+            final matches = options.entries
+                .where(
+                  (entry) =>
+                      entry.value.toLowerCase().contains(query) ||
+                      entry.key.toLowerCase().contains(query),
+                )
+                .toList();
+            final items = [
+              for (final entry in matches.take(visibleCount))
+                _ProfileChoice(
+                  key: ValueKey(entry.key),
+                  label: entry.value,
+                  selected: selected == entry.key,
+                  onPressed: () => select(entry.key),
+                  stacked: cosmetic != _Cosmetic.nameplate,
+                  sample: switch (cosmetic) {
+                    _Cosmetic.nameplate => memberSample(
+                      cosmetic.apply(profile, entry.key),
+                    ),
+                    _Cosmetic.decoration => SizedBox(
+                      height: 68,
+                      child: Center(
+                        child: PikoAvatar(
+                          initials: profile.initials,
+                          radius: 22,
+                          imageUrl: YapinMediaUrlBuilder.resolve(
+                            'avatars',
+                            profile.avatarPath,
+                          ),
+                          imageProvider: avatar,
+                          decoration: entry.key,
+                          ignoreCosmeticsScope: true,
+                        ),
+                      ),
+                    ),
+                    _Cosmetic.effect => AspectRatio(
+                      aspectRatio: 1.65,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(PikoRadii.sm),
+                        child: ColoredBox(
+                          color: context.pikoColors.sidebarBg,
+                          child: entry.key.isEmpty
+                              ? const Center(
+                                  child: Icon(LucideIcons.circleOff, size: 20),
+                                )
+                              : PikoProfileEffect(
+                                  value: entry.key,
+                                  unavailable: const Center(
+                                    child: Icon(LucideIcons.imageOff, size: 18),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                  },
                 ),
-                _Cosmetic.decoration => PikoAvatar(
-                  initials: profile.initials,
-                  radius: 15,
-                  decoration: value,
-                  ignoreCosmeticsScope: true,
-                ),
-                _Cosmetic.effect => Icon(
-                  value.isEmpty ? LucideIcons.circleOff : cosmetic.icon,
-                  size: 20,
-                ),
-              },
-            ),
-          PikoButton(
-            label: 'Use community asset',
-            variant: PikoButtonVariant.ghost,
-            icon: LucideIcons.link,
-            onPressed: () async {
-              final asset = await _communityAsset(context, cosmetic, selected);
-              if (asset != null) select(asset);
-            },
-          ),
-        ];
-      },
+            ];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (snapshot.connectionState == ConnectionState.waiting)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text('Loading community assets…'),
+                  ),
+                if (snapshot.hasError)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text('Could not load the community directory.'),
+                        PikoButton(
+                          label: 'Retry',
+                          variant: PikoButtonVariant.secondary,
+                          onPressed: () {
+                            catalog = fetchCatalog();
+                            refresh();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                if (matches.isEmpty &&
+                    snapshot.connectionState == ConnectionState.done)
+                  const Text('No matching options.'),
+                if (cosmetic == _Cosmetic.nameplate)
+                  for (final item in items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: item,
+                    )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = (constraints.maxWidth / 135)
+                          .floor()
+                          .clamp(1, 4);
+                      final width =
+                          (constraints.maxWidth - 8 * (columns - 1)) / columns;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final item in items)
+                            SizedBox(width: width, child: item),
+                        ],
+                      );
+                    },
+                  ),
+                if (matches.length > visibleCount)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: PikoButton(
+                      label: 'Show more',
+                      variant: PikoButtonVariant.secondary,
+                      onPressed: () {
+                        visibleCount += pageSize;
+                        refresh();
+                      },
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
       preview: (value) => cosmetic == _Cosmetic.nameplate
-          ? _ProfileMemberSample(profile: cosmetic.apply(profile, value))
+          ? memberSample(cosmetic.apply(profile, value))
           : _preview(cosmetic.apply(profile, value)),
     );
     if (!mounted || result == null) return;
@@ -515,45 +633,6 @@ extension _ProfileCustomization on _SettingsModalState {
 bool _validHex(String value) =>
     value.trim().isEmpty || RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(value.trim());
 
-Future<String?> _communityAsset(
-  BuildContext context,
-  _Cosmetic cosmetic,
-  String selected,
-) {
-  var path = selected.startsWith(cosmetic.prefix) ? selected.substring(2) : '';
-  return showPikoDialog<String>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => PikoDialog(
-        title: 'Community asset',
-        content: PikoInput(
-          label: 'Yapin asset path',
-          hintText: path.isEmpty ? 'community/image.svg' : path,
-          onChanged: (value) => setState(() => path = value.trim()),
-        ),
-        actions: [
-          PikoButton(
-            label: 'Cancel',
-            variant: PikoButtonVariant.ghost,
-            onPressed: () => Navigator.pop(context),
-          ),
-          PikoButton(
-            label: 'Preview asset',
-            onPressed: path.isEmpty
-                ? null
-                : () => Navigator.pop(
-                    context,
-                    path.startsWith(cosmetic.prefix)
-                        ? path
-                        : '${cosmetic.prefix}$path',
-                  ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 Future<T?> _showProfileEditor<T>({
   required BuildContext context,
   required String title,
@@ -561,6 +640,7 @@ Future<T?> _showProfileEditor<T>({
   required List<Widget> Function(T, ValueChanged<T>, VoidCallback) controls,
   required Widget Function(T) preview,
   bool Function(T)? valid,
+  bool previewOnLeft = false,
 }) {
   var selected = initial;
   return showPikoDialog<T>(
@@ -633,22 +713,24 @@ Future<T?> _showProfileEditor<T>({
                           children: [stage, const SizedBox(height: 16), form],
                         );
                       }
+                      final stagePane = SizedBox(
+                        width: 330,
+                        child: ColoredBox(
+                          color: colors.composerBg,
+                          child: SingleChildScrollView(child: stage),
+                        ),
+                      );
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (previewOnLeft) stagePane,
                           Expanded(
                             child: SingleChildScrollView(
                               padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                               child: form,
                             ),
                           ),
-                          SizedBox(
-                            width: 330,
-                            child: ColoredBox(
-                              color: colors.composerBg,
-                              child: SingleChildScrollView(child: stage),
-                            ),
-                          ),
+                          if (!previewOnLeft) stagePane,
                         ],
                       );
                     },
@@ -688,6 +770,7 @@ Future<T?> _showProfileEditor<T>({
 
 class _ProfileChoice extends StatelessWidget {
   const _ProfileChoice({
+    super.key,
     required this.label,
     required this.selected,
     required this.onPressed,
@@ -763,38 +846,28 @@ class _ProfileChoice extends StatelessWidget {
 }
 
 class _ProfileMemberSample extends StatelessWidget {
-  const _ProfileMemberSample({required this.profile});
+  const _ProfileMemberSample({
+    required this.profile,
+    this.avatarImage,
+    this.status,
+  });
+
   final YapinProfile profile;
+  final ImageProvider? avatarImage;
+  final String? status;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.pikoColors;
-    return PikoNameplate(
-      value: profile.nameBanner,
-      ignoreCosmeticsScope: true,
-      scrimColor: colors.composerBg,
-      padding: const EdgeInsets.all(8),
-      child: Row(
-        children: [
-          PikoAvatar(
-            initials: profile.initials,
-            radius: 15,
-            imageUrl: YapinMediaUrlBuilder.resolve(
-              'avatars',
-              profile.avatarPath,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: PikoStyledName(
-              text: profile.effectiveName,
-              nameStyle: profile.nameStyle,
-              fallbackColor: colors.textPrimary,
-              ignoreCosmeticsScope: true,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PikoMemberRow(
+    name: profile.effectiveName,
+    initials: profile.initials,
+    avatarUrl: YapinMediaUrlBuilder.resolve('avatars', profile.avatarPath),
+    avatarImage: avatarImage,
+    avatarColor: parseHexColor(profile.accentColor),
+    status: status,
+    decoration: profile.avatarDeco,
+    nameStyle: profile.nameStyle,
+    nameBanner: profile.nameBanner,
+    isBot: profile.badges.contains('bot'),
+    ignoreCosmeticsScope: true,
+  );
 }

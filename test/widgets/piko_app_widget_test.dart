@@ -26,6 +26,18 @@ class _FailingProfileDemoRepo extends DemoWorkspaceRepository {
   bool failNextUpdate = false;
 
   @override
+  Future<List<YapinCommunityCosmetic>> fetchCommunityCosmetics(
+    YapinCosmeticKind kind,
+  ) async => kind == YapinCosmeticKind.nameplate
+      ? const [
+          YapinCommunityCosmetic(
+            name: 'White Palace',
+            value: 'c:artist/r2-palace.gif',
+          ),
+        ]
+      : const [];
+
+  @override
   Future<YapinProfile> updateProfile({
     String? displayName,
     String? pronouns,
@@ -218,11 +230,11 @@ void main() {
         of: find.widgetWithText(PikoInput, 'Search nameplate options'),
         matching: find.byType(TextField),
       );
-      await tester.enterText(cosmeticSearch, 'ocean');
+      await tester.enterText(cosmeticSearch, 'white palace');
       await tester.pumpAndSettle();
-      expect(find.text('Ocean'), findsOneWidget);
+      expect(find.text('White Palace'), findsOneWidget);
       expect(find.text('Sakura'), findsNothing);
-      await tester.tap(find.text('Ocean'));
+      await tester.tap(find.text('White Palace'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
