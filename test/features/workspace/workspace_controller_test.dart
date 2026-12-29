@@ -107,6 +107,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     required String name,
     required String mime,
     String? serverId,
+    bool voiceMessage = false,
     void Function(double progress)? onProgress,
   }) async =>
       UploadedAttachment(

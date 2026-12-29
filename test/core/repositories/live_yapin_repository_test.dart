@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -603,5 +604,69 @@ void main() {
     expect(adapter.requests[5].uri.path, '/rest/v1/rpc/set_everyone_perms');
     expect(adapter.requests[6].uri.path, '/rest/v1/rpc/set_vanity_invite');
     expect(adapter.requests[6].body, <String, dynamic>{'sid': 's-1', 'p_code': 'piko'});
+  });
+
+  test('media upload uses Yapin attachment path format and scans after PUT',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/api/media/upload-url')) {
+        return _jsonBody(<String, dynamic>{
+          'url': 'https://storage.example/upload',
+          'headers': <String, String>{'x-upload-token': 'upload-token'},
+        });
+      }
+      if (options.path.endsWith('/api/media/scan')) {
+        return _jsonBody(<String, dynamic>{'verdict': 'ok'});
+      }
+      if (options.path.endsWith('/upload')) {
+        return ResponseBody.fromString('', 200);
+      }
+      return _jsonBody(<String, dynamic>{
+        'error': 'unexpected ${options.method} ${options.uri}',
+      }, statusCode: 404);
+    });
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+    final directory = await Directory.systemTemp.createTemp('piko-upload-test');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/voice.m4a');
+    await file.writeAsBytes(<int>[1, 2, 3, 4]);
+
+    final uploaded = await repo.uploadAndScanAttachment(
+      localPath: file.path,
+      name: 'voice.m4a',
+      mime: 'audio/mp4',
+      serverId: 's-1',
+      voiceMessage: true,
+    );
+
+    expect(uploaded.path,
+        matches(RegExp(r'^u-1/voice-\d+-[a-f0-9]{6}\.m4a$')));
+    expect(adapter.requests.map((request) => request.method),
+        <String>['POST', 'PUT', 'POST']);
+    expect(adapter.requests[0].body, <String, dynamic>{
+      'bucket': 'attachments',
+      'path': uploaded.path,
+      'type': 'audio/mp4',
+      'size': 4,
+      'serverId': 's-1',
+    });
+    expect(adapter.requests[1].headers['x-upload-token'], 'upload-token');
+    expect(adapter.requests[2].body, <String, dynamic>{
+      'bucket': 'attachments',
+      'path': uploaded.path,
+      'serverId': 's-1',
+    });
   });
 }

@@ -1817,6 +1817,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         name: clip.name,
         mime: clip.mime,
         serverId: serverId,
+        voiceMessage: true,
         onProgress: onProgress,
       );
       final confirmed = await repo.sendMessage(

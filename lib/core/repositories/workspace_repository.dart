@@ -65,6 +65,7 @@ abstract class WorkspaceRepository {
     required String name,
     required String mime,
     String? serverId,
+    bool voiceMessage = false,
     void Function(double progress)? onProgress,
   });
 
@@ -318,14 +319,16 @@ class LiveYapinRepository implements WorkspaceRepository {
     required String name,
     required String mime,
     String? serverId,
+    bool voiceMessage = false,
     void Function(double progress)? onProgress,
   }) async {
     final file = File(localPath);
     final size = await file.length();
-    final safeName = name
-        .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')
-        .replaceAll(RegExp(r'_+'), '_');
-    final storagePath = '$currentUserId/${_uuid.v4()}/$safeName';
+    final extension = _mediaExtension(name, mime);
+    final randomSuffix = _uuid.v4().replaceAll('-', '').substring(0, 6);
+    final voicePrefix = voiceMessage ? 'voice-' : '';
+    final storagePath =
+        '$currentUserId/$voicePrefix${DateTime.now().millisecondsSinceEpoch}-$randomSuffix.$extension';
 
     final uploadTicket = await httpClient.webApiPost(
       '/api/media/upload-url',
@@ -385,6 +388,18 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   static const Uuid _uuid = Uuid();
+
+  static String _mediaExtension(String name, String mime) {
+    if (mime == 'audio/mp4') return 'm4a';
+    if (mime == 'audio/webm') return 'weba';
+    if (mime == 'audio/mpeg') return 'mp3';
+    if (mime == 'image/jpeg') return 'jpg';
+    final match = RegExp(r'\.([A-Za-z0-9]{1,10})$').firstMatch(name);
+    if (match != null) return match.group(1)!.toLowerCase();
+    final subtype = mime.contains('/') ? mime.split('/').last : 'bin';
+    final normalized = subtype.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+    return normalized.isEmpty ? 'bin' : normalized;
+  }
 
   @override
   Future<YapinMessage> sendMessage({
@@ -2378,13 +2393,15 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     required String name,
     required String mime,
     String? serverId,
+    bool voiceMessage = false,
     void Function(double progress)? onProgress,
   }) async {
     onProgress?.call(0.5);
     await Future<void>.delayed(const Duration(milliseconds: 120));
     onProgress?.call(1.0);
     return UploadedAttachment(
-      path: '$demoUserId/${_uuid.v4()}/$name',
+      path:
+          '$demoUserId/${voiceMessage ? 'voice-' : ''}${DateTime.now().millisecondsSinceEpoch}-demo.${name.split('.').last}',
       name: name,
       size: 1024,
       mime: mime,
