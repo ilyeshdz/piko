@@ -10,6 +10,7 @@ import '../../../ui/piko_ui.dart';
 import '../widgets/message_formatters.dart';
 import '../workspace_state.dart';
 import 'server_menu_actions.dart';
+import 'server_events_dialog.dart';
 import 'server_settings_dialog.dart';
 
 class ServerRail extends StatelessWidget {
@@ -49,6 +50,7 @@ class ServerRail extends StatelessWidget {
     this.developerMode = false,
     this.canInviteServer,
     this.canOpenServerSettings,
+    this.eventsEnabledForServer,
   });
 
   final List<YapinServer> servers;
@@ -71,6 +73,7 @@ class ServerRail extends StatelessWidget {
   final bool developerMode;
   final bool Function(String serverId)? canInviteServer;
   final bool Function(String serverId)? canOpenServerSettings;
+  final bool Function(String serverId)? eventsEnabledForServer;
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
   final VoidCallback onSelectDiscover;
@@ -136,6 +139,8 @@ class ServerRail extends StatelessWidget {
           isMuted: isMuted,
           canInvite: canInviteServer?.call(server.id) ?? false,
           canOpenSettings: canOpenServerSettings?.call(server.id) ?? false,
+          eventsEnabled: eventsEnabledForServer?.call(server.id) ?? false,
+          onEvents: () => ServerEventsDialog.show(context, server),
           onInvite: () => onInvitePeople(server.id),
           onMarkRead: () => onMarkServerRead(server.id),
           onToggleMute: () => onToggleMuteServer(server.id),

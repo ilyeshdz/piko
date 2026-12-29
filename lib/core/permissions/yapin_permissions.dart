@@ -89,6 +89,11 @@ const List<({String title, List<PermissionMeta> permissions})>
         description: 'Create, reorder, and assign roles below your top role.',
       ),
       PermissionMeta(
+        key: 'manage_events',
+        label: 'Manage Events',
+        description: 'Create, edit, start, end, and cancel server events.',
+      ),
+      PermissionMeta(
         key: 'manage_emojis',
         label: 'Manage Emojis',
         description: 'Upload and remove custom server emojis.',

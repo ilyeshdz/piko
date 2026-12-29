@@ -12,6 +12,7 @@ import '../models/message.dart';
 import '../models/media_picker.dart';
 import '../models/profile.dart';
 import '../models/server.dart';
+import '../models/server_event.dart';
 import '../models/server_template.dart';
 import '../network/yapin_http_client.dart';
 import '../realtime/realtime_models.dart';
@@ -167,6 +168,14 @@ abstract class WorkspaceRepository {
   Future<void> deleteRole(String roleId);
   Future<void> reorderRoles(String serverId, List<String> roleIds);
   Future<void> setEveryonePerms(String serverId, Map<String, dynamic> perms);
+  Future<List<YapinServerEvent>> fetchServerEvents(String serverId);
+  Future<YapinServerEvent> saveServerEvent(
+    String serverId,
+    String? eventId,
+    Map<String, dynamic> data,
+  );
+  Future<void> setEventInterest(String eventId, bool interested);
+  Future<void> performEventAction(String eventId, String action);
   Future<List<YapinServerBan>> fetchServerBans(String serverId);
   Future<List<YapinServerTimeout>> fetchServerTimeouts(String serverId);
   Future<List<YapinAuditEntry>> fetchAuditLog(String serverId);
@@ -1092,6 +1101,54 @@ class LiveYapinRepository implements WorkspaceRepository {
     await httpClient.rpc(
       'set_everyone_perms',
       params: <String, dynamic>{'sid': serverId, 'p': perms},
+    );
+  }
+
+  @override
+  Future<List<YapinServerEvent>> fetchServerEvents(String serverId) async {
+    final raw = await httpClient.rpc(
+      'server_events_list',
+      params: {'sid': serverId},
+    );
+    if (raw is! List) throw const FormatException('Invalid event list');
+    return raw
+        .map(
+          (row) =>
+              YapinServerEvent.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
+        .toList();
+  }
+
+  @override
+  Future<YapinServerEvent> saveServerEvent(
+    String serverId,
+    String? eventId,
+    Map<String, dynamic> data,
+  ) async {
+    final raw = await httpClient.rpc(
+      'event_save',
+      params: {'sid': serverId, 'eid': eventId, 'p': data},
+    );
+    if (raw is! Map) throw const FormatException('Invalid saved event');
+    return YapinServerEvent.fromJson(Map<String, dynamic>.from(raw));
+  }
+
+  @override
+  Future<void> setEventInterest(String eventId, bool interested) async {
+    await httpClient.rpc(
+      'event_interest_set',
+      params: {'eid': eventId, 'want': interested},
+    );
+  }
+
+  @override
+  Future<void> performEventAction(String eventId, String action) async {
+    if (!const {'start', 'end', 'cancel'}.contains(action)) {
+      throw ArgumentError.value(action, 'action');
+    }
+    await httpClient.rpc(
+      'event_action',
+      params: {'eid': eventId, 'what': action},
     );
   }
 
@@ -2226,6 +2283,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   final Map<String, YapinPoll> _polls = <String, YapinPoll>{};
   final Map<String, List<YapinInteractionReply>> _interactionReplies =
       <String, List<YapinInteractionReply>>{};
+  final Map<String, Map<String, dynamic>> _serverEvents = {};
   final Map<String, List<YapinServerBan>> _bans =
       <String, List<YapinServerBan>>{};
   final Map<String, List<YapinServerTimeout>> _timeouts =
@@ -3570,6 +3628,74 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     Map<String, dynamic> perms,
   ) async {
     _recordAudit(serverId, 'everyone_perms_update');
+  }
+
+  @override
+  Future<List<YapinServerEvent>> fetchServerEvents(String serverId) async =>
+      _serverEvents.values
+          .where(
+            (row) =>
+                row['server_id'] == serverId &&
+                row['status'] != 'canceled' &&
+                row['status'] != 'ended',
+          )
+          .map(YapinServerEvent.fromJson)
+          .toList()
+        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+
+  @override
+  Future<YapinServerEvent> saveServerEvent(
+    String serverId,
+    String? eventId,
+    Map<String, dynamic> data,
+  ) async {
+    final id = eventId ?? _uuid.v4();
+    final old = _serverEvents[id];
+    if (eventId != null && (old == null || old['server_id'] != serverId)) {
+      throw StateError('Event not found');
+    }
+    final row = <String, dynamic>{
+      ...?old,
+      ...data,
+      'id': id,
+      'server_id': serverId,
+      'status': old?['status'] ?? 'scheduled',
+    };
+    final event = YapinServerEvent.fromJson(row);
+    _serverEvents[id] = row;
+    return event;
+  }
+
+  @override
+  Future<void> setEventInterest(String eventId, bool interested) async {
+    final row = _serverEvents[eventId];
+    if (row == null) throw StateError('Event not found');
+    final previous = row['me'] == true;
+    final count = (row['interested_count'] as int?) ?? 0;
+    row['me'] = interested;
+    row['interested_count'] = max(
+      0,
+      count +
+          (previous == interested
+              ? 0
+              : interested
+              ? 1
+              : -1),
+    );
+  }
+
+  @override
+  Future<void> performEventAction(String eventId, String action) async {
+    final row = _serverEvents[eventId];
+    if (row == null) throw StateError('Event not found');
+    if (!const {'start', 'end', 'cancel'}.contains(action)) {
+      throw ArgumentError.value(action, 'action');
+    }
+    row['status'] = switch (action) {
+      'start' => 'active',
+      'end' => 'ended',
+      _ => 'canceled',
+    };
   }
 
   @override

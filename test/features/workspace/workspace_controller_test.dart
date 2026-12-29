@@ -19,6 +19,7 @@ import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/media_picker.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/models/server_event.dart';
 import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/platform/native_media_bridge.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
@@ -27,6 +28,19 @@ import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 
 class _FakeWorkspaceRepo implements WorkspaceRepository {
+  @override
+  Future<List<YapinServerEvent>> fetchServerEvents(String serverId) async => [];
+  @override
+  Future<YapinServerEvent> saveServerEvent(
+    String serverId,
+    String? eventId,
+    Map<String, dynamic> data,
+  ) => throw UnimplementedError();
+  @override
+  Future<void> setEventInterest(String eventId, bool interested) async {}
+  @override
+  Future<void> performEventAction(String eventId, String action) async {}
+
   final StreamController<RealtimeEvent> eventCtrl =
       StreamController<RealtimeEvent>.broadcast();
   final StreamController<RealtimeConnectionState> connCtrl =

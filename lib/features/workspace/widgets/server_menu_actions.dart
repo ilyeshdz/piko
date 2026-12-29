@@ -11,10 +11,12 @@ List<PikoMenuEntry> serverMenuActions({
   required bool isMuted,
   required bool canInvite,
   required bool canOpenSettings,
+  required bool eventsEnabled,
   required VoidCallback onInvite,
   required VoidCallback onMarkRead,
   required VoidCallback onToggleMute,
   required VoidCallback onOpenSettings,
+  required VoidCallback onEvents,
   required VoidCallback onLeave,
 }) {
   return <PikoMenuEntry>[
@@ -29,6 +31,12 @@ List<PikoMenuEntry> serverMenuActions({
         label: 'Server settings',
         icon: LucideIcons.settings,
         onTap: onOpenSettings,
+      ),
+    if (eventsEnabled)
+      PikoMenuEntry(
+        label: 'Events',
+        icon: LucideIcons.calendarDays,
+        onTap: onEvents,
       ),
     PikoMenuEntry(
       label: 'Mark as read',

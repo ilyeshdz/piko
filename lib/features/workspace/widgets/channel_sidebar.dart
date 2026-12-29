@@ -14,6 +14,7 @@ import 'invite_server_dialog.dart';
 import 'message_formatters.dart';
 import 'rich_text_renderer.dart';
 import 'server_menu_actions.dart';
+import 'server_events_dialog.dart';
 import 'server_settings_dialog.dart';
 
 class ChannelSidebar extends StatefulWidget {
@@ -112,6 +113,8 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           isMuted: isMuted,
           canInvite: widget.state.hasPermission(server.id, 'create_invite'),
           canOpenSettings: canManage,
+          eventsEnabled: widget.state.isDemo || widget.state.isFeatureFlagEnabled('server_events', serverId: server.id),
+          onEvents: () => ServerEventsDialog.show(context, server),
           onInvite: () =>
               InviteServerDialog.show(context: context, server: server),
           onMarkRead: () => widget.onMarkServerRead(server.id),

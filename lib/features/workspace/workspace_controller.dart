@@ -13,6 +13,7 @@ import '../../core/models/message.dart';
 import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
+import '../../core/models/server_event.dart';
 import '../../core/models/server_template.dart';
 import '../../core/network/yapin_http_client.dart';
 import '../../core/platform/native_media_bridge.dart';
@@ -993,6 +994,48 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not leave server: $err');
     }
+  }
+
+  Future<List<YapinServerEvent>> fetchServerEvents(String serverId) async {
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected');
+    return repo.fetchServerEvents(serverId);
+  }
+
+  bool _canManageEvents(String serverId) =>
+      state.hasPermission(serverId, 'manage_events') ||
+      state.hasPermission(serverId, 'manage_server');
+
+  Future<YapinServerEvent> saveServerEvent(
+    String serverId,
+    String? eventId,
+    Map<String, dynamic> data,
+  ) async {
+    if (!_canManageEvents(serverId)) {
+      throw StateError('Missing permission to manage events');
+    }
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected');
+    return repo.saveServerEvent(serverId, eventId, data);
+  }
+
+  Future<void> setEventInterest(String eventId, bool interested) async {
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected');
+    await repo.setEventInterest(eventId, interested);
+  }
+
+  Future<void> performEventAction(
+    String serverId,
+    String eventId,
+    String action,
+  ) async {
+    if (!_canManageEvents(serverId)) {
+      throw StateError('Missing permission to manage events');
+    }
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected');
+    await repo.performEventAction(eventId, action);
   }
 
   Future<String?> updateServerInfo(
