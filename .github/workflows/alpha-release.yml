@@ -13,8 +13,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    name: Check for new commits
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.decide.outputs.should_release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LATEST_TAG="$(git tag --list 'alpha-*' --sort=-version:refname | head -n 1 || true)"
+          if [[ -z "$LATEST_TAG" ]]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LATEST_SHA="$(git rev-list -n 1 "$LATEST_TAG")"
+          if [[ "$LATEST_SHA" == "$HEAD_SHA" ]]; then
+            echo "No new commits since ${LATEST_TAG} (${LATEST_SHA:0:7}); skipping scheduled release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New commits detected since ${LATEST_TAG} (${LATEST_SHA:0:7} -> ${HEAD_SHA:0:7})."
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   quality:
     name: Flutter analyze and test
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +63,8 @@ jobs:
 
   macos:
     name: Build macOS alpha
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -37,18 +74,30 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Build app
-        run: flutter build macos --release --build-name=0.1.0 --build-number=${{ github.run_number }}
+        run: |
+          flutter build macos --release \
+            --build-name=0.1.0 \
+            --build-number=${{ github.run_number }} \
+            --dart-define=PIKO_BUILD_CHANNEL=alpha \
+            --dart-define=PIKO_BUILD_VERSION=0.1.0-alpha.${{ github.run_number }} \
+            --dart-define=PIKO_BUILD_NUMBER=${{ github.run_number }} \
+            --dart-define=PIKO_RELEASE_TAG=alpha-${{ github.run_number }} \
+            --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
+      - name: Inspect binary architectures
+        run: lipo -info build/macos/Build/Products/Release/Piko.app/Contents/MacOS/Piko
       - name: Package app
-        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Piko.app piko-macos-intel.zip
+        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Piko.app piko-macos.zip
       - uses: actions/upload-artifact@v4
         with:
           name: piko-macos
-          path: piko-macos-intel.zip
+          path: piko-macos.zip
           if-no-files-found: error
           retention-days: 7
 
   windows:
     name: Build Windows alpha
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,10 +107,22 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Build app
-        run: flutter build windows --release --build-name=0.1.0 --build-number=${{ github.run_number }}
+        run: |
+          flutter build windows --release `
+            --build-name=0.1.0 `
+            --build-number=${{ github.run_number }} `
+            --dart-define=PIKO_BUILD_CHANNEL=alpha `
+            --dart-define=PIKO_BUILD_VERSION=0.1.0-alpha.${{ github.run_number }} `
+            --dart-define=PIKO_BUILD_NUMBER=${{ github.run_number }} `
+            --dart-define=PIKO_RELEASE_TAG=alpha-${{ github.run_number }} `
+            --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
       - name: Package app
         shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath piko-windows-x64.zip
+        run: |
+          Remove-Item -Recurse -Force staging -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path staging/Piko | Out-Null
+          Copy-Item -Recurse -Path build/windows/x64/runner/Release/* -Destination staging/Piko/
+          Compress-Archive -Path staging/Piko -DestinationPath piko-windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: piko-windows-x64
@@ -71,35 +132,29 @@ jobs:
 
   publish:
     name: Publish alpha pre-release
-    needs: [quality, macos, windows]
+    needs: [check, quality, macos, windows]
+    if: needs.check.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Create checksums and release notes
+      - name: Create checksums, manifest, and release notes
         env:
+          DIST_DIR: dist
           RUN_NUMBER: ${{ github.run_number }}
           SOURCE_SHA: ${{ github.sha }}
-        run: |
-          cd dist
-          sha256sum piko-macos-intel.zip piko-windows-x64.zip > SHA256SUMS.txt
-          cat > RELEASE_NOTES.md <<EOF
-          ## Piko Alpha · build ${RUN_NUMBER}
-
-          This is an early alpha build and may contain many bugs or unfinished features. Things may not always work as expected.
-
-          Built from commit [\`${SOURCE_SHA:0:7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${SOURCE_SHA}).
-
-          ### Downloads
-
-          - macOS (Intel): download and unzip \`piko-macos-intel.zip\`, then open \`Piko.app\`. Apple Silicon can run this build with Rosetta.
-          - Windows: download and unzip \`piko-windows-x64.zip\`, then launch \`piko.exe\`.
-          - \`SHA256SUMS.txt\` contains SHA-256 checksums for both archives.
-          EOF
+          REPOSITORY: ${{ github.repository }}
+          TAG: alpha-${{ github.run_number }}
+          VERSION: 0.1.0-alpha.${{ github.run_number }}
+          CHANNEL: alpha
+        run: python3 .github/scripts/generate_alpha_release.py
       - name: Publish GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,6 +167,7 @@ jobs:
             --title "Piko Alpha · ${DATE} · build ${RUN_NUMBER}" \
             --prerelease \
             --notes-file dist/RELEASE_NOTES.md \
-            dist/piko-macos-intel.zip \
+            dist/piko-macos.zip \
             dist/piko-windows-x64.zip \
-            dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt \
+            dist/update-manifest.json
