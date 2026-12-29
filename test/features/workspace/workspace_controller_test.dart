@@ -11,6 +11,7 @@ import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/platform/native_media_bridge.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/features/auth/auth_controller.dart';
@@ -24,6 +25,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   bool failNextSend = false;
   bool failNextProfileUpdate = false;
+  Completer<UploadedAttachment>? attachmentUploadCompleter;
   Set<String> lastTopics = <String>{};
   final List<String> markedRead = <String>[];
   final List<String> sentPresences = <String>[];
@@ -109,13 +111,18 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String? serverId,
     bool voiceMessage = false,
     void Function(double progress)? onProgress,
-  }) async =>
-      UploadedAttachment(
+  }) async {
+    onProgress?.call(0.42);
+    final pending = attachmentUploadCompleter;
+    if (pending != null) return pending.future;
+    onProgress?.call(1);
+    return UploadedAttachment(
         path: 'u-me/test/$name',
         name: name,
         size: 100,
         mime: mime,
       );
+  }
 
   @override
   Future<YapinMessage> sendMessage({
@@ -613,6 +620,59 @@ void main() {
       container.read(workspaceControllerProvider).activeMessages.any((m) => m.id == failedMsg.id),
       isFalse,
     );
+  });
+
+  test('shows an attachment message immediately with live upload progress', () async {
+    final fakeRepo = _FakeWorkspaceRepo()
+      ..attachmentUploadCompleter = Completer<UploadedAttachment>();
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+    final controller = container.read(workspaceControllerProvider.notifier);
+    final send = controller.sendMessageWithAttachment(
+      const PickedLocalFile(
+        path: '/tmp/photo.png',
+        name: 'photo.png',
+        size: 24000,
+        mime: 'image/png',
+      ),
+      caption: 'Here it is',
+    );
+
+    await _pumpMicrotasks();
+    var pending = container
+        .read(workspaceControllerProvider)
+        .activeMessages
+        .singleWhere((message) => message.attachmentName == 'photo.png');
+    expect(pending.content, 'Here it is');
+    expect(pending.sendStatus, MessageSendStatus.sending);
+    expect(pending.localAttachmentPath, '/tmp/photo.png');
+    expect(pending.uploadProgress, 0.42);
+
+    fakeRepo.attachmentUploadCompleter!.complete(
+      const UploadedAttachment(
+        path: 'u-me/test/photo.png',
+        name: 'photo.png',
+        size: 24000,
+        mime: 'image/png',
+      ),
+    );
+    await send;
+    pending = container
+        .read(workspaceControllerProvider)
+        .activeMessages
+        .singleWhere((message) => message.attachmentName == 'photo.png');
+    expect(pending.sendStatus, MessageSendStatus.sent);
+    expect(pending.attachmentPath, 'u-me/test/photo.png');
+    expect(pending.localAttachmentPath, isNull);
   });
 
   test('reduces live message, unread, reaction, typing, and presence events', () async {

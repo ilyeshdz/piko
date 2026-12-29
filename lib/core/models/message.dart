@@ -271,6 +271,9 @@ class YapinMessage {
     this.attachmentSize,
     this.attachmentWidth,
     this.attachmentHeight,
+    this.localAttachmentPath,
+    this.localAttachmentMime,
+    this.uploadProgress,
     this.voiceSecs,
     this.voiceWave,
     this.system = false,
@@ -295,6 +298,11 @@ class YapinMessage {
   final int? attachmentSize;
   final int? attachmentWidth;
   final int? attachmentHeight;
+  /// Local-only source path kept while an attachment is being uploaded.
+  final String? localAttachmentPath;
+  final String? localAttachmentMime;
+  /// Local-only upload progress in the inclusive range 0–1.
+  final double? uploadProgress;
   final double? voiceSecs;
   final String? voiceWave;
   final bool system;
@@ -310,7 +318,9 @@ class YapinMessage {
   bool get isEdited => editedAt != null;
   bool get hasAttachment => attachmentPath != null && attachmentPath!.isNotEmpty;
   bool get isVoiceMessage =>
-      voiceSecs != null && voiceSecs! > 0 && hasAttachment;
+      voiceSecs != null &&
+      voiceSecs! > 0 &&
+      (hasAttachment || localAttachmentPath != null);
 
   bool get isImageAttachment {
     final path = (attachmentPath ?? '').toLowerCase();
@@ -325,6 +335,7 @@ class YapinMessage {
     DateTime? pinnedAt,
     bool clearPinned = false,
     MessageSendStatus? sendStatus,
+    double? uploadProgress,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -340,6 +351,9 @@ class YapinMessage {
       attachmentSize: attachmentSize,
       attachmentWidth: attachmentWidth,
       attachmentHeight: attachmentHeight,
+      localAttachmentPath: localAttachmentPath,
+      localAttachmentMime: localAttachmentMime,
+      uploadProgress: uploadProgress ?? this.uploadProgress,
       voiceSecs: voiceSecs,
       voiceWave: voiceWave,
       system: system,

@@ -1415,6 +1415,116 @@ class _DateDivider extends StatelessWidget {
   }
 }
 
+class _PendingAttachmentCard extends StatelessWidget {
+  const _PendingAttachmentCard({required this.message});
+
+  final YapinMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final progress = (message.uploadProgress ?? 0).clamp(0.0, 1.0);
+    final isImage = message.isImageAttachment;
+    final isVoice = message.isVoiceMessage;
+    final name = isVoice ? 'Voice message' : message.attachmentName ?? 'File';
+    final status = progress >= 1 ? 'Checking and sending…' : 'Uploading';
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: Container(
+        padding: const EdgeInsets.all(9),
+        decoration: BoxDecoration(
+          color: colors.surfaceElevated.withValues(alpha: 0.78),
+          borderRadius: BorderRadius.circular(PikoRadii.md),
+          border: Border.all(color: colors.border),
+        ),
+        child: Row(
+          children: <Widget>[
+            if (isImage && message.localAttachmentPath != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+                child: Image.file(
+                  File(message.localAttachmentPath!),
+                  width: 52,
+                  height: 52,
+                  cacheWidth: 156,
+                  cacheHeight: 156,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => _iconTile(
+                    colors,
+                    Icons.image_outlined,
+                  ),
+                ),
+              )
+            else
+              _iconTile(
+                colors,
+                isVoice
+                    ? Icons.graphic_eq_rounded
+                    : Icons.insert_drive_file_outlined,
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Semantics(
+                    label: status,
+                    value: '${(progress * 100).round()} percent',
+                    child: Text(
+                      progress >= 1
+                          ? status
+                          : '$status · ${(progress * 100).round()}%',
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      backgroundColor: colors.composerBg,
+                      color: colors.accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _iconTile(PikoColors colors, IconData icon) {
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        color: colors.accentSoft,
+        borderRadius: BorderRadius.circular(PikoRadii.sm),
+      ),
+      child: Icon(icon, size: 23, color: colors.accent),
+    );
+  }
+}
+
 class _MessageRow extends StatefulWidget {
   const _MessageRow({
     required this.message,
@@ -1729,7 +1839,9 @@ class _MessageRowState extends State<_MessageRow> {
                                       MessageSendStatus.sending) ...<Widget>[
                                     const SizedBox(width: 7),
                                     Text(
-                                      'Sending…',
+                                      msg.localAttachmentPath != null
+                                          ? 'Uploading…'
+                                          : 'Sending…',
                                       style: TextStyle(
                                         color: colors.textMuted,
                                         fontSize: 11,
@@ -1822,7 +1934,13 @@ class _MessageRowState extends State<_MessageRow> {
                                 card: widget.state.inviteCardsByCode[code]!,
                                 onJoin: () => widget.onJoinInvite(code),
                               ),
-                          if (msg.hasAttachment)
+                          if (msg.localAttachmentPath != null &&
+                              msg.sendStatus == MessageSendStatus.sending)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 7),
+                              child: _PendingAttachmentCard(message: msg),
+                            )
+                          else if (msg.hasAttachment)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: msg.isVoiceMessage &&

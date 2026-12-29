@@ -1779,13 +1779,31 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null || channelId == null) return;
     final serverId = state.activeChannel?.serverId;
     final tempId = _uuid.v4();
+    final optimistic = YapinMessage(
+      id: tempId,
+      channelId: channelId,
+      authorId: state.currentUserId,
+      content: caption.trim(),
+      createdAt: DateTime.now().toUtc(),
+      replyToId: replyToId,
+      attachmentName: file.name,
+      attachmentSize: file.size,
+      localAttachmentPath: file.path,
+      localAttachmentMime: file.mime,
+      uploadProgress: 0,
+      sendStatus: MessageSendStatus.sending,
+    );
+    _upsertMessage(optimistic);
     try {
       final uploaded = await repo.uploadAndScanAttachment(
         localPath: file.path,
         name: file.name,
         mime: file.mime,
         serverId: serverId,
-        onProgress: onProgress,
+        onProgress: (progress) {
+          _upsertMessage(optimistic.copyWith(uploadProgress: progress));
+          onProgress?.call(progress);
+        },
       );
       final confirmed = await repo.sendMessage(
         id: tempId,
@@ -1797,6 +1815,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
       _upsertMessage(confirmed);
     } on Object catch (err) {
+      _removeMessage(tempId, channelId);
       state = state.copyWith(noticeMessage: 'Upload failed: $err');
     }
   }
@@ -1811,6 +1830,23 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null || channelId == null) return;
     final serverId = state.activeChannel?.serverId;
     final tempId = _uuid.v4();
+    final optimistic = YapinMessage(
+      id: tempId,
+      channelId: channelId,
+      authorId: state.currentUserId,
+      content: '',
+      createdAt: DateTime.now().toUtc(),
+      replyToId: replyToId,
+      attachmentName: clip.name,
+      attachmentSize: clip.size,
+      localAttachmentPath: clip.path,
+      localAttachmentMime: clip.mime,
+      voiceSecs: clip.durationSecs,
+      voiceWave: clip.waveform,
+      uploadProgress: 0,
+      sendStatus: MessageSendStatus.sending,
+    );
+    _upsertMessage(optimistic);
     try {
       final uploaded = await repo.uploadAndScanAttachment(
         localPath: clip.path,
@@ -1818,7 +1854,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         mime: clip.mime,
         serverId: serverId,
         voiceMessage: true,
-        onProgress: onProgress,
+        onProgress: (progress) {
+          _upsertMessage(optimistic.copyWith(uploadProgress: progress));
+          onProgress?.call(progress);
+        },
       );
       final confirmed = await repo.sendMessage(
         id: tempId,
@@ -1832,6 +1871,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
       _upsertMessage(confirmed);
     } on Object catch (err) {
+      _removeMessage(tempId, channelId);
       state = state.copyWith(noticeMessage: 'Voice message failed: $err');
     }
   }
