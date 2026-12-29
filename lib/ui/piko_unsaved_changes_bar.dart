@@ -87,7 +87,9 @@ class _PikoUnsavedChangesBarState extends State<PikoUnsavedChangesBar> {
               constraints: const BoxConstraints(maxWidth: 560),
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 1, end: 0),
-                duration: const Duration(milliseconds: 190),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 190),
                 curve: Curves.easeOutCubic,
                 builder: (context, progress, child) => Transform.translate(
                   offset: Offset(0, progress * 12),
