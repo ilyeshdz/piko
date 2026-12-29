@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
@@ -7,20 +8,45 @@ import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
 import 'server_rail.dart';
+import 'server_settings_dialog.dart';
 
 class ChannelSidebar extends StatefulWidget {
   const ChannelSidebar({
     super.key,
     required this.state,
     required this.favoriteChannelIds,
+    required this.hideMutedChannels,
     required this.onSelectChannel,
     required this.onFilterChanged,
+    required this.onToggleFavorite,
+    required this.onToggleChannelMuted,
+    required this.onMarkChannelRead,
+    required this.onMarkServerRead,
+    required this.onToggleHideMutedChannels,
+    required this.onToggleServerMuted,
+    required this.onInvitePeople,
+    required this.onLeaveServer,
+    required this.onUpdateServerInfo,
   });
 
   final WorkspaceState state;
   final Set<String> favoriteChannelIds;
+  final bool hideMutedChannels;
   final ValueChanged<String> onSelectChannel;
   final ValueChanged<String> onFilterChanged;
+  final ValueChanged<String> onToggleFavorite;
+  final ValueChanged<String> onToggleChannelMuted;
+  final ValueChanged<String> onMarkChannelRead;
+  final ValueChanged<String> onMarkServerRead;
+  final ValueChanged<String> onToggleHideMutedChannels;
+  final ValueChanged<String> onToggleServerMuted;
+  final Future<String?> Function(String serverId) onInvitePeople;
+  final ValueChanged<String> onLeaveServer;
+  final Future<String?> Function(
+    String serverId, {
+    required String name,
+    required String description,
+  }) onUpdateServerInfo;
 
   @override
   State<ChannelSidebar> createState() => _ChannelSidebarState();
@@ -48,13 +74,127 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
     );
   }
 
+  void _openServerDropdown(
+    BuildContext context,
+    YapinServer server,
+    Offset position,
+  ) {
+    final isMuted = widget.state.mutedServerIds.contains(server.id);
+    final isOwner = server.ownerId == widget.state.currentUserId;
+    final canManage = widget.state.isOwnerOrAdmin(server.id);
+
+    showPikoPopoverMenu(
+      context: context,
+      position: position,
+      width: 232,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'Invite to Server',
+          icon: Icons.person_add_alt_1_outlined,
+          onTap: () => widget.onInvitePeople(server.id),
+        ),
+        PikoMenuEntry(
+          label: 'Mark Server as Read',
+          icon: Icons.done_all_rounded,
+          onTap: () => widget.onMarkServerRead(server.id),
+        ),
+        const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Hide Muted Channels',
+          checked: widget.hideMutedChannels,
+          onTap: () => widget.onToggleHideMutedChannels(server.id),
+        ),
+        PikoMenuEntry(
+          label: isMuted ? 'Unmute Server' : 'Mute Server',
+          icon: isMuted
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_off_outlined,
+          onTap: () => widget.onToggleServerMuted(server.id),
+        ),
+        if (canManage) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Server Settings',
+            icon: Icons.settings_outlined,
+            onTap: () => ServerSettingsDialog.show(
+              context: context,
+              server: server,
+              onSave: (name, desc) => widget.onUpdateServerInfo(
+                server.id,
+                name: name,
+                description: desc,
+              ),
+              onGenerateInvite: () => widget.onInvitePeople(server.id),
+            ),
+          ),
+        ],
+        const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Copy Server ID',
+          icon: Icons.badge_outlined,
+          onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
+        ),
+        if (!isOwner)
+          PikoMenuEntry(
+            label: 'Leave Server',
+            icon: Icons.logout_rounded,
+            isDanger: true,
+            onTap: () => widget.onLeaveServer(server.id),
+          ),
+      ],
+    );
+  }
+
+  void _openChannelMenu(
+    BuildContext context,
+    YapinChannel channel,
+    Offset position,
+  ) {
+    final isFav = widget.favoriteChannelIds.contains(channel.id);
+    final isMuted = widget.state.mutedChannelIds.contains(channel.id);
+
+    showPikoPopoverMenu(
+      context: context,
+      position: position,
+      width: 224,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'Mark as read',
+          icon: Icons.done_all_rounded,
+          onTap: () => widget.onMarkChannelRead(channel.id),
+        ),
+        PikoMenuEntry(
+          label: isFav ? 'Remove from Favorites' : 'Add to Favorites',
+          icon: isFav ? Icons.star_rounded : Icons.star_border_rounded,
+          onTap: () => widget.onToggleFavorite(channel.id),
+        ),
+        PikoMenuEntry(
+          label: isMuted ? 'Unmute channel' : 'Mute channel',
+          icon: isMuted
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_off_outlined,
+          onTap: () => widget.onToggleChannelMuted(channel.id),
+        ),
+        const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Copy channel ID',
+          icon: Icons.badge_outlined,
+          onTap: () => Clipboard.setData(ClipboardData(text: channel.id)),
+        ),
+      ],
+    );
+  }
+
   Widget _buildServerView(BuildContext context, YapinServer? server) {
     if (server == null) {
       return _buildDmsView(context);
     }
     return Column(
       children: <Widget>[
-        _ServerBannerHeader(server: server),
+        _ServerBannerHeader(
+          server: server,
+          onOpenMenu: (pos) => _openServerDropdown(context, server, pos),
+        ),
         Expanded(child: _buildServerChannels(context, server.id)),
       ],
     );
@@ -226,7 +366,10 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
 
   Widget _buildServerChannels(BuildContext context, String serverId) {
     final colors = context.pikoColors;
-    final channels = widget.state.channelsForServer(serverId);
+    final channels = widget.state.channelsForServer(serverId).where((c) {
+      return !widget.hideMutedChannels ||
+          !widget.state.mutedChannelIds.contains(c.id);
+    }).toList();
     final categories = widget.state.categoriesForServer(serverId);
     final uncategorized =
         channels.where((c) => c.categoryId == null).toList();
@@ -308,6 +451,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       selected: selected,
       unreadCount: unread,
       isVoice: channel.isVoice,
+      muted: widget.state.mutedChannelIds.contains(channel.id),
       leading: Icon(
         channel.isVoice
             ? Icons.volume_up_rounded
@@ -322,14 +466,20 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
             : (unread > 0 ? colors.textSecondary : colors.textMuted),
       ),
       onTap: () => widget.onSelectChannel(channel.id),
+      onSecondaryTapDown: (d) =>
+          _openChannelMenu(context, channel, d.globalPosition),
     );
   }
 }
 
 class _ServerBannerHeader extends StatelessWidget {
-  const _ServerBannerHeader({required this.server});
+  const _ServerBannerHeader({
+    required this.server,
+    required this.onOpenMenu,
+  });
 
   final YapinServer server;
+  final ValueChanged<Offset> onOpenMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -337,41 +487,58 @@ class _ServerBannerHeader extends StatelessWidget {
     final bannerUrl =
         YapinMediaUrlBuilder.resolve('banners', server.bannerPath);
 
-    final headerRow = Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        children: <Widget>[
-          if (server.isPartner) ...<Widget>[
-            const PartnerHomeBadge(size: 16),
-            const SizedBox(width: 6),
-          ],
-          Expanded(
-            child: Text(
-              server.name,
-              style: TextStyle(
-                color: bannerUrl != null ? Colors.white : colors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                shadows: bannerUrl != null
-                    ? const <Shadow>[
-                        Shadow(
-                          color: Color(0x99000000),
-                          blurRadius: 6,
-                          offset: Offset(0, 1),
-                        ),
-                      ]
-                    : null,
-              ),
-              overflow: TextOverflow.ellipsis,
+    final headerRow = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Builder(
+        builder: (headerCtx) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            final box = headerCtx.findRenderObject() as RenderBox?;
+            final origin = box != null
+                ? box.localToGlobal(Offset(8, box.size.height))
+                : const Offset(72, 86);
+            onOpenMenu(origin);
+          },
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: <Widget>[
+                if (server.isPartner) ...<Widget>[
+                  const PartnerHomeBadge(size: 16),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(
+                    server.name,
+                    style: TextStyle(
+                      color:
+                          bannerUrl != null ? Colors.white : colors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      shadows: bannerUrl != null
+                          ? const <Shadow>[
+                              Shadow(
+                                color: Color(0x99000000),
+                                blurRadius: 6,
+                                offset: Offset(0, 1),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color:
+                      bannerUrl != null ? Colors.white : colors.textSecondary,
+                ),
+              ],
             ),
           ),
-          Icon(
-            Icons.keyboard_arrow_down_rounded,
-            size: 18,
-            color: bannerUrl != null ? Colors.white : colors.textSecondary,
-          ),
-        ],
+        ),
       ),
     );
 
@@ -429,8 +596,10 @@ class _ChannelRow extends StatefulWidget {
     required this.selected,
     required this.unreadCount,
     required this.isVoice,
+    this.muted = false,
     required this.leading,
     required this.onTap,
+    this.onSecondaryTapDown,
   });
 
   final String label;
@@ -438,8 +607,10 @@ class _ChannelRow extends StatefulWidget {
   final bool selected;
   final int unreadCount;
   final bool isVoice;
+  final bool muted;
   final Widget leading;
   final VoidCallback onTap;
+  final GestureTapDownCallback? onSecondaryTapDown;
 
   @override
   State<_ChannelRow> createState() => _ChannelRowState();
@@ -456,7 +627,7 @@ class _ChannelRowState extends State<_ChannelRow> {
         : (_hovered ? colors.hoverBg : Colors.transparent);
     final fg = widget.selected || widget.unreadCount > 0 || _hovered
         ? colors.textPrimary
-        : colors.textSecondary;
+        : (widget.muted ? colors.textMuted : colors.textSecondary);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
@@ -467,6 +638,7 @@ class _ChannelRowState extends State<_ChannelRow> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
+          onSecondaryTapDown: widget.onSecondaryTapDown,
           child: Container(
             height: widget.subtitle != null ? 42 : 32,
             padding: const EdgeInsets.symmetric(horizontal: 8),

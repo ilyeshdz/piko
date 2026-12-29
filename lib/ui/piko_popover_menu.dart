@@ -11,6 +11,8 @@ class PikoMenuEntry {
     this.leadingWidget,
     this.shortcuts = const <String>[],
     this.hasSubmenu = false,
+    this.submenuEntries,
+    this.checked,
     this.isDanger = false,
     this.isDivider = false,
     this.onTap,
@@ -22,6 +24,8 @@ class PikoMenuEntry {
         leadingWidget = null,
         shortcuts = const <String>[],
         hasSubmenu = false,
+        submenuEntries = null,
+        checked = null,
         isDanger = false,
         isDivider = true,
         onTap = null;
@@ -31,6 +35,8 @@ class PikoMenuEntry {
   final Widget? leadingWidget;
   final List<String> shortcuts;
   final bool hasSubmenu;
+  final List<PikoMenuEntry>? submenuEntries;
+  final bool? checked;
   final bool isDanger;
   final bool isDivider;
   final VoidCallback? onTap;
@@ -75,8 +81,9 @@ class PikoPopoverSurface extends StatelessWidget {
   }
 }
 
-/// Renders a list of [PikoMenuEntry] rows for floating popover and context menus.
-class PikoMenuList extends StatelessWidget {
+/// Renders a list of [PikoMenuEntry] rows with optional nested submenu view
+/// (`< More`) and checkbox indicators for floating popover and context menus.
+class PikoMenuList extends StatefulWidget {
   const PikoMenuList({
     super.key,
     required this.entries,
@@ -87,13 +94,58 @@ class PikoMenuList extends StatelessWidget {
   final VoidCallback? onItemSelected;
 
   @override
+  State<PikoMenuList> createState() => _PikoMenuListState();
+}
+
+class _PikoMenuListState extends State<PikoMenuList> {
+  final List<(String, List<PikoMenuEntry>)> _stack =
+      <(String, List<PikoMenuEntry>)>[];
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final activeTitle = _stack.isEmpty ? null : _stack.last.$1;
+    final activeEntries = _stack.isEmpty ? widget.entries : _stack.last.$2;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (final entry in entries)
+        if (activeTitle != null) ...<Widget>[
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _stack.removeLast()),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.chevron_left_rounded,
+                      size: 18,
+                      color: colors.textSecondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      activeTitle,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 6),
+            child: Divider(height: 1, color: colors.border),
+          ),
+        ],
+        for (final entry in activeEntries)
           if (entry.isDivider)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
@@ -103,7 +155,14 @@ class PikoMenuList extends StatelessWidget {
             _MenuRow(
               entry: entry,
               onPressed: () {
-                onItemSelected?.call();
+                if (entry.submenuEntries != null &&
+                    entry.submenuEntries!.isNotEmpty) {
+                  setState(
+                    () => _stack.add((entry.label, entry.submenuEntries!)),
+                  );
+                  return;
+                }
+                widget.onItemSelected?.call();
                 entry.onTap?.call();
               },
             ),
@@ -136,11 +195,16 @@ class _MenuRowState extends State<_MenuRow> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: widget.onPressed,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
-            color: _hovered ? colors.hoverBg : Colors.transparent,
+            color: _hovered
+                ? (entry.isDanger
+                    ? colors.danger.withValues(alpha: 0.14)
+                    : colors.hoverBg)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(PikoRadii.sm),
           ),
           child: Row(
@@ -179,13 +243,35 @@ class _MenuRowState extends State<_MenuRow> {
                   ],
                 ),
               ),
-              if (entry.icon != null)
+              if (entry.checked != null)
+                Container(
+                  width: 17,
+                  height: 17,
+                  decoration: BoxDecoration(
+                    color: entry.checked! ? colors.accent : Colors.transparent,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color:
+                          entry.checked! ? colors.accent : colors.borderStrong,
+                    ),
+                  ),
+                  child: entry.checked!
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 13,
+                          color: Colors.white,
+                        )
+                      : null,
+                )
+              else if (entry.icon != null)
                 Icon(
                   entry.icon,
                   size: 16,
                   color: entry.isDanger ? colors.danger : colors.textSecondary,
                 ),
-              if (entry.hasSubmenu)
+              if (entry.hasSubmenu ||
+                  (entry.submenuEntries != null &&
+                      entry.submenuEntries!.isNotEmpty))
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 17,
@@ -220,7 +306,7 @@ Future<void> showPikoPopoverMenu({
         children: <Widget>[
           Positioned(
             left: left,
-            top: anchorBottom ? null : position.dy.clamp(38.0, size.height - 220),
+            top: anchorBottom ? null : position.dy.clamp(38.0, size.height - 290),
             bottom: anchorBottom
                 ? (size.height - position.dy).clamp(16.0, size.height - 48)
                 : null,

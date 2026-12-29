@@ -149,3 +149,54 @@ class ChannelCategory {
     );
   }
 }
+
+/// Backend-persisted server folder from Yapin's `user_server_folders` table.
+class YapinServerFolder {
+  const YapinServerFolder({
+    required this.id,
+    this.name,
+    this.color,
+    required this.serverIds,
+  });
+
+  final String id;
+  final String? name;
+  final String? color;
+  final List<String> serverIds;
+
+  YapinServerFolder copyWith({
+    String? name,
+    String? color,
+    List<String>? serverIds,
+  }) {
+    return YapinServerFolder(
+      id: id,
+      name: name ?? this.name,
+      color: color ?? this.color,
+      serverIds: serverIds ?? this.serverIds,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'name': name,
+      'color': color,
+      'servers': serverIds,
+    };
+  }
+
+  factory YapinServerFolder.fromJson(Map<String, dynamic> json) {
+    final rawServers = json['servers'];
+    return YapinServerFolder(
+      id: (json['id'] ?? '').toString(),
+      name: json['name'] is String && (json['name'] as String).trim().isNotEmpty
+          ? (json['name'] as String).trim()
+          : null,
+      color: json['color'] is String ? json['color'] as String : null,
+      serverIds: rawServers is List
+          ? rawServers.whereType<String>().toList()
+          : const <String>[],
+    );
+  }
+}

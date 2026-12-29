@@ -191,6 +191,53 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<void> noteDevice(String deviceId) async {}
 
+  List<YapinServerFolder> savedFolders = <YapinServerFolder>[];
+  final Set<String> mutedServers = <String>{};
+  final Set<String> mutedChannels = <String>{};
+
+  @override
+  Future<List<YapinServerFolder>> fetchServerFolders() async => savedFolders;
+
+  @override
+  Future<void> saveServerFolders(List<YapinServerFolder> folders) async {
+    savedFolders = List<YapinServerFolder>.from(folders);
+  }
+
+  @override
+  Future<void> saveServerOrder(List<String> serverIds) async {}
+
+  @override
+  Future<String> getOrCreateServerInvite(String serverId) async =>
+      'https://www.yapin.gg/invite/testcode';
+
+  @override
+  Future<void> setChannelMuted(String channelId, bool muted) async {
+    if (muted) {
+      mutedChannels.add(channelId);
+    } else {
+      mutedChannels.remove(channelId);
+    }
+  }
+
+  @override
+  Future<void> setServerMuted(String serverId, bool muted) async {
+    if (muted) {
+      mutedServers.add(serverId);
+    } else {
+      mutedServers.remove(serverId);
+    }
+  }
+
+  @override
+  Future<void> leaveServer(String serverId) async {}
+
+  @override
+  Future<void> updateServerInfo(
+    String serverId, {
+    String? name,
+    String? description,
+  }) async {}
+
   @override
   Stream<RealtimeEvent> get liveEvents => eventCtrl.stream;
 
@@ -513,5 +560,37 @@ void main() {
     state = container.read(workspaceControllerProvider);
     expect(state.presenceByUser['u-me'], 'dnd');
     expect(fakeRepo.sentPresences, <String>['online', 'dnd']);
+  });
+
+  test('supports server folders, muting, and markServerRead', () async {
+    final fakeRepo = _FakeWorkspaceRepo();
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+    final ctrl = container.read(workspaceControllerProvider.notifier);
+
+    await ctrl.addServerToFolder('s1', newFolderName: 'My Folder');
+    expect(container.read(workspaceControllerProvider).serverFolders, hasLength(1));
+    expect(fakeRepo.savedFolders.single.name, 'My Folder');
+
+    await ctrl.removeServerFromFolder('s1');
+    expect(container.read(workspaceControllerProvider).serverFolders, isEmpty);
+
+    await ctrl.toggleChannelMuted('c2');
+    expect(container.read(workspaceControllerProvider).mutedChannelIds, contains('c2'));
+    await ctrl.toggleServerMuted('s1');
+    expect(container.read(workspaceControllerProvider).mutedServerIds, contains('s1'));
+    expect(container.read(workspaceControllerProvider).unreadCountForServer('s1'), 0);
+
+    await ctrl.markServerRead('s1');
+    expect(container.read(workspaceControllerProvider).unreadByChannel, isEmpty);
   });
 }

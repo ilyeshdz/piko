@@ -1,14 +1,20 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
+import '../widgets/message_formatters.dart';
 import '../workspace_state.dart';
 
 class ServerRail extends StatelessWidget {
   const ServerRail({
     super.key,
     required this.servers,
+    required this.folders,
+    required this.openFolderIds,
+    required this.mutedServerIds,
+    required this.currentUserId,
     required this.navSection,
     required this.activeServerId,
     required this.unreadForServer,
@@ -18,9 +24,22 @@ class ServerRail extends StatelessWidget {
     required this.onSelectDms,
     required this.onSelectFavorites,
     required this.onSelectServer,
+    required this.onToggleFolder,
+    required this.onMarkServerRead,
+    required this.onJumpToUnread,
+    required this.onInvitePeople,
+    required this.onToggleMuteServer,
+    required this.onAddToFolder,
+    required this.onRemoveFromFolder,
+    required this.onResetServerOrder,
+    required this.onLeaveServer,
   });
 
   final List<YapinServer> servers;
+  final List<YapinServerFolder> folders;
+  final Set<String> openFolderIds;
+  final Set<String> mutedServerIds;
+  final String currentUserId;
   final WorkspaceNavSection navSection;
   final String? activeServerId;
   final int Function(String serverId) unreadForServer;
@@ -30,10 +49,142 @@ class ServerRail extends StatelessWidget {
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
   final ValueChanged<String> onSelectServer;
+  final ValueChanged<String> onToggleFolder;
+  final ValueChanged<String> onMarkServerRead;
+  final ValueChanged<String> onJumpToUnread;
+  final ValueChanged<String> onInvitePeople;
+  final ValueChanged<String> onToggleMuteServer;
+  final void Function(String serverId, {String? folderId, String? newFolderName})
+      onAddToFolder;
+  final ValueChanged<String> onRemoveFromFolder;
+  final VoidCallback onResetServerOrder;
+  final ValueChanged<String> onLeaveServer;
+
+  void _openServerMenu(BuildContext context, YapinServer server, Offset pos) {
+    final isMuted = mutedServerIds.contains(server.id);
+    final isOwner = server.ownerId == currentUserId;
+    final inFolder = folders.any((f) => f.serverIds.contains(server.id));
+
+    final folderChoices = <PikoMenuEntry>[
+      for (final f in folders)
+        PikoMenuEntry(
+          label: 'Move to ${f.name ?? 'Folder'}',
+          icon: Icons.folder_outlined,
+          onTap: () => onAddToFolder(server.id, folderId: f.id),
+        ),
+      PikoMenuEntry(
+        label: 'New folder',
+        icon: Icons.create_new_folder_outlined,
+        onTap: () => onAddToFolder(
+          server.id,
+          newFolderName: '${server.initials} Folder',
+        ),
+      ),
+      if (inFolder)
+        PikoMenuEntry(
+          label: 'Remove from folder',
+          icon: Icons.folder_off_outlined,
+          onTap: () => onRemoveFromFolder(server.id),
+        ),
+      const PikoMenuEntry.divider(),
+      PikoMenuEntry(
+        label: 'Reset server order',
+        icon: Icons.refresh_rounded,
+        onTap: onResetServerOrder,
+      ),
+      PikoMenuEntry(
+        label: 'Copy server ID',
+        icon: Icons.badge_outlined,
+        onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
+      ),
+    ];
+
+    showPikoPopoverMenu(
+      context: context,
+      position: pos,
+      width: 224,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'Mark as read',
+          icon: Icons.done_all_rounded,
+          onTap: () => onMarkServerRead(server.id),
+        ),
+        PikoMenuEntry(
+          label: 'Jump to unread',
+          icon: Icons.arrow_forward_rounded,
+          onTap: () => onJumpToUnread(server.id),
+        ),
+        const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Invite people',
+          icon: Icons.link_rounded,
+          onTap: () => onInvitePeople(server.id),
+        ),
+        PikoMenuEntry(
+          label: isMuted ? 'Unmute server' : 'Mute server',
+          icon: isMuted
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_off_outlined,
+          onTap: () => onToggleMuteServer(server.id),
+        ),
+        PikoMenuEntry(
+          label: 'More',
+          hasSubmenu: true,
+          submenuEntries: folderChoices,
+        ),
+        if (!isOwner) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Leave server',
+            icon: Icons.logout_rounded,
+            isDanger: true,
+            onTap: () => onLeaveServer(server.id),
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<_RailItem> _buildItems() {
+    final byId = <String, YapinServer>{
+      for (final s in servers) s.id: s,
+    };
+    final folderByServer = <String, YapinServerFolder>{};
+    for (final f in folders) {
+      for (final sid in f.serverIds) {
+        if (byId.containsKey(sid)) {
+          folderByServer[sid] = f;
+        }
+      }
+    }
+
+    final emittedFolders = <String>{};
+    final items = <_RailItem>[];
+    for (final s in servers) {
+      final folder = folderByServer[s.id];
+      if (folder == null) {
+        items.add(_RailItem.server(s));
+        continue;
+      }
+      if (emittedFolders.add(folder.id)) {
+        final members = folder.serverIds
+            .map((id) => byId[id])
+            .whereType<YapinServer>()
+            .toList();
+        if (members.length == 1) {
+          items.add(_RailItem.server(members.first));
+        } else if (members.isNotEmpty) {
+          items.add(_RailItem.folder(folder, members));
+        }
+      }
+    }
+    return items;
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final items = _buildItems();
 
     return Container(
       width: 64,
@@ -81,56 +232,29 @@ class ServerRail extends StatelessWidget {
           Expanded(
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 2),
-              itemCount: servers.length,
+              itemCount: items.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
-                final server = servers[index];
-                final selected = navSection == WorkspaceNavSection.server &&
-                    activeServerId == server.id;
-                final iconUrl =
-                    YapinMediaUrlBuilder.resolve('icons', server.iconPath);
-                return _RailTile(
-                  tooltip: server.name,
-                  tooltipLeading:
-                      server.isPartner ? const PartnerHomeBadge() : null,
-                  selected: selected,
-                  unreadCount: unreadForServer(server.id),
-                  onTap: () => onSelectServer(server.id),
-                  child: iconUrl != null
-                      ? ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(selected ? 13 : 21),
-                          child: Image.network(
-                            iconUrl,
-                            width: 42,
-                            height: 42,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Center(
-                              child: Text(
-                                server.initials,
-                                style: TextStyle(
-                                  color: selected
-                                      ? Colors.white
-                                      : colors.textPrimary,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                        )
-                      : Center(
-                          child: Text(
-                            server.initials,
-                            style: TextStyle(
-                              color:
-                                  selected ? Colors.white : colors.textPrimary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                );
+                final item = items[index];
+                if (item.folder != null) {
+                  final folder = item.folder!;
+                  final members = item.folderServers!;
+                  final isOpen = openFolderIds.contains(folder.id);
+                  return _FolderTile(
+                    folder: folder,
+                    servers: members,
+                    isOpen: isOpen,
+                    navSection: navSection,
+                    activeServerId: activeServerId,
+                    unreadForServer: unreadForServer,
+                    onToggle: () => onToggleFolder(folder.id),
+                    onSelectServer: onSelectServer,
+                    onSecondaryTapServer: (server, pos) =>
+                        _openServerMenu(context, server, pos),
+                  );
+                }
+                final server = item.server!;
+                return _buildServerTile(context, server);
               },
             ),
           ),
@@ -159,6 +283,217 @@ class ServerRail extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildServerTile(BuildContext context, YapinServer server) {
+    final colors = context.pikoColors;
+    final selected =
+        navSection == WorkspaceNavSection.server && activeServerId == server.id;
+    final iconUrl = YapinMediaUrlBuilder.resolve('icons', server.iconPath);
+
+    return _RailTile(
+      tooltip: server.name,
+      tooltipLeading: server.isPartner ? const PartnerHomeBadge() : null,
+      selected: selected,
+      unreadCount: unreadForServer(server.id),
+      onTap: () => onSelectServer(server.id),
+      onSecondaryTapDown: (d) =>
+          _openServerMenu(context, server, d.globalPosition),
+      child: iconUrl != null
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(selected ? 13 : 21),
+              child: Image.network(
+                iconUrl,
+                width: 42,
+                height: 42,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Center(
+                  child: Text(
+                    server.initials,
+                    style: TextStyle(
+                      color: selected ? Colors.white : colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : Center(
+              child: Text(
+                server.initials,
+                style: TextStyle(
+                  color: selected ? Colors.white : colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _RailItem {
+  const _RailItem.server(this.server)
+      : folder = null,
+        folderServers = null;
+
+  const _RailItem.folder(this.folder, this.folderServers) : server = null;
+
+  final YapinServer? server;
+  final YapinServerFolder? folder;
+  final List<YapinServer>? folderServers;
+}
+
+class _FolderTile extends StatelessWidget {
+  const _FolderTile({
+    required this.folder,
+    required this.servers,
+    required this.isOpen,
+    required this.navSection,
+    required this.activeServerId,
+    required this.unreadForServer,
+    required this.onToggle,
+    required this.onSelectServer,
+    required this.onSecondaryTapServer,
+  });
+
+  final YapinServerFolder folder;
+  final List<YapinServer> servers;
+  final bool isOpen;
+  final WorkspaceNavSection navSection;
+  final String? activeServerId;
+  final int Function(String serverId) unreadForServer;
+  final VoidCallback onToggle;
+  final ValueChanged<String> onSelectServer;
+  final void Function(YapinServer server, Offset pos) onSecondaryTapServer;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final tint = parseHexColor(folder.color) ?? colors.accent;
+    final totalUnread =
+        servers.fold<int>(0, (sum, s) => sum + unreadForServer(s.id));
+
+    if (!isOpen) {
+      return PikoTooltip(
+        label: folder.name ?? 'Folder',
+        direction: PikoTooltipDirection.right,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: onToggle,
+            child: SizedBox(
+              height: 44,
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  Container(
+                    width: 42,
+                    height: 42,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: tint.withValues(alpha: 0.45)),
+                    ),
+                    child: Wrap(
+                      spacing: 2,
+                      runSpacing: 2,
+                      children: <Widget>[
+                        for (final s in servers.take(4))
+                          Container(
+                            width: 15,
+                            height: 15,
+                            decoration: BoxDecoration(
+                              color: colors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              s.initials.substring(0, 1),
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (totalUnread > 0)
+                    Positioned(
+                      right: 6,
+                      bottom: 0,
+                      child: IgnorePointer(
+                        child: PikoUnreadBadge(count: totalUnread),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: <Widget>[
+          PikoTooltip(
+            label: folder.name ?? 'Folder',
+            direction: PikoTooltipDirection.right,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: onToggle,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Icon(
+                    Icons.folder_outlined,
+                    size: 20,
+                    color: tint,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          for (final s in servers) ...<Widget>[
+            const SizedBox(height: 6),
+            _RailTile(
+              tooltip: s.name,
+              tooltipLeading: s.isPartner ? const PartnerHomeBadge() : null,
+              selected: navSection == WorkspaceNavSection.server &&
+                  activeServerId == s.id,
+              unreadCount: unreadForServer(s.id),
+              onTap: () => onSelectServer(s.id),
+              onSecondaryTapDown: (d) =>
+                  onSecondaryTapServer(s, d.globalPosition),
+              child: Center(
+                child: Text(
+                  s.initials,
+                  style: TextStyle(
+                    color: (navSection == WorkspaceNavSection.server &&
+                            activeServerId == s.id)
+                        ? Colors.white
+                        : colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// Scalloped official / partner home badge shown on hover tooltips and headers.
@@ -176,7 +511,11 @@ class PartnerHomeBadge extends StatelessWidget {
         alignment: Alignment.center,
         children: <Widget>[
           Icon(Icons.verified_rounded, size: size, color: Colors.white),
-          Icon(Icons.home_rounded, size: size * 0.56, color: const Color(0xFF1A1D24)),
+          Icon(
+            Icons.home_rounded,
+            size: size * 0.56,
+            color: const Color(0xFF1A1D24),
+          ),
         ],
       ),
     );
@@ -192,6 +531,7 @@ class _RailTile extends StatefulWidget {
     required this.child,
     this.tooltipLeading,
     this.badgeText,
+    this.onSecondaryTapDown,
   });
 
   final String tooltip;
@@ -199,6 +539,7 @@ class _RailTile extends StatefulWidget {
   final bool selected;
   final int unreadCount;
   final VoidCallback onTap;
+  final GestureTapDownCallback? onSecondaryTapDown;
   final Widget child;
   final String? badgeText;
 
@@ -237,7 +578,8 @@ class _RailTileState extends State<_RailTile> {
                   width: 4,
                   height: pillHeight,
                   decoration: BoxDecoration(
-                    color: widget.selected ? Colors.white : colors.textSecondary,
+                    color:
+                        widget.selected ? Colors.white : colors.textSecondary,
                     borderRadius: const BorderRadius.horizontal(
                       right: Radius.circular(4),
                     ),
@@ -246,6 +588,7 @@ class _RailTileState extends State<_RailTile> {
               ),
               GestureDetector(
                 onTap: widget.onTap,
+                onSecondaryTapDown: widget.onSecondaryTapDown,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 140),
                   width: 42,
@@ -266,7 +609,7 @@ class _RailTileState extends State<_RailTile> {
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: colors.railBg, width: 1.5),
                       ),
                       child: PikoUnreadBadge(count: widget.unreadCount),

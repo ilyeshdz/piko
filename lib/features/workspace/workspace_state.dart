@@ -34,6 +34,8 @@ class WorkspaceState {
     this.unreadBannerByChannel = const <String, int>{},
     this.mentionsByChannel = const <String, int>{},
     this.mutedChannelIds = const <String>{},
+    this.mutedServerIds = const <String>{},
+    this.serverFolders = const <YapinServerFolder>[],
     this.activeServerId,
     this.activeChannelId,
     this.messagesByChannel = const <String, List<YapinMessage>>{},
@@ -69,6 +71,8 @@ class WorkspaceState {
   final Map<String, int> unreadBannerByChannel;
   final Map<String, int> mentionsByChannel;
   final Set<String> mutedChannelIds;
+  final Set<String> mutedServerIds;
+  final List<YapinServerFolder> serverFolders;
 
   final String? activeServerId;
   final String? activeChannelId;
@@ -199,6 +203,7 @@ class WorkspaceState {
   }
 
   int unreadCountForServer(String serverId) {
+    if (mutedServerIds.contains(serverId)) return 0;
     var total = 0;
     for (final c in channels) {
       if (c.serverId == serverId && !mutedChannelIds.contains(c.id)) {
@@ -206,6 +211,21 @@ class WorkspaceState {
       }
     }
     return total;
+  }
+
+  bool isOwnerOrAdmin(String serverId) {
+    for (final s in servers) {
+      if (s.id == serverId && s.ownerId == currentUserId) return true;
+    }
+    for (final r in rolesForMember(serverId, currentUserId)) {
+      final lower = r.name.toLowerCase();
+      if (lower.contains('owner') ||
+          lower.contains('admin') ||
+          lower.contains('staff')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   int get unreadCountForDms {
@@ -261,6 +281,8 @@ class WorkspaceState {
     Map<String, int>? unreadBannerByChannel,
     Map<String, int>? mentionsByChannel,
     Set<String>? mutedChannelIds,
+    Set<String>? mutedServerIds,
+    List<YapinServerFolder>? serverFolders,
     Object? activeServerId = _sentinel,
     Object? activeChannelId = _sentinel,
     Map<String, List<YapinMessage>>? messagesByChannel,
@@ -297,6 +319,8 @@ class WorkspaceState {
           unreadBannerByChannel ?? this.unreadBannerByChannel,
       mentionsByChannel: mentionsByChannel ?? this.mentionsByChannel,
       mutedChannelIds: mutedChannelIds ?? this.mutedChannelIds,
+      mutedServerIds: mutedServerIds ?? this.mutedServerIds,
+      serverFolders: serverFolders ?? this.serverFolders,
       activeServerId: identical(activeServerId, _sentinel)
           ? this.activeServerId
           : activeServerId as String?,

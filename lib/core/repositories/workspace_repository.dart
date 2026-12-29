@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:uuid/uuid.dart';
 
@@ -62,6 +63,18 @@ abstract class WorkspaceRepository {
 
   Future<void> markRead(String channelId);
   Future<void> noteDevice(String deviceId);
+  Future<List<YapinServerFolder>> fetchServerFolders();
+  Future<void> saveServerFolders(List<YapinServerFolder> folders);
+  Future<void> saveServerOrder(List<String> serverIds);
+  Future<String> getOrCreateServerInvite(String serverId);
+  Future<void> setChannelMuted(String channelId, bool muted);
+  Future<void> setServerMuted(String serverId, bool muted);
+  Future<void> leaveServer(String serverId);
+  Future<void> updateServerInfo(
+    String serverId, {
+    String? name,
+    String? description,
+  });
 
   Stream<RealtimeEvent> get liveEvents;
   Stream<RealtimeConnectionState> get connectionStates;
@@ -377,6 +390,146 @@ class LiveYapinRepository implements WorkspaceRepository {
     await httpClient.rpc(
       'note_device',
       params: <String, dynamic>{'p_dev': deviceId},
+    );
+  }
+
+  @override
+  Future<List<YapinServerFolder>> fetchServerFolders() async {
+    final raw = await httpClient.restGet(
+      'user_server_folders',
+      queryParameters: <String, dynamic>{
+        'select': 'folders',
+        'user_id': 'eq.$currentUserId',
+        'limit': '1',
+      },
+    );
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      final foldersRaw = (raw.first as Map)['folders'];
+      if (foldersRaw is List) {
+        return foldersRaw
+            .whereType<Map>()
+            .map((e) => YapinServerFolder.fromJson(Map<String, dynamic>.from(e)))
+            .where((f) => f.id.isNotEmpty && f.serverIds.isNotEmpty)
+            .toList();
+      }
+    }
+    return const <YapinServerFolder>[];
+  }
+
+  @override
+  Future<void> saveServerFolders(List<YapinServerFolder> folders) async {
+    await httpClient.restPost(
+      'user_server_folders',
+      body: <String, dynamic>{
+        'user_id': currentUserId,
+        'folders': folders.map((f) => f.toJson()).toList(),
+      },
+      headers: const <String, String>{
+        'Prefer': 'resolution=merge-duplicates,return=minimal',
+      },
+    );
+  }
+
+  @override
+  Future<void> saveServerOrder(List<String> serverIds) async {
+    await httpClient.restPatch(
+      'profiles',
+      body: <String, dynamic>{'server_order': serverIds},
+      queryParameters: <String, dynamic>{'id': 'eq.$currentUserId'},
+      headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+  }
+
+  @override
+  Future<String> getOrCreateServerInvite(String serverId) async {
+    final existing = await httpClient.restGet(
+      'invites',
+      queryParameters: <String, dynamic>{
+        'select': 'code',
+        'server_id': 'eq.$serverId',
+        'limit': '1',
+      },
+    );
+    if (existing is List && existing.isNotEmpty && existing.first is Map) {
+      final code = (existing.first as Map)['code']?.toString();
+      if (code != null && code.isNotEmpty) {
+        return 'https://www.yapin.gg/invite/$code';
+      }
+    }
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    final rng = Random.secure();
+    final code = List<String>.generate(
+      8,
+      (_) => chars[rng.nextInt(chars.length)],
+    ).join();
+    await httpClient.restPost(
+      'invites',
+      body: <String, dynamic>{
+        'code': code,
+        'server_id': serverId,
+        'created_by': currentUserId,
+      },
+      headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+    return 'https://www.yapin.gg/invite/$code';
+  }
+
+  @override
+  Future<void> setChannelMuted(String channelId, bool muted) async {
+    await httpClient.rpc(
+      'set_muted',
+      params: <String, dynamic>{'cid': channelId, 'mute': muted},
+    );
+  }
+
+  @override
+  Future<void> setServerMuted(String serverId, bool muted) async {
+    if (muted) {
+      await httpClient.restPost(
+        'server_mutes',
+        body: <String, dynamic>{
+          'user_id': currentUserId,
+          'server_id': serverId,
+        },
+        headers: const <String, String>{
+          'Prefer': 'resolution=ignore-duplicates,return=minimal',
+        },
+      );
+    } else {
+      await httpClient.restDelete(
+        'server_mutes',
+        queryParameters: <String, dynamic>{
+          'user_id': 'eq.$currentUserId',
+          'server_id': 'eq.$serverId',
+        },
+      );
+    }
+  }
+
+  @override
+  Future<void> leaveServer(String serverId) async {
+    await httpClient.rpc(
+      'leave_server',
+      params: <String, dynamic>{'sid': serverId},
+    );
+  }
+
+  @override
+  Future<void> updateServerInfo(
+    String serverId, {
+    String? name,
+    String? description,
+  }) async {
+    final body = <String, dynamic>{
+      if (name != null) 'name': name.trim(),
+      if (description != null) 'description': description.trim(),
+    };
+    if (body.isEmpty) return;
+    await httpClient.restPatch(
+      'servers',
+      body: body,
+      queryParameters: <String, dynamic>{'id': 'eq.$serverId'},
+      headers: const <String, String>{'Prefer': 'return=minimal'},
     );
   }
 
@@ -1358,6 +1511,47 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<void> noteDevice(String deviceId) async {}
+
+  List<YapinServerFolder> _demoFolders = <YapinServerFolder>[
+    const YapinServerFolder(
+      id: 'fld-craft',
+      name: 'Craft',
+      color: '#4e5cf6',
+      serverIds: <String>['srv-design', 'srv-rust-audio'],
+    ),
+  ];
+
+  @override
+  Future<List<YapinServerFolder>> fetchServerFolders() async =>
+      List<YapinServerFolder>.from(_demoFolders);
+
+  @override
+  Future<void> saveServerFolders(List<YapinServerFolder> folders) async {
+    _demoFolders = List<YapinServerFolder>.from(folders);
+  }
+
+  @override
+  Future<void> saveServerOrder(List<String> serverIds) async {}
+
+  @override
+  Future<String> getOrCreateServerInvite(String serverId) async =>
+      'https://www.yapin.gg/invite/piko-demo';
+
+  @override
+  Future<void> setChannelMuted(String channelId, bool muted) async {}
+
+  @override
+  Future<void> setServerMuted(String serverId, bool muted) async {}
+
+  @override
+  Future<void> leaveServer(String serverId) async {}
+
+  @override
+  Future<void> updateServerInfo(
+    String serverId, {
+    String? name,
+    String? description,
+  }) async {}
 
   @override
   Stream<RealtimeEvent> get liveEvents => _events.stream;

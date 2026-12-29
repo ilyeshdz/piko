@@ -7,6 +7,7 @@ import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/channel.dart';
 import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
+import '../../core/models/server.dart';
 import '../../core/network/yapin_http_client.dart';
 import '../../core/realtime/realtime_models.dart';
 import '../../core/realtime/yapin_realtime_client.dart';
@@ -166,6 +167,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         unreadByChannel: payload.unreadByChannel,
         mentionsByChannel: payload.mentionsByChannel,
         mutedChannelIds: payload.mutedChannelIds,
+        mutedServerIds: payload.mutedServerIds,
         activeServerId: initialServerId,
         activeChannelId: initialChannelId,
       );
@@ -215,6 +217,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         });
       }
       unawaited(_refreshPresence(serverId: initialServerId, gen: gen));
+      unawaited(_loadServerFolders(gen));
 
       if (initialChannelId != null) {
         await loadMessages(initialChannelId);
@@ -341,6 +344,217 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       channelFilter: '',
       clearNotice: true,
     );
+  }
+
+  Future<void> _loadServerFolders(int gen) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      final folders = await repo.fetchServerFolders();
+      if (gen != _generation) return;
+      state = state.copyWith(serverFolders: folders);
+    } on Object {
+      // Folders may not be enabled for every account.
+    }
+  }
+
+  Future<void> markServerRead(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final unread = Map<String, int>.from(state.unreadByChannel);
+    final mentions = Map<String, int>.from(state.mentionsByChannel);
+    final targets = <String>[];
+    for (final c in state.channels) {
+      if (c.serverId == serverId && unread.containsKey(c.id)) {
+        unread.remove(c.id);
+        mentions.remove(c.id);
+        targets.add(c.id);
+      }
+    }
+    state = state.copyWith(
+      unreadByChannel: unread,
+      mentionsByChannel: mentions,
+    );
+    for (final cid in targets) {
+      unawaited(repo.markRead(cid).catchError((_) {}));
+    }
+  }
+
+  Future<void> jumpToFirstUnreadInServer(String serverId) async {
+    final first = state.channelsForServer(serverId).where((c) {
+      return c.isTextLike && (state.unreadByChannel[c.id] ?? 0) > 0;
+    }).firstOrNull;
+    if (first != null) {
+      await selectChannel(first.id);
+    } else {
+      await selectServer(serverId);
+    }
+  }
+
+  Future<void> toggleChannelMuted(String channelId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final next = Set<String>.from(state.mutedChannelIds);
+    final mute = !next.contains(channelId);
+    if (mute) {
+      next.add(channelId);
+    } else {
+      next.remove(channelId);
+    }
+    state = state.copyWith(mutedChannelIds: next);
+    try {
+      await repo.setChannelMuted(channelId, mute);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not update mute: $err');
+    }
+  }
+
+  Future<void> toggleServerMuted(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final next = Set<String>.from(state.mutedServerIds);
+    final mute = !next.contains(serverId);
+    if (mute) {
+      next.add(serverId);
+    } else {
+      next.remove(serverId);
+    }
+    state = state.copyWith(mutedServerIds: next);
+    try {
+      await repo.setServerMuted(serverId, mute);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not mute server: $err');
+    }
+  }
+
+  Future<String?> createServerInvite(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return null;
+    try {
+      final url = await repo.getOrCreateServerInvite(serverId);
+      state = state.copyWith(noticeMessage: 'Invite link ready: $url');
+      return url;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not create invite: $err');
+      return null;
+    }
+  }
+
+  Future<void> leaveServer(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      await repo.leaveServer(serverId);
+      final remaining = state.servers.where((s) => s.id != serverId).toList();
+      final nextSid =
+          state.activeServerId == serverId ? remaining.firstOrNull?.id : state.activeServerId;
+      state = state.copyWith(
+        servers: remaining,
+        channels: state.channels.where((c) => c.serverId != serverId).toList(),
+        activeServerId: nextSid,
+      );
+      if (nextSid != null) {
+        await selectServer(nextSid);
+      } else {
+        await selectServer(null);
+      }
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not leave server: $err');
+    }
+  }
+
+  Future<String?> updateServerInfo(
+    String serverId, {
+    required String name,
+    required String description,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.updateServerInfo(
+        serverId,
+        name: name,
+        description: description,
+      );
+      final updated = state.servers.map((s) {
+        return s.id == serverId ? s.copyWith(name: name, description: description) : s;
+      }).toList();
+      state = state.copyWith(servers: updated);
+      return null;
+    } on YapinApiException catch (err) {
+      return err.message;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<void> addServerToFolder(
+    String serverId, {
+    String? folderId,
+    String? newFolderName,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    // Remove server from any existing folder first.
+    final next = state.serverFolders
+        .map((f) => f.copyWith(
+              serverIds: f.serverIds.where((id) => id != serverId).toList(),
+            ))
+        .where((f) => f.serverIds.isNotEmpty)
+        .toList();
+
+    if (folderId != null) {
+      final idx = next.indexWhere((f) => f.id == folderId);
+      if (idx != -1) {
+        next[idx] = next[idx].copyWith(
+          serverIds: <String>[...next[idx].serverIds, serverId],
+        );
+      }
+    } else {
+      final id = 'fld_${_uuid.v4().replaceAll('-', '').substring(0, 8)}';
+      next.add(
+        YapinServerFolder(
+          id: id,
+          name: newFolderName ?? 'Folder',
+          color: '#4e5cf6',
+          serverIds: <String>[serverId],
+        ),
+      );
+    }
+    state = state.copyWith(serverFolders: next);
+    try {
+      await repo.saveServerFolders(next);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not save folders: $err');
+    }
+  }
+
+  Future<void> removeServerFromFolder(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final next = state.serverFolders
+        .map((f) => f.copyWith(
+              serverIds: f.serverIds.where((id) => id != serverId).toList(),
+            ))
+        .where((f) => f.serverIds.isNotEmpty)
+        .toList();
+    state = state.copyWith(serverFolders: next);
+    try {
+      await repo.saveServerFolders(next);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not update folders: $err');
+    }
+  }
+
+  Future<void> resetServerOrder() async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      await repo.saveServerOrder(const <String>[]);
+      state = state.copyWith(noticeMessage: 'Server order reset.');
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not reset order: $err');
+    }
   }
 
   Future<void> openDmWithUser(String otherUserId) async {

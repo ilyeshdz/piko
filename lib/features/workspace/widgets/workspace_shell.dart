@@ -299,6 +299,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                     children: <Widget>[
                       ServerRail(
                         servers: state.servers,
+                        folders: state.serverFolders,
+                        openFolderIds: settings.openFolderIds,
+                        mutedServerIds: state.mutedServerIds,
+                        currentUserId: state.currentUserId,
                         navSection: state.navSection,
                         activeServerId: state.activeServerId,
                         unreadForServer: state.unreadCountForServer,
@@ -308,17 +312,63 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                         onSelectDms: () => controller.selectServer(null),
                         onSelectFavorites: controller.selectFavorites,
                         onSelectServer: (sid) => controller.selectServer(sid),
+                        onToggleFolder: settingsCtrl.toggleFolderOpen,
+                        onMarkServerRead: controller.markServerRead,
+                        onJumpToUnread: controller.jumpToFirstUnreadInServer,
+                        onInvitePeople: (sid) async {
+                          final url = await controller.createServerInvite(sid);
+                          if (url != null) {
+                            await Clipboard.setData(ClipboardData(text: url));
+                          }
+                        },
+                        onToggleMuteServer: controller.toggleServerMuted,
+                        onAddToFolder: (
+                          sid, {
+                          String? folderId,
+                          String? newFolderName,
+                        }) =>
+                            controller.addServerToFolder(
+                          sid,
+                          folderId: folderId,
+                          newFolderName: newFolderName,
+                        ),
+                        onRemoveFromFolder: controller.removeServerFromFolder,
+                        onResetServerOrder: controller.resetServerOrder,
+                        onLeaveServer: controller.leaveServer,
                       ),
                       Expanded(
                         child: ChannelSidebar(
                           state: state,
                           favoriteChannelIds: settings.favoriteChannelIds,
+                          hideMutedChannels: state.activeServerId != null &&
+                              settings.hideMutedChannelsServerIds
+                                  .contains(state.activeServerId),
                           onSelectChannel: (cid) => controller.selectChannel(
                             cid,
                             keepFavorites: state.navSection ==
                                 WorkspaceNavSection.favorites,
                           ),
                           onFilterChanged: controller.setChannelFilter,
+                          onToggleFavorite: settingsCtrl.toggleFavoriteChannel,
+                          onToggleChannelMuted: controller.toggleChannelMuted,
+                          onMarkChannelRead: controller.selectChannel,
+                          onMarkServerRead: controller.markServerRead,
+                          onToggleHideMutedChannels:
+                              settingsCtrl.toggleHideMutedChannels,
+                          onToggleServerMuted: controller.toggleServerMuted,
+                          onInvitePeople: (sid) =>
+                              controller.createServerInvite(sid),
+                          onLeaveServer: controller.leaveServer,
+                          onUpdateServerInfo: (
+                            sid, {
+                            required String name,
+                            required String description,
+                          }) =>
+                              controller.updateServerInfo(
+                            sid,
+                            name: name,
+                            description: description,
+                          ),
                         ),
                       ),
                     ],

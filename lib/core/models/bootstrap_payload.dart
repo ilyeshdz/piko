@@ -22,6 +22,7 @@ class BootstrapPayload {
     required this.unreadByChannel,
     required this.mentionsByChannel,
     required this.mutedChannelIds,
+    this.mutedServerIds = const <String>{},
     required this.featureFlags,
   });
 
@@ -39,6 +40,7 @@ class BootstrapPayload {
   final Map<String, int> unreadByChannel;
   final Map<String, int> mentionsByChannel;
   final Set<String> mutedChannelIds;
+  final Set<String> mutedServerIds;
   final Set<String> featureFlags;
 
   factory BootstrapPayload.fromJson(
@@ -202,6 +204,11 @@ class BootstrapPayload {
       if (row['muted'] == true) mutedChannelIds.add(cid);
     }
 
+    final mutedServerIds = <String>{};
+    if (json['server_mutes'] is List) {
+      mutedServerIds.addAll((json['server_mutes'] as List).whereType<String>());
+    }
+
     final featureFlags = <String>{};
     final rawFlags = json['flags'];
     if (rawFlags is Map) {
@@ -241,6 +248,7 @@ class BootstrapPayload {
       unreadByChannel: unreadByChannel,
       mentionsByChannel: mentionsByChannel,
       mutedChannelIds: mutedChannelIds,
+      mutedServerIds: mutedServerIds,
       featureFlags: featureFlags,
     );
   }
