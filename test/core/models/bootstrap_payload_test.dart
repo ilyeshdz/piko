@@ -109,6 +109,91 @@ void main() {
       expect(payload.mutedChannelIds, <String>{'c-1'});
       expect(payload.featureFlags, <String>{'api_hetzner', 'rt_binary'});
     });
+
+    test('unpacks boot_pack columnar {c, r, k, d} tables and sorts by server_order', () {
+      final payload = BootstrapPayload.fromJson(
+        <String, dynamic>{
+          'profiles': <String, dynamic>{
+            'c': <String>['id', 'username', 'display_name', 'server_order', 'badges'],
+            'r': <List<dynamic>>[
+              <dynamic>['u-me', 'kari', 'Kari', <String>['s-2', 's-1'], 0],
+              <dynamic>['u-2', 'alex', 'Alex', null, 1],
+            ],
+            'd': <String, dynamic>{
+              'badges': <List<String>>[
+                <String>['verified'],
+                <String>['bot'],
+              ],
+            },
+          },
+          'servers': <String, dynamic>{
+            'c': <String>['id', 'name', 'owner_id'],
+            'r': <List<dynamic>>[
+              <dynamic>['s-1', 'Alpha', 'u-me'],
+              <dynamic>['s-3', 'Gamma', 'u-2'],
+              <dynamic>['s-2', 'Beta', 'u-2'],
+            ],
+          },
+          'categories': <String, dynamic>{
+            'c': <String>['id', 'name', 'position'],
+            'k': <String, dynamic>{'server_id': 's-1'},
+            'r': <List<dynamic>>[
+              <dynamic>['cat-1', 'Main', 0],
+            ],
+          },
+          'channels': <String, dynamic>{
+            'c': <String>['id', 'name', 'position'],
+            'k': <String, dynamic>{'server_id': 's-1', 'kind': 'text'},
+            'r': <List<dynamic>>[
+              <dynamic>['c-1', 'general', 0],
+            ],
+          },
+          'dm_channels': <String, dynamic>{
+            'c': <String>['id', 'kind'],
+            'r': <List<dynamic>>[
+              <dynamic>['dm-1', 'dm'],
+            ],
+          },
+          'dm_members': <List<String>>[
+            <String>['dm-1', 'u-me'],
+            <String>['dm-1', 'u-2'],
+          ],
+          'roles': <String, dynamic>{
+            'c': <String>['id', 'name', 'color', 'position'],
+            'k': <String, dynamic>{'server_id': 's-1'},
+            'r': <List<dynamic>>[
+              <dynamic>['r-1', 'Staff', '#60A5FA', 10],
+            ],
+          },
+          'unread': <String, dynamic>{
+            'c': <String>['channel_id', 'unread', 'muted', 'mentions'],
+            'r': <List<dynamic>>[
+              <dynamic>['c-1', 4, false, 1],
+            ],
+          },
+          'flags': <String, dynamic>{
+            'c': <String>['key', 'mode'],
+            'r': <List<dynamic>>[
+              <dynamic>['boot_pack', 'everyone'],
+              <dynamic>['disabled_flag', 'off'],
+            ],
+          },
+        },
+        currentUserId: 'u-me',
+      );
+
+      expect(payload.profiles['u-me']?.badges, <String>['verified']);
+      expect(payload.profiles['u-2']?.badges, <String>['bot']);
+      // Mutating one row's cloned dictionary list should not corrupt others
+      expect(payload.servers.map((s) => s.id).toList(), <String>['s-2', 's-1', 's-3']);
+      expect(payload.categories.single.serverId, 's-1');
+      expect(payload.channels.single.kind, 'text');
+      expect(payload.dmChannels.single.id, 'dm-1');
+      expect(payload.rolesByServer['s-1']?.single.name, 'Staff');
+      expect(payload.unreadByChannel['c-1'], 4);
+      expect(payload.mentionsByChannel['c-1'], 1);
+      expect(payload.featureFlags, <String>{'boot_pack'});
+    });
   });
 
   group('ChannelMessagesPage', () {

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,30 +21,166 @@ import 'profile_popover.dart';
 import 'quick_switcher_dialog.dart';
 import 'server_rail.dart';
 
-class WorkspaceShell extends ConsumerWidget {
+class WorkspaceShell extends ConsumerStatefulWidget {
   const WorkspaceShell({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WorkspaceShell> createState() => _WorkspaceShellState();
+}
+
+class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
+  final FocusNode _searchFocusNode = FocusNode();
+  StreamSubscription<void>? _openSettingsSub;
+  bool _isQuickSwitcherOpen = false;
+  bool _isSettingsOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+    _openSettingsSub = ref
+        .read(windowBridgeProvider)
+        .onOpenSettings
+        .listen((_) => _toggleSettings());
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    _openSettingsSub?.cancel();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+
+    final isMacOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+    final primary = isMacOS
+        ? HardwareKeyboard.instance.isMetaPressed
+        : HardwareKeyboard.instance.isControlPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+    final key = event.logicalKey;
+
+    if (primary && !shift && !alt && key == LogicalKeyboardKey.keyK) {
+      _toggleQuickSwitcher();
+      return true;
+    }
+
+    if (primary && !shift && !alt && key == LogicalKeyboardKey.comma) {
+      _toggleSettings();
+      return true;
+    }
+
+    if (primary && shift && !alt && key == LogicalKeyboardKey.keyM) {
+      ref.read(settingsControllerProvider.notifier).toggleMicMuted();
+      return true;
+    }
+
+    if (primary && shift && !alt && key == LogicalKeyboardKey.keyD) {
+      ref.read(settingsControllerProvider.notifier).toggleDeafened();
+      return true;
+    }
+
+    if (primary && !shift && !alt && key == LogicalKeyboardKey.keyF) {
+      if (!_isQuickSwitcherOpen && !_isSettingsOpen) {
+        _searchFocusNode.requestFocus();
+        return true;
+      }
+      return false;
+    }
+
+    if (primary && !shift && !alt && !_isQuickSwitcherOpen && !_isSettingsOpen) {
+      const digits = <LogicalKeyboardKey>[
+        LogicalKeyboardKey.digit1,
+        LogicalKeyboardKey.digit2,
+        LogicalKeyboardKey.digit3,
+        LogicalKeyboardKey.digit4,
+        LogicalKeyboardKey.digit5,
+        LogicalKeyboardKey.digit6,
+        LogicalKeyboardKey.digit7,
+        LogicalKeyboardKey.digit8,
+        LogicalKeyboardKey.digit9,
+      ];
+      final digitIndex = digits.indexOf(key);
+      if (digitIndex != -1) {
+        final servers = ref.read(workspaceControllerProvider).servers;
+        if (digitIndex < servers.length) {
+          ref
+              .read(workspaceControllerProvider.notifier)
+              .selectServer(servers[digitIndex].id);
+          return true;
+        }
+      }
+    }
+
+    if (key == LogicalKeyboardKey.escape &&
+        !_isQuickSwitcherOpen &&
+        !_isSettingsOpen &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      final state = ref.read(workspaceControllerProvider);
+      final controller = ref.read(workspaceControllerProvider.notifier);
+      if (state.messageSearchQuery.isNotEmpty) {
+        controller.setMessageSearchQuery('');
+        return true;
+      }
+      if (state.noticeMessage != null) {
+        controller.dismissNotice();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  Future<void> _toggleQuickSwitcher() async {
+    if (_isQuickSwitcherOpen) {
+      Navigator.of(context, rootNavigator: true).maybePop();
+      return;
+    }
+    if (_isSettingsOpen) return;
+    _isQuickSwitcherOpen = true;
+    try {
+      await QuickSwitcherDialog.show(
+        context: context,
+        state: ref.read(workspaceControllerProvider),
+        onSelectChannel: (cid) =>
+            ref.read(workspaceControllerProvider.notifier).selectChannel(cid),
+        onSelectServer: (sid) =>
+            ref.read(workspaceControllerProvider.notifier).selectServer(sid),
+      );
+    } finally {
+      _isQuickSwitcherOpen = false;
+    }
+  }
+
+  Future<void> _toggleSettings([SettingsTab tab = SettingsTab.profile]) async {
+    if (_isSettingsOpen) {
+      Navigator.of(context, rootNavigator: true).maybePop();
+      return;
+    }
+    if (_isQuickSwitcherOpen) {
+      Navigator.of(context, rootNavigator: true).maybePop();
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted) return;
+    }
+    _isSettingsOpen = true;
+    try {
+      await SettingsModal.show(context, initialTab: tab);
+    } finally {
+      _isSettingsOpen = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(workspaceControllerProvider);
     final controller = ref.read(workspaceControllerProvider.notifier);
     final settings = ref.watch(settingsControllerProvider);
     final settingsCtrl = ref.read(settingsControllerProvider.notifier);
     final windowBridge = ref.read(windowBridgeProvider);
     final colors = context.pikoColors;
-
-    void openQuickSwitcher() {
-      QuickSwitcherDialog.show(
-        context: context,
-        state: ref.read(workspaceControllerProvider),
-        onSelectChannel: (cid) => controller.selectChannel(cid),
-        onSelectServer: (sid) => controller.selectServer(sid),
-      );
-    }
-
-    void openSettings([SettingsTab tab = SettingsTab.profile]) {
-      SettingsModal.show(context, initialTab: tab);
-    }
 
     void openMemberCard(String userId, Offset anchor) {
       final profile = state.profiles[userId];
@@ -61,7 +200,7 @@ class WorkspaceShell extends ConsumerWidget {
         anchor: anchor,
         onMessage: () {
           if (isSelf) {
-            openSettings(SettingsTab.profile);
+            _toggleSettings(SettingsTab.profile);
           } else {
             controller.openDmWithUser(userId);
           }
@@ -80,21 +219,10 @@ class WorkspaceShell extends ConsumerWidget {
           settingsCtrl.setPresenceStatus(st);
           controller.updateMyPresence(st);
         },
-        onEditProfile: () => openSettings(SettingsTab.profile),
+        onEditProfile: () => _toggleSettings(SettingsTab.profile),
         onSignOut: () => ref.read(authControllerProvider.notifier).signOut(),
       );
     }
-
-    final shortcuts = <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-          openQuickSwitcher,
-      const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
-          openSettings(SettingsTab.profile),
-      const SingleActivator(LogicalKeyboardKey.keyM, meta: true, shift: true):
-          settingsCtrl.toggleMicMuted,
-      const SingleActivator(LogicalKeyboardKey.keyD, meta: true, shift: true):
-          settingsCtrl.toggleDeafened,
-    };
 
     Widget body;
     if (state.isBootstrapping) {
@@ -162,8 +290,6 @@ class WorkspaceShell extends ConsumerWidget {
 
       body = Row(
         children: <Widget>[
-          // Left navigation stack (ServerRail + ChannelSidebar) with shared
-          // bottom user footer bar aligned cleanly with the rail and sidebar.
           SizedBox(
             width: 304,
             child: Column(
@@ -182,7 +308,7 @@ class WorkspaceShell extends ConsumerWidget {
                         onSelectDms: () => controller.selectServer(null),
                         onSelectFavorites: controller.selectFavorites,
                         onSelectServer: (sid) => controller.selectServer(sid),
-                        onOpenQuickSwitcher: openQuickSwitcher,
+                        onOpenQuickSwitcher: _toggleQuickSwitcher,
                       ),
                       Expanded(
                         child: ChannelSidebar(
@@ -205,7 +331,7 @@ class WorkspaceShell extends ConsumerWidget {
                   onTapProfile: openSelfCard,
                   onToggleMic: settingsCtrl.toggleMicMuted,
                   onToggleDeafen: settingsCtrl.toggleDeafened,
-                  onOpenSettings: () => openSettings(SettingsTab.profile),
+                  onOpenSettings: () => _toggleSettings(SettingsTab.profile),
                 ),
               ],
             ),
@@ -213,6 +339,7 @@ class WorkspaceShell extends ConsumerWidget {
           Expanded(
             child: ChatPane(
               state: state,
+              searchFocusNode: _searchFocusNode,
               isFavorite: isFavorite,
               compactMode: settings.compactMode,
               showTypingIndicators: settings.showTypingIndicators,
@@ -252,7 +379,7 @@ class WorkspaceShell extends ConsumerWidget {
               onSearchChanged: controller.setMessageSearchQuery,
               onDismissUnreadBanner: controller.dismissUnreadBanner,
               onAuthorTap: openMemberCard,
-              onOpenQuickSwitcher: openQuickSwitcher,
+              onOpenQuickSwitcher: _toggleQuickSwitcher,
               onTyping: controller.notifyTyping,
               onDismissNotice: controller.dismissNotice,
             ),
@@ -266,29 +393,23 @@ class WorkspaceShell extends ConsumerWidget {
       );
     }
 
-    return CallbackShortcuts(
-      bindings: shortcuts,
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          backgroundColor: colors.chatBg,
-          body: Column(
-            children: <Widget>[
-              PikoWindowTitleBar(
-                title: 'Piko',
-                onStartDragging: windowBridge.startDragging,
-                onDoubleTapZoom: windowBridge.zoom,
-              ),
-              Expanded(child: body),
-            ],
+    return Scaffold(
+      backgroundColor: colors.chatBg,
+      body: Column(
+        children: <Widget>[
+          PikoWindowTitleBar(
+            title: 'Piko',
+            onStartDragging: windowBridge.startDragging,
+            onDoubleTapZoom: windowBridge.zoom,
           ),
-        ),
+          Expanded(child: body),
+        ],
       ),
     );
   }
 }
 
-class _SharedUserFooterBar extends StatelessWidget {
+class _SharedUserFooterBar extends StatefulWidget {
   const _SharedUserFooterBar({
     required this.state,
     required this.settings,
@@ -306,15 +427,22 @@ class _SharedUserFooterBar extends StatelessWidget {
   final VoidCallback onOpenSettings;
 
   @override
+  State<_SharedUserFooterBar> createState() => _SharedUserFooterBarState();
+}
+
+class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
+  bool _profileHovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final profile = state.currentProfile;
+    final profile = widget.state.currentProfile;
     final avatarUrl =
         YapinMediaUrlBuilder.resolve('avatars', profile?.avatarPath);
 
     return Container(
-      height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: colors.footerBg,
         border: Border(
@@ -325,85 +453,108 @@ class _SharedUserFooterBar extends StatelessWidget {
       child: Row(
         children: <Widget>[
           Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(PikoRadii.sm),
-              onTap: onTapProfile,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                child: Row(
-                  children: <Widget>[
-                    PikoAvatar(
-                      initials: profile?.initials ?? 'P',
-                      imageUrl: avatarUrl,
-                      radius: 15,
-                      tint: parseHexColor(profile?.accentColor),
-                      presenceStatus: settings.presenceStatus,
-                      cutoutColor: colors.footerBg,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            profile?.effectiveName ?? 'Piko User',
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            profile?.customStatus?.isNotEmpty == true
-                                ? profile!.customStatus!
-                                : profile?.handle ?? '',
-                            style: TextStyle(
-                              color: colors.textMuted,
-                              fontSize: 11,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _profileHovered = true),
+              onExit: (_) => setState(() => _profileHovered = false),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onTapProfile,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 100),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color:
+                        _profileHovered ? colors.hoverBg : Colors.transparent,
+                    borderRadius: BorderRadius.circular(PikoRadii.sm),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      PikoAvatar(
+                        initials: profile?.initials ?? 'P',
+                        imageUrl: avatarUrl,
+                        radius: 15,
+                        tint: parseHexColor(profile?.accentColor),
+                        presenceStatus: widget.settings.presenceStatus,
+                        cutoutColor:
+                            _profileHovered ? colors.hoverBg : colors.footerBg,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              profile?.effectiveName ?? 'Piko User',
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              profile?.customStatus?.isNotEmpty == true
+                                  ? profile!.customStatus!
+                                  : profile?.handle ?? '',
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
           PikoIconButton(
-            icon: settings.micMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            tooltip:
-                settings.micMuted ? 'Unmute microphone' : 'Mute microphone',
+            icon: widget.settings.micMuted
+                ? Icons.mic_off_rounded
+                : Icons.mic_rounded,
+            tooltip: widget.settings.micMuted
+                ? 'Unmute microphone'
+                : 'Mute microphone',
             shortcuts: const <String>['⌘', '⇧', 'M'],
-            danger: settings.micMuted,
-            size: 29,
+            tooltipDirection: PikoTooltipDirection.top,
+            danger: widget.settings.micMuted,
+            size: 30,
             iconSize: 17,
-            onPressed: onToggleMic,
+            onPressed: widget.onToggleMic,
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 3),
           PikoIconButton(
-            icon: settings.deafened
+            icon: widget.settings.deafened
                 ? Icons.volume_off_rounded
                 : Icons.volume_up_rounded,
-            tooltip: settings.deafened ? 'Undeafen audio' : 'Deafen audio',
+            tooltip: widget.settings.deafened
+                ? 'Undeafen audio'
+                : 'Deafen audio',
             shortcuts: const <String>['⌘', '⇧', 'D'],
-            danger: settings.deafened,
-            size: 29,
+            tooltipDirection: PikoTooltipDirection.top,
+            danger: widget.settings.deafened,
+            size: 30,
             iconSize: 17,
-            onPressed: onToggleDeafen,
+            onPressed: widget.onToggleDeafen,
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 3),
           PikoIconButton(
             icon: Icons.settings_rounded,
             tooltip: 'User settings',
             shortcuts: const <String>['⌘', ','],
-            size: 29,
+            tooltipDirection: PikoTooltipDirection.top,
+            size: 30,
             iconSize: 17,
-            onPressed: onOpenSettings,
+            onPressed: widget.onOpenSettings,
           ),
         ],
       ),

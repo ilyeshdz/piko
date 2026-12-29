@@ -28,7 +28,8 @@ class YapinApiException implements Exception {
         '$message ${details ?? ''}',
       );
 
-  bool get isMissingFunction => code == 'PGRST202' || statusCode == 404;
+  bool get isMissingFunction =>
+      code == 'PGRST202' || code == '42883' || statusCode == 404;
 
   @override
   String toString() =>
@@ -55,6 +56,7 @@ class YapinHttpClient {
     this.webBaseUrl = YapinEndpoints.webBaseUrl,
     this.anonKey = YapinEndpoints.supabaseAnonKey,
     this.useHetznerProxy = true,
+    bool Function()? useHetznerProxyGetter,
   })  : _dio = dio ??
             Dio(
               BaseOptions(
@@ -68,12 +70,15 @@ class YapinHttpClient {
         // ignore: prefer_initializing_formals
         _refreshAccessToken = refreshAccessToken,
         // ignore: prefer_initializing_formals
-        _onMfaRequired = onMfaRequired;
+        _onMfaRequired = onMfaRequired,
+        // ignore: prefer_initializing_formals
+        _useHetznerProxyGetter = useHetznerProxyGetter;
 
   final Dio _dio;
   final AccessTokenGetter _getAccessToken;
   final AccessTokenRefresher _refreshAccessToken;
   final void Function()? _onMfaRequired;
+  final bool Function()? _useHetznerProxyGetter;
 
   final String supabaseUrl;
   final String hetznerApiUrl;
@@ -245,7 +250,8 @@ class YapinHttpClient {
     Map<String, dynamic>? queryParameters,
     required Map<String, String> headers,
   }) async {
-    final origins = useHetznerProxy && hetznerApiUrl != supabaseUrl
+    final proxyEnabled = _useHetznerProxyGetter?.call() ?? useHetznerProxy;
+    final origins = proxyEnabled && hetznerApiUrl != supabaseUrl
         ? <String>[hetznerApiUrl, supabaseUrl]
         : <String>[supabaseUrl];
 

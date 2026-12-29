@@ -7,6 +7,9 @@ class PikoInput extends StatelessWidget {
   const PikoInput({
     super.key,
     this.controller,
+    this.focusNode,
+    this.autofocus = false,
+    this.isDense = false,
     this.label,
     this.hintText,
     this.prefixIcon,
@@ -21,6 +24,9 @@ class PikoInput extends StatelessWidget {
   });
 
   final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final bool isDense;
   final String? label;
   final String? hintText;
   final IconData? prefixIcon;
@@ -38,28 +44,34 @@ class PikoInput extends StatelessWidget {
     final colors = context.pikoColors;
     final field = TextField(
       controller: controller,
+      focusNode: focusNode,
+      autofocus: autofocus,
       enabled: enabled,
       obscureText: obscureText,
       maxLines: obscureText ? 1 : maxLines,
       minLines: minLines,
       onChanged: onChanged,
       onSubmitted: onSubmitted,
+      textAlignVertical: TextAlignVertical.center,
       style: TextStyle(
         color: colors.textPrimary,
-        fontSize: monospace ? 12 : 13.5,
+        fontSize: monospace ? 12 : (isDense ? 12.5 : 13.5),
         fontFamily: monospace ? 'monospace' : null,
       ),
       decoration: InputDecoration(
+        isDense: isDense,
         hintText: hintText,
         fillColor: colors.searchBg,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 10,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: isDense ? 10 : 12,
+          vertical: isDense ? 7 : 10,
         ),
         prefixIcon: prefixIcon != null
-            ? Icon(prefixIcon, size: 16, color: colors.textMuted)
+            ? Icon(prefixIcon, size: isDense ? 15 : 16, color: colors.textMuted)
             : null,
+        prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
         suffixIcon: suffix,
+        suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 28),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(PikoRadii.md),
           borderSide: BorderSide(color: colors.borderStrong),

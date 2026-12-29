@@ -72,7 +72,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   late final TextEditingController _statusController;
   late final TextEditingController _bioController;
   late final TextEditingController _accentHexController;
+  bool _saving = false;
   bool _savedFeedback = false;
+  String? _saveError;
 
   @override
   void initState() {
@@ -100,15 +102,33 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   }
 
   Future<void> _saveProfile() async {
-    await ref.read(workspaceControllerProvider.notifier).updateMyProfile(
-          displayName: _displayNameController.text.trim(),
-          pronouns: _pronounsController.text.trim(),
-          customStatus: _statusController.text.trim(),
-          bio: _bioController.text.trim(),
-          accentColor: _accentHexController.text.trim(),
-        );
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+      _savedFeedback = false;
+    });
+    final error =
+        await ref.read(workspaceControllerProvider.notifier).updateMyProfile(
+              displayName: _displayNameController.text.trim(),
+              pronouns: _pronounsController.text.trim(),
+              customStatus: _statusController.text.trim(),
+              bio: _bioController.text.trim(),
+              accentColor: _accentHexController.text.trim(),
+            );
     if (!mounted) return;
-    setState(() => _savedFeedback = true);
+    if (error != null) {
+      setState(() {
+        _saving = false;
+        _saveError = error;
+        _savedFeedback = false;
+      });
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _savedFeedback = true;
+    });
     await Future<void>.delayed(const Duration(seconds: 2));
     if (mounted) setState(() => _savedFeedback = false);
   }
@@ -273,7 +293,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                             icon: Icons.close_rounded,
                             tooltip: 'Close',
                             shortcuts: const <String>['ESC'],
-                            preferTooltipAbove: false,
+                            tooltipDirection: PikoTooltipDirection.bottom,
                             onPressed: () => Navigator.of(context).pop(),
                           ),
                         ],
@@ -296,43 +316,10 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   }
 
   Widget _navRow(SettingsTab tab) {
-    final colors = context.pikoColors;
-    final selected = _activeTab == tab;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.5),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(PikoRadii.sm),
-        onTap: () => setState(() => _activeTab = tab),
-        child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: selected ? colors.activeItemBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(PikoRadii.sm),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                tab.icon,
-                size: 16,
-                color: selected ? colors.textPrimary : colors.textSecondary,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  tab.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: selected ? colors.textPrimary : colors.textSecondary,
-                    fontSize: 13.5,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return _SettingsNavRow(
+      tab: tab,
+      selected: _activeTab == tab,
+      onTap: () => setState(() => _activeTab = tab),
     );
   }
 
@@ -389,27 +376,27 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 'Edit your profile appearance and see a live preview.',
                 style: TextStyle(color: colors.textMuted, fontSize: 12.5),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               PikoInput(
                 label: 'Display name',
                 controller: _displayNameController,
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               PikoInput(
                 label: 'Pronouns',
                 hintText: 'they/them, he/him, she/her...',
                 controller: _pronounsController,
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               PikoInput(
                 label: 'Custom status',
                 hintText: 'What are you up to?',
                 controller: _statusController,
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               PikoInput(
                 label: 'Bio',
                 hintText: 'Tell people a bit about yourself',
@@ -418,7 +405,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 minLines: 2,
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Text(
                 'Accent color',
                 style: TextStyle(
@@ -460,7 +447,41 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 hintText: '#4E5CF6',
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 18),
+              if (_saveError != null) ...<Widget>[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colors.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(PikoRadii.md),
+                    border: Border.all(
+                      color: colors.danger.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 16,
+                        color: colors.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _saveError!,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
               Row(
                 children: <Widget>[
                   PikoButton(
@@ -468,7 +489,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                     icon: _savedFeedback
                         ? Icons.check_rounded
                         : Icons.save_outlined,
-                    onPressed: _saveProfile,
+                    loading: _saving,
+                    onPressed: _saving ? null : _saveProfile,
                   ),
                 ],
               ),
@@ -772,6 +794,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     final colors = context.pikoColors;
     const binds = <(String, List<String>)>[
       ('Quick switcher', <String>['⌘', 'K']),
+      ('Search messages', <String>['⌘', 'F']),
+      ('Switch server', <String>['⌘', '1–9']),
       ('Open settings', <String>['⌘', ',']),
       ('Mute microphone', <String>['⌘', '⇧', 'M']),
       ('Deafen audio', <String>['⌘', '⇧', 'D']),
@@ -898,6 +922,75 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   }
 }
 
+class _SettingsNavRow extends StatefulWidget {
+  const _SettingsNavRow({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SettingsTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_SettingsNavRow> createState() => _SettingsNavRowState();
+}
+
+class _SettingsNavRowState extends State<_SettingsNavRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final bg = widget.selected
+        ? colors.activeItemBg
+        : (_hovered ? colors.hoverBg : Colors.transparent);
+    final fg = widget.selected || _hovered
+        ? colors.textPrimary
+        : colors.textSecondary;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(widget.tab.icon, size: 16, color: fg),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    widget.tab.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 13.5,
+                      fontWeight:
+                          widget.selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SidebarGroupLabel extends StatelessWidget {
   const _SidebarGroupLabel(this.text);
 
@@ -919,7 +1012,7 @@ class _SidebarGroupLabel extends StatelessWidget {
   }
 }
 
-class _ThemeCard extends StatelessWidget {
+class _ThemeCard extends StatefulWidget {
   const _ThemeCard({
     required this.preset,
     required this.selected,
@@ -931,88 +1024,106 @@ class _ThemeCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_ThemeCard> createState() => _ThemeCardState();
+}
+
+class _ThemeCardState extends State<_ThemeCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final activeColors = context.pikoColors;
-    final palette = PikoColors.forPreset(preset);
+    final palette = PikoColors.forPreset(widget.preset);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(PikoRadii.lg),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: activeColors.surfaceElevated,
-          borderRadius: BorderRadius.circular(PikoRadii.lg),
-          border: Border.all(
-            color: selected ? activeColors.accent : activeColors.border,
-            width: selected ? 1.8 : 1,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? activeColors.hoverBg
+                : activeColors.surfaceElevated,
+            borderRadius: BorderRadius.circular(PikoRadii.lg),
+            border: Border.all(
+              color: widget.selected
+                  ? activeColors.accent
+                  : (_hovered
+                      ? activeColors.borderStrong
+                      : activeColors.border),
+              width: widget.selected ? 1.8 : 1,
+            ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Container(
-              height: 48,
-              decoration: BoxDecoration(
-                color: palette.chatBg,
-                borderRadius: BorderRadius.circular(PikoRadii.sm),
-                border: Border.all(color: palette.borderStrong),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Container(width: 14, color: palette.railBg),
-                  Container(width: 28, color: palette.sidebarBg),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          Container(
-                            height: 5,
-                            width: 34,
-                            decoration: BoxDecoration(
-                              color: palette.accent,
-                              borderRadius: BorderRadius.circular(2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Container(
+                height: 48,
+                decoration: BoxDecoration(
+                  color: palette.chatBg,
+                  borderRadius: BorderRadius.circular(PikoRadii.sm),
+                  border: Border.all(color: palette.borderStrong),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Container(width: 14, color: palette.railBg),
+                    Container(width: 28, color: palette.sidebarBg),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            Container(
+                              height: 5,
+                              width: 34,
+                              decoration: BoxDecoration(
+                                color: palette.accent,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 5),
-                          Container(
-                            height: 4,
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              color: palette.textMuted.withValues(alpha: 0.45),
-                              borderRadius: BorderRadius.circular(2),
+                            const SizedBox(height: 5),
+                            Container(
+                              height: 4,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: palette.textMuted.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              preset.label,
-              style: TextStyle(
-                color: activeColors.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+              const SizedBox(height: 10),
+              Text(
+                widget.preset.label,
+                style: TextStyle(
+                  color: activeColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              preset.description,
-              style: TextStyle(
-                color: activeColors.textMuted,
-                fontSize: 11,
+              const SizedBox(height: 2),
+              Text(
+                widget.preset.description,
+                style: TextStyle(
+                  color: activeColors.textMuted,
+                  fontSize: 11,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

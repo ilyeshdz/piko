@@ -96,7 +96,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ? Icons.light_mode_outlined
                         : Icons.dark_mode_outlined,
                     tooltip: 'Cycle theme (${settings.themePreset.label})',
-                    preferTooltipAbove: false,
+                    tooltipDirection: PikoTooltipDirection.bottom,
                     onPressed: () => ref
                         .read(settingsControllerProvider.notifier)
                         .cycleTheme(),

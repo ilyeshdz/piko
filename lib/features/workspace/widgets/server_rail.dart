@@ -38,7 +38,7 @@ class ServerRail extends StatelessWidget {
     final colors = context.pikoColors;
 
     return Container(
-      width: 60,
+      width: 64,
       decoration: BoxDecoration(
         color: colors.railBg,
         border: Border(right: BorderSide(color: colors.border)),
@@ -53,13 +53,13 @@ class ServerRail extends StatelessWidget {
             onTap: onSelectDms,
             child: Icon(
               Icons.chat_bubble_rounded,
-              size: 18,
+              size: 19,
               color: navSection == WorkspaceNavSection.dms
                   ? Colors.white
                   : colors.textSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           _RailTile(
             tooltip: 'Favorites',
             selected: navSection == WorkspaceNavSection.favorites,
@@ -68,14 +68,14 @@ class ServerRail extends StatelessWidget {
             badgeText: favoriteCount > 0 ? '$favoriteCount' : null,
             child: Icon(
               Icons.star_rounded,
-              size: 20,
+              size: 21,
               color: navSection == WorkspaceNavSection.favorites
                   ? Colors.white
                   : colors.textSecondary,
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Divider(height: 1, color: colors.border),
           ),
           Expanded(
@@ -97,11 +97,11 @@ class ServerRail extends StatelessWidget {
                   child: iconUrl != null
                       ? ClipRRect(
                           borderRadius:
-                              BorderRadius.circular(selected ? 12 : 20),
+                              BorderRadius.circular(selected ? 13 : 21),
                           child: Image.network(
                             iconUrl,
-                            width: 40,
-                            height: 40,
+                            width: 42,
+                            height: 42,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Center(
                               child: Text(
@@ -111,7 +111,7 @@ class ServerRail extends StatelessWidget {
                                       ? Colors.white
                                       : colors.textPrimary,
                                   fontWeight: FontWeight.w700,
-                                  fontSize: 13,
+                                  fontSize: 13.5,
                                 ),
                               ),
                             ),
@@ -124,7 +124,7 @@ class ServerRail extends StatelessWidget {
                               color:
                                   selected ? Colors.white : colors.textPrimary,
                               fontWeight: FontWeight.w700,
-                              fontSize: 13,
+                              fontSize: 13.5,
                             ),
                           ),
                         ),
@@ -137,8 +137,9 @@ class ServerRail extends StatelessWidget {
             icon: Icons.search_rounded,
             tooltip: 'Quick switcher',
             shortcuts: const <String>['⌘', 'K'],
-            size: 34,
-            iconSize: 17,
+            tooltipDirection: PikoTooltipDirection.right,
+            size: 36,
+            iconSize: 18,
             onPressed: onOpenQuickSwitcher,
           ),
           if (isDemo) ...<Widget>[
@@ -168,7 +169,7 @@ class ServerRail extends StatelessWidget {
   }
 }
 
-class _RailTile extends StatelessWidget {
+class _RailTile extends StatefulWidget {
   const _RailTile({
     required this.tooltip,
     required this.selected,
@@ -186,80 +187,103 @@ class _RailTile extends StatelessWidget {
   final String? badgeText;
 
   @override
+  State<_RailTile> createState() => _RailTileState();
+}
+
+class _RailTileState extends State<_RailTile> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final active = widget.selected || _hovered;
+    final pillHeight = widget.selected
+        ? 32.0
+        : (_hovered ? 20.0 : (widget.unreadCount > 0 ? 8.0 : 0.0));
 
     return PikoTooltip(
-      label: tooltip,
-      preferAbove: false,
-      child: SizedBox(
-        height: 40,
-        child: Stack(
-          alignment: Alignment.center,
-          children: <Widget>[
-            Positioned(
-              left: 0,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                width: 4,
-                height: selected ? 30 : (unreadCount > 0 ? 8 : 0),
-                decoration: BoxDecoration(
-                  color: selected ? Colors.white : colors.textSecondary,
-                  borderRadius: const BorderRadius.horizontal(
-                    right: Radius.circular(4),
-                  ),
-                ),
-              ),
-            ),
-            InkWell(
-              borderRadius: BorderRadius.circular(selected ? 12 : 20),
-              onTap: onTap,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: selected ? colors.accent : colors.composerBg,
-                  borderRadius: BorderRadius.circular(selected ? 12 : 20),
-                ),
-                child: child,
-              ),
-            ),
-            if (unreadCount > 0 && !selected)
+      label: widget.tooltip,
+      direction: PikoTooltipDirection.right,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: SizedBox(
+          height: 42,
+          child: Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
               Positioned(
-                right: 7,
-                bottom: 0,
-                child: DecoratedBox(
+                left: 0,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: 4,
+                  height: pillHeight,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: colors.railBg, width: 1.5),
-                  ),
-                  child: PikoUnreadBadge(count: unreadCount),
-                ),
-              )
-            else if (badgeText != null && !selected)
-              Positioned(
-                right: 7,
-                bottom: 0,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceElevated,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: colors.borderStrong),
-                  ),
-                  child: Text(
-                    badgeText!,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w700,
+                    color: widget.selected ? Colors.white : colors.textSecondary,
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(4),
                     ),
                   ),
                 ),
               ),
-          ],
+              GestureDetector(
+                onTap: widget.onTap,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: widget.selected
+                        ? colors.accent
+                        : (_hovered ? colors.activeItemBg : colors.composerBg),
+                    borderRadius: BorderRadius.circular(active ? 13 : 21),
+                  ),
+                  child: widget.child,
+                ),
+              ),
+              if (widget.unreadCount > 0 && !widget.selected)
+                Positioned(
+                  right: 7,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: colors.railBg, width: 1.5),
+                      ),
+                      child: PikoUnreadBadge(count: widget.unreadCount),
+                    ),
+                  ),
+                )
+              else if (widget.badgeText != null && !widget.selected)
+                Positioned(
+                  right: 7,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: colors.borderStrong),
+                      ),
+                      child: Text(
+                        widget.badgeText!,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

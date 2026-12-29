@@ -20,6 +20,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       StreamController<RealtimeConnectionState>.broadcast();
 
   bool failNextSend = false;
+  bool failNextProfileUpdate = false;
   Set<String> lastTopics = <String>{};
   final List<String> markedRead = <String>[];
   final List<String> sentPresences = <String>[];
@@ -154,6 +155,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }
 
   @override
+  Future<List<YapinProfile>> fetchProfiles(List<String> userIds) async {
+    return const <YapinProfile>[];
+  }
+
+  @override
   Future<YapinProfile> updateProfile({
     String? displayName,
     String? pronouns,
@@ -161,6 +167,10 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String? customStatus,
     String? accentColor,
   }) async {
+    if (failNextProfileUpdate) {
+      failNextProfileUpdate = false;
+      throw Exception('permission denied for table profiles');
+    }
     return YapinProfile(
       id: 'u-me',
       username: 'me',
@@ -452,20 +462,29 @@ void main() {
     expect(state.activeChannelId, 'dm2');
     expect(state.dmChannels, hasLength(2));
 
-    // Updating profile updates state map
-    await ctrl.updateMyProfile(
+    // Updating profile updates state map and returns null on success
+    final errOk = await ctrl.updateMyProfile(
       displayName: 'Me Updated',
       pronouns: 'they/them',
       bio: 'Flutter dev',
       customStatus: 'Shipping Piko',
       accentColor: '#10B981',
     );
+    expect(errOk, isNull);
     state = container.read(workspaceControllerProvider);
     expect(state.currentProfile?.displayName, 'Me Updated');
     expect(state.currentProfile?.pronouns, 'they/them');
     expect(state.currentProfile?.bio, 'Flutter dev');
     expect(state.currentProfile?.customStatus, 'Shipping Piko');
     expect(state.currentProfile?.accentColor, '#10B981');
+
+    // Failed profile update returns error without clobbering profile or notice
+    fakeRepo.failNextProfileUpdate = true;
+    final errFail = await ctrl.updateMyProfile(displayName: 'Nope');
+    expect(errFail, contains('permission denied'));
+    state = container.read(workspaceControllerProvider);
+    expect(state.currentProfile?.displayName, 'Me Updated');
+    expect(state.noticeMessage, isNull);
 
     // Updating presence records state & notifies repo
     ctrl.updateMyPresence('dnd');

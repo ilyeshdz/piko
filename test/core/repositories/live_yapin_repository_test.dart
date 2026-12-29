@@ -1,0 +1,242 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:piko/core/network/yapin_http_client.dart';
+import 'package:piko/core/realtime/yapin_realtime_client.dart';
+import 'package:piko/core/repositories/workspace_repository.dart';
+
+class _RecordedRequest {
+  _RecordedRequest({
+    required this.method,
+    required this.uri,
+    required this.headers,
+    required this.body,
+  });
+
+  final String method;
+  final Uri uri;
+  final Map<String, dynamic> headers;
+  final dynamic body;
+}
+
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+  final List<_RecordedRequest> requests = <_RecordedRequest>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(
+      _RecordedRequest(
+        method: options.method,
+        uri: options.uri,
+        headers: Map<String, dynamic>.from(options.headers),
+        body: options.data,
+      ),
+    );
+    return handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonBody(Object data, {int statusCode = 200}) {
+  return ResponseBody.fromString(
+    jsonEncode(data),
+    statusCode,
+    headers: <String, List<String>>{
+      Headers.contentTypeHeader: <String>['application/json'],
+    },
+  );
+}
+
+void main() {
+  test('bootstrap unpacks bootstrap_v5 packed response and falls back on 42883/PGRST202',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/rpc/bootstrap_v5')) {
+        return _jsonBody(
+          <String, dynamic>{'code': 'PGRST202', 'message': 'not found'},
+          statusCode: 404,
+        );
+      }
+      if (options.path.endsWith('/rpc/bootstrap_v4')) {
+        return _jsonBody(
+          <String, dynamic>{'code': '42883', 'message': 'function missing'},
+          statusCode: 400,
+        );
+      }
+      if (options.path.endsWith('/rpc/bootstrap_v3')) {
+        return _jsonBody(
+          <String, dynamic>{
+            'profiles': <String, dynamic>{
+              'c': <String>['id', 'username', 'display_name'],
+              'r': <List<dynamic>>[
+                <dynamic>['u-1', 'kari', 'Kari'],
+              ],
+            },
+            'servers': <String, dynamic>{
+              'c': <String>['id', 'name', 'owner_id'],
+              'r': <List<dynamic>>[
+                <dynamic>['s-1', 'Piko HQ', 'u-1'],
+              ],
+            },
+            'channels': <dynamic>[],
+            'dm_channels': <dynamic>[],
+          },
+        );
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 500);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final payload = await repo.bootstrap();
+    expect(payload.profiles['u-1']?.displayName, 'Kari');
+    expect(payload.servers.single.name, 'Piko HQ');
+    expect(
+      adapter.requests.map((r) => r.uri.path).toList(),
+      <String>[
+        '/rest/v1/rpc/bootstrap_v5',
+        '/rest/v1/rpc/bootstrap_v4',
+        '/rest/v1/rpc/bootstrap_v3',
+      ],
+    );
+  });
+
+  test('updateProfile uses Prefer return=minimal and explicit granted SELECT columns',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.method == 'PATCH' && options.path.endsWith('/profiles')) {
+        return ResponseBody.fromString('', 204);
+      }
+      if (options.method == 'GET' && options.path.endsWith('/profiles')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'u-1',
+            'username': 'kari',
+            'display_name': 'Kari Live',
+            'bio': '',
+          },
+        ]);
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 403);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final updated = await repo.updateProfile(
+      displayName: '  Kari Live  ',
+      pronouns: '   ',
+      bio: '   ',
+      customStatus: '',
+      accentColor: 'invalid',
+    );
+
+    expect(updated.displayName, 'Kari Live');
+    expect(adapter.requests, hasLength(2));
+
+    final patchReq = adapter.requests[0];
+    expect(patchReq.method, 'PATCH');
+    expect(patchReq.uri.queryParameters['id'], 'eq.u-1');
+    expect(patchReq.headers['Prefer'], 'return=minimal');
+    expect(patchReq.body, <String, dynamic>{
+      'display_name': 'Kari Live',
+      'pronouns': null,
+      'bio': '',
+      'custom_status': null,
+      'accent_color': null,
+    });
+
+    final getReq = adapter.requests[1];
+    expect(getReq.method, 'GET');
+    expect(
+      getReq.uri.queryParameters['select'],
+      LiveYapinRepository.profileSelectColumns,
+    );
+    expect(getReq.uri.queryParameters['id'], 'eq.u-1');
+    expect(getReq.uri.queryParameters['limit'], '1');
+  });
+
+  test('fetchProfiles queries explicit granted columns and sendPresence calls set_status_pref',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.method == 'GET' && options.path.endsWith('/profiles')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{'id': 'u-2', 'username': 'alex'},
+        ]);
+      }
+      if (options.path.endsWith('/rpc/set_status_pref')) {
+        return _jsonBody(<String, dynamic>{});
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 404);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final profiles = await repo.fetchProfiles(<String>['u-2', 'u-2']);
+    expect(profiles.single.username, 'alex');
+    expect(
+      adapter.requests[0].uri.queryParameters['select'],
+      LiveYapinRepository.profileSelectColumns,
+    );
+    expect(adapter.requests[0].uri.queryParameters['id'], 'in.(u-2)');
+
+    repo.sendPresence('off');
+    for (var i = 0; i < 10 && adapter.requests.length < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(adapter.requests[1].uri.path, '/rest/v1/rpc/set_status_pref');
+    expect(adapter.requests[1].body, <String, dynamic>{'p': 'invisible'});
+
+    repo.sendPresence('dnd');
+    for (var i = 0; i < 10 && adapter.requests.length < 3; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(adapter.requests[2].body, <String, dynamic>{'p': 'dnd'});
+  });
+}

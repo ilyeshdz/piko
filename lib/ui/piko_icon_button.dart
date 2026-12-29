@@ -16,7 +16,7 @@ class PikoIconButton extends StatefulWidget {
     this.size = 28,
     this.iconSize = 17,
     this.color,
-    this.preferTooltipAbove = true,
+    this.tooltipDirection = PikoTooltipDirection.top,
   });
 
   final IconData icon;
@@ -28,7 +28,7 @@ class PikoIconButton extends StatefulWidget {
   final double size;
   final double iconSize;
   final Color? color;
-  final bool preferTooltipAbove;
+  final PikoTooltipDirection tooltipDirection;
 
   @override
   State<PikoIconButton> createState() => _PikoIconButtonState();
@@ -83,7 +83,7 @@ class _PikoIconButtonState extends State<PikoIconButton> {
     return PikoTooltip(
       label: widget.tooltip!,
       shortcuts: widget.shortcuts,
-      preferAbove: widget.preferTooltipAbove,
+      direction: widget.tooltipDirection,
       child: button,
     );
   }

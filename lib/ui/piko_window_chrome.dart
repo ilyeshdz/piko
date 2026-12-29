@@ -31,10 +31,10 @@ class PikoWindowTitleBar extends StatelessWidget {
       onPanStart: (_) => onStartDragging?.call(),
       onDoubleTap: () => onDoubleTapZoom?.call(),
       child: Container(
-        height: 30,
+        height: isMacOS ? 36 : 32,
         padding: EdgeInsets.only(
-          left: isMacOS ? 76 : 14,
-          right: 14,
+          left: isMacOS ? 78 : 14,
+          right: 16,
         ),
         decoration: BoxDecoration(
           color: colors.titlebarBg,

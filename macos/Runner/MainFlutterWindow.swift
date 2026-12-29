@@ -67,6 +67,10 @@ class MainFlutterWindow: NSWindow {
 
     super.awakeFromNib()
   }
+
+  @IBAction func openPikoSettings(_ sender: Any?) {
+    windowChannel?.invokeMethod("openSettings", arguments: nil)
+  }
 }
 
 private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {

@@ -33,6 +33,7 @@ class ChatPane extends StatefulWidget {
     required this.onOpenQuickSwitcher,
     required this.onTyping,
     required this.onDismissNotice,
+    this.searchFocusNode,
   });
 
   final WorkspaceState state;
@@ -40,6 +41,7 @@ class ChatPane extends StatefulWidget {
   final bool compactMode;
   final bool showTypingIndicators;
   final bool sendOnEnter;
+  final FocusNode? searchFocusNode;
   final Future<void> Function(String content, {String? replyToId}) onSendMessage;
   final Future<void> Function(
     String messageId,
@@ -346,6 +348,7 @@ class _ChatPaneState extends State<ChatPane> {
             state: state,
             isFavorite: widget.isFavorite,
             searchController: _searchController,
+            searchFocusNode: widget.searchFocusNode,
             onSearchChanged: widget.onSearchChanged,
             onClearSearch: () {
               _searchController.clear();
@@ -553,11 +556,13 @@ class _ChatHeader extends StatelessWidget {
     required this.onToggleFavorite,
     required this.onOpenPins,
     required this.onToggleMembers,
+    this.searchFocusNode,
   });
 
   final WorkspaceState state;
   final bool isFavorite;
   final TextEditingController searchController;
+  final FocusNode? searchFocusNode;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onClearSearch;
   final VoidCallback onToggleFavorite;
@@ -624,7 +629,9 @@ class _ChatHeader extends StatelessWidget {
             builder: (pinCtx) => PikoIconButton(
               icon: Icons.push_pin_outlined,
               tooltip: 'Pinned messages',
-              preferTooltipAbove: false,
+              tooltipDirection: PikoTooltipDirection.bottom,
+              size: 30,
+              iconSize: 17,
               onPressed: () {
                 final box = pinCtx.findRenderObject() as RenderBox?;
                 final pos = box?.localToGlobal(Offset.zero) ??
@@ -633,32 +640,44 @@ class _ChatHeader extends StatelessWidget {
               },
             ),
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 4),
           PikoIconButton(
             icon: isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
             tooltip: isFavorite ? 'Remove favorite' : 'Add to favorites',
             active: isFavorite,
             color: isFavorite ? colors.idle : null,
-            preferTooltipAbove: false,
+            tooltipDirection: PikoTooltipDirection.bottom,
+            size: 30,
+            iconSize: 18,
             onPressed: channel == null ? null : onToggleFavorite,
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 4),
           PikoIconButton(
             icon: Icons.people_alt_rounded,
             tooltip: state.showMembers ? 'Hide members' : 'Show members',
             active: state.showMembers,
-            preferTooltipAbove: false,
+            tooltipDirection: PikoTooltipDirection.bottom,
+            size: 30,
+            iconSize: 18,
             onPressed: onToggleMembers,
           ),
-          const SizedBox(width: 8),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            width: 1,
+            height: 18,
+            color: colors.border,
+          ),
           SizedBox(
-            width: 162,
-            height: 28,
+            width: 196,
+            height: 30,
             child: TextField(
               controller: searchController,
+              focusNode: searchFocusNode,
               onChanged: onSearchChanged,
-              style: TextStyle(color: colors.textPrimary, fontSize: 12),
+              textAlignVertical: TextAlignVertical.center,
+              style: TextStyle(color: colors.textPrimary, fontSize: 12.5),
               decoration: InputDecoration(
+                isDense: true,
                 hintText: 'Search messages',
                 fillColor: colors.searchBg,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
@@ -667,6 +686,8 @@ class _ChatHeader extends StatelessWidget {
                   size: 15,
                   color: colors.textMuted,
                 ),
+                prefixIconConstraints:
+                    const BoxConstraints(minWidth: 30, minHeight: 30),
                 suffixIcon: state.messageSearchQuery.isNotEmpty
                     ? InkWell(
                         onTap: onClearSearch,
@@ -677,21 +698,26 @@ class _ChatHeader extends StatelessWidget {
                         ),
                       )
                     : null,
+                suffixIconConstraints:
+                    const BoxConstraints(minWidth: 26, minHeight: 26),
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           PikoTooltip(
             label: state.isDemo
                 ? 'Demo Mode (simulated realtime)'
                 : (isConnected
                     ? 'Realtime connected'
                     : 'Realtime: ${state.connectionState.name}'),
-            preferAbove: false,
-            child: Icon(
-              Icons.sync_rounded,
-              size: 17,
-              color: isConnected ? colors.online : colors.idle,
+            direction: PikoTooltipDirection.bottom,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                Icons.sync_rounded,
+                size: 17,
+                color: isConnected ? colors.online : colors.idle,
+              ),
             ),
           ),
         ],

@@ -46,7 +46,7 @@ class BootstrapPayload {
     required String currentUserId,
   }) {
     final profiles = <String, YapinProfile>{};
-    for (final raw in _listOfMaps(json['profiles'])) {
+    for (final raw in unpackTable(json['profiles'])) {
       final profile = YapinProfile.fromJson(raw);
       if (profile.id.isNotEmpty) {
         profiles[profile.id] = profile;
@@ -67,7 +67,7 @@ class BootstrapPayload {
       }
     }
 
-    final dmChannels = _listOfMaps(json['dm_channels']).map((raw) {
+    final dmChannels = unpackTable(json['dm_channels']).map((raw) {
       final id = (raw['id'] ?? '').toString();
       return YapinChannel.fromJson(
         raw,
@@ -75,16 +75,33 @@ class BootstrapPayload {
       );
     }).toList();
 
-    final servers = _listOfMaps(json['servers'])
+    final servers = unpackTable(json['servers'])
         .map(YapinServer.fromJson)
         .toList();
+    final serverOrder = profiles[currentUserId]?.serverOrder ?? const <String>[];
+    if (serverOrder.isNotEmpty) {
+      final orderIndex = <String, int>{
+        for (var i = 0; i < serverOrder.length; i++) serverOrder[i]: i,
+      };
+      final originalIndex = <String, int>{
+        for (var i = 0; i < servers.length; i++) servers[i].id: i,
+      };
+      servers.sort((a, b) {
+        final ai = orderIndex[a.id];
+        final bi = orderIndex[b.id];
+        if (ai != null && bi != null) return ai.compareTo(bi);
+        if (ai != null) return -1;
+        if (bi != null) return 1;
+        return (originalIndex[a.id] ?? 0).compareTo(originalIndex[b.id] ?? 0);
+      });
+    }
 
-    final categories = _listOfMaps(json['categories'])
+    final categories = unpackTable(json['categories'])
         .map(ChannelCategory.fromJson)
         .toList()
       ..sort((a, b) => a.position.compareTo(b.position));
 
-    final channels = _listOfMaps(json['channels'])
+    final channels = unpackTable(json['channels'])
         .map(YapinChannel.fromJson)
         .toList()
       ..sort((a, b) => a.position.compareTo(b.position));
@@ -118,7 +135,7 @@ class BootstrapPayload {
     }
 
     final rolesByServer = <String, List<YapinRole>>{};
-    for (final rawRole in _listOfMaps(json['roles'])) {
+    for (final rawRole in unpackTable(json['roles'])) {
       final role = YapinRole.fromJson(rawRole);
       if (role.id.isNotEmpty && role.serverId.isNotEmpty) {
         rolesByServer
@@ -174,7 +191,7 @@ class BootstrapPayload {
     final unreadByChannel = <String, int>{};
     final mentionsByChannel = <String, int>{};
     final mutedChannelIds = <String>{};
-    for (final row in _listOfMaps(json['unread'])) {
+    for (final row in unpackTable(json['unread'])) {
       final cid = row['channel_id']?.toString() ?? '';
       if (cid.isEmpty) continue;
       final unread = row['unread'] is num ? (row['unread'] as num).toInt() : 0;
@@ -187,7 +204,16 @@ class BootstrapPayload {
 
     final featureFlags = <String>{};
     final rawFlags = json['flags'];
-    if (rawFlags is List) {
+    if (rawFlags is Map) {
+      for (final row in unpackTable(rawFlags)) {
+        final key = row['key']?.toString();
+        if (key == null || key.isEmpty) continue;
+        final mode = row['mode']?.toString();
+        if (mode == null || mode == 'everyone' || row['enabled'] == true) {
+          featureFlags.add(key);
+        }
+      }
+    } else if (rawFlags is List) {
       for (final item in rawFlags) {
         if (item is String) {
           featureFlags.add(item);
@@ -219,12 +245,66 @@ class BootstrapPayload {
     );
   }
 
-  static List<Map<String, dynamic>> _listOfMaps(dynamic raw) {
-    if (raw is! List) return const <Map<String, dynamic>>[];
-    return raw
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+  /// Unpacks Yapin's `boot_pack` columnar table format `{c, r, k, d}` as well
+  /// as plain JSON row lists into `List<Map<String, dynamic>>`.
+  static List<Map<String, dynamic>> unpackTable(dynamic raw) {
+    if (raw == null) return const <Map<String, dynamic>>[];
+    if (raw is List) {
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    if (raw is Map && raw['c'] is List && raw['r'] is List) {
+      final cols = (raw['c'] as List).map((e) => e.toString()).toList();
+      final rows = raw['r'] as List;
+      final consts = raw['k'] is Map
+          ? Map<String, dynamic>.from(raw['k'] as Map)
+          : null;
+      final dict = raw['d'] is Map
+          ? Map<String, dynamic>.from(raw['d'] as Map)
+          : null;
+
+      final result = <Map<String, dynamic>>[];
+      for (final row in rows) {
+        final record = <String, dynamic>{};
+        for (var i = 0; i < cols.length; i++) {
+          final col = cols[i];
+          final rawVal = (row is List && i < row.length) ? row[i] : null;
+          final colDict = dict != null && dict[col] is List
+              ? dict[col] as List
+              : null;
+          if (colDict != null &&
+              rawVal is int &&
+              rawVal >= 0 &&
+              rawVal < colDict.length) {
+            record[col] = _deepClone(colDict[rawVal]);
+          } else {
+            record[col] = _deepClone(rawVal);
+          }
+        }
+        if (consts != null) {
+          consts.forEach((key, value) {
+            record[key] = _deepClone(value);
+          });
+        }
+        result.add(record);
+      }
+      return result;
+    }
+    return const <Map<String, dynamic>>[];
+  }
+
+  static dynamic _deepClone(dynamic value) {
+    if (value is Map) {
+      return value.map<String, dynamic>(
+        (k, v) => MapEntry(k.toString(), _deepClone(v)),
+      );
+    }
+    if (value is List) {
+      return value.map(_deepClone).toList();
+    }
+    return value;
   }
 }
 
@@ -241,27 +321,18 @@ class ChannelMessagesPage {
   final List<YapinReaction> reactions;
 
   factory ChannelMessagesPage.fromJson(Map<String, dynamic> json) {
-    final messages = (json['messages'] is List
-            ? (json['messages'] as List)
-                .whereType<Map>()
-                .map((m) => YapinMessage.fromJson(Map<String, dynamic>.from(m)))
-                .toList()
-            : <YapinMessage>[])
+    final messages = BootstrapPayload.unpackTable(json['messages'])
+        .map(YapinMessage.fromJson)
+        .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-    final profiles = json['profiles'] is List
-        ? (json['profiles'] as List)
-            .whereType<Map>()
-            .map((p) => YapinProfile.fromJson(Map<String, dynamic>.from(p)))
-            .toList()
-        : <YapinProfile>[];
+    final profiles = BootstrapPayload.unpackTable(json['profiles'])
+        .map(YapinProfile.fromJson)
+        .toList();
 
-    final reactions = json['reactions'] is List
-        ? (json['reactions'] as List)
-            .whereType<Map>()
-            .map((r) => YapinReaction.fromJson(Map<String, dynamic>.from(r)))
-            .toList()
-        : <YapinReaction>[];
+    final reactions = BootstrapPayload.unpackTable(json['reactions'])
+        .map(YapinReaction.fromJson)
+        .toList();
 
     return ChannelMessagesPage(
       messages: messages,

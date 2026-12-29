@@ -146,6 +146,7 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
             children: <Widget>[
               PikoInput(
                 controller: _controller,
+                autofocus: true,
                 hintText: 'Jump to a server, channel, or DM…',
                 prefixIcon: Icons.search_rounded,
                 suffix: const Padding(
@@ -180,50 +181,55 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
                         itemBuilder: (context, index) {
                           final item = results[index];
                           final selected = index == safeIdx;
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(PikoRadii.sm),
-                            onTap: () => _activate(item),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? colors.activeItemBg
-                                    : Colors.transparent,
-                                borderRadius:
-                                    BorderRadius.circular(PikoRadii.sm),
-                              ),
-                              child: Row(
-                                children: <Widget>[
-                                  Icon(
-                                    item.icon,
-                                    size: 16,
-                                    color: selected
-                                        ? colors.textPrimary
-                                        : colors.textMuted,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      item.title,
-                                      style: TextStyle(
-                                        color: colors.textPrimary,
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
+                          return MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            onEnter: (_) =>
+                                setState(() => _selectedIndex = index),
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => _activate(item),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? colors.activeItemBg
+                                      : Colors.transparent,
+                                  borderRadius:
+                                      BorderRadius.circular(PikoRadii.sm),
+                                ),
+                                child: Row(
+                                  children: <Widget>[
+                                    Icon(
+                                      item.icon,
+                                      size: 16,
+                                      color: selected
+                                          ? colors.textPrimary
+                                          : colors.textMuted,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        item.title,
+                                        style: TextStyle(
+                                          color: colors.textPrimary,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
-                                  Text(
-                                    item.subtitle,
-                                    style: TextStyle(
-                                      color: colors.textMuted,
-                                      fontSize: 11.5,
+                                    Text(
+                                      item.subtitle,
+                                      style: TextStyle(
+                                        color: colors.textMuted,
+                                        fontSize: 11.5,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           );

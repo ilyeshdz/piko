@@ -11,6 +11,7 @@ import '../../core/realtime/realtime_models.dart';
 import '../../core/realtime/yapin_realtime_client.dart';
 import '../../core/repositories/workspace_repository.dart';
 import '../auth/auth_controller.dart';
+import '../settings/settings_controller.dart';
 import 'workspace_state.dart';
 
 final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
@@ -31,8 +32,12 @@ final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
           ref.read(authControllerProvider.notifier).refreshActiveSession(),
       onMfaRequired: () =>
           ref.read(authControllerProvider.notifier).markMfaRequired(),
+      useHetznerProxyGetter: () =>
+          ref.read(settingsControllerProvider).useHetznerProxy,
     );
-    final realtimeClient = YapinRealtimeClient();
+    final realtimeClient = YapinRealtimeClient(
+      useBinaryV2: ref.read(settingsControllerProvider).useBinaryRealtime,
+    );
     final repo = LiveYapinRepository(
       httpClient: httpClient,
       realtimeClient: realtimeClient,
@@ -170,6 +175,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       if (initialChannelId != null) {
         await loadMessages(initialChannelId);
       }
+      if (initialServerId != null) {
+        unawaited(_hydrateServerProfiles(initialServerId, gen));
+      }
     } on Object catch (err) {
       if (gen != _generation) return;
       state = state.copyWith(
@@ -219,6 +227,31 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (nextChannelId != null) {
       await _openAndMarkRead(nextChannelId);
     }
+    if (serverId != null) {
+      unawaited(_hydrateServerProfiles(serverId, _generation));
+    }
+  }
+
+  Future<void> _hydrateServerProfiles(String serverId, int gen) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final members = state.membersByServer[serverId] ?? const <String>[];
+    final missing = members
+        .where((id) => !state.profiles.containsKey(id))
+        .take(160)
+        .toList();
+    if (missing.isEmpty) return;
+    try {
+      final fetched = await repo.fetchProfiles(missing);
+      if (gen != _generation || fetched.isEmpty) return;
+      final profiles = Map<String, YapinProfile>.from(state.profiles);
+      for (final profile in fetched) {
+        profiles[profile.id] = profile;
+      }
+      state = state.copyWith(profiles: profiles);
+    } on Object {
+      // Non-fatal background hydration.
+    }
   }
 
   void selectFavorites() {
@@ -262,7 +295,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
-  Future<void> updateMyProfile({
+  Future<String?> updateMyProfile({
     String? displayName,
     String? pronouns,
     String? bio,
@@ -270,7 +303,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     String? accentColor,
   }) async {
     final repo = _repo;
-    if (repo == null) return;
+    if (repo == null) return 'Not connected to workspace.';
     try {
       final updated = await repo.updateProfile(
         displayName: displayName,
@@ -282,8 +315,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final profiles = Map<String, YapinProfile>.from(state.profiles)
         ..[state.currentUserId] = updated;
       state = state.copyWith(profiles: profiles);
+      return null;
+    } on YapinApiException catch (err) {
+      return err.message;
     } on Object catch (err) {
-      state = state.copyWith(noticeMessage: 'Could not update profile: $err');
+      return err.toString();
     }
   }
 

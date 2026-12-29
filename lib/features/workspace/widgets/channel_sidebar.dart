@@ -33,7 +33,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
     final state = widget.state;
 
     return Container(
-      width: 244,
+      width: 240,
       decoration: BoxDecoration(
         color: colors.sidebarBg,
         border: Border(right: BorderSide(color: colors.border)),
@@ -452,7 +452,7 @@ class _GradientServerBanner extends StatelessWidget {
   }
 }
 
-class _ChannelRow extends StatelessWidget {
+class _ChannelRow extends StatefulWidget {
   const _ChannelRow({
     required this.label,
     this.subtitle,
@@ -472,74 +472,91 @@ class _ChannelRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_ChannelRow> createState() => _ChannelRowState();
+}
+
+class _ChannelRowState extends State<_ChannelRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final bg = widget.selected
+        ? colors.activeItemBg
+        : (_hovered ? colors.hoverBg : Colors.transparent);
+    final fg = widget.selected || widget.unreadCount > 0 || _hovered
+        ? colors.textPrimary
+        : colors.textSecondary;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(PikoRadii.sm),
-        onTap: onTap,
-        child: Container(
-          height: subtitle != null ? 42 : 32,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: selected ? colors.activeItemBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(PikoRadii.sm),
-          ),
-          child: Row(
-            children: <Widget>[
-              leading,
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: selected || unreadCount > 0
-                            ? colors.textPrimary
-                            : colors.textSecondary,
-                        fontSize: 13.5,
-                        fontWeight: selected || unreadCount > 0
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (subtitle != null)
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Container(
+            height: widget.subtitle != null ? 42 : 32,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+            ),
+            child: Row(
+              children: <Widget>[
+                widget.leading,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
                       Text(
-                        subtitle!,
+                        widget.label,
                         style: TextStyle(
-                          color: colors.textMuted,
-                          fontSize: 10.5,
+                          color: fg,
+                          fontSize: 13.5,
+                          fontWeight:
+                              widget.selected || widget.unreadCount > 0
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
-                  ],
-                ),
-              ),
-              if (selected)
-                Icon(
-                  Icons.person_add_alt_1_outlined,
-                  size: 14,
-                  color: colors.textMuted,
-                )
-              else if (isVoice)
-                Text(
-                  'SOON',
-                  style: TextStyle(
-                    color: colors.textMuted,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
+                      if (widget.subtitle != null)
+                        Text(
+                          widget.subtitle!,
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 10.5,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
                   ),
-                )
-              else if (unreadCount > 0)
-                PikoUnreadBadge(count: unreadCount),
-            ],
+                ),
+                if (widget.selected)
+                  Icon(
+                    Icons.person_add_alt_1_outlined,
+                    size: 14,
+                    color: colors.textMuted,
+                  )
+                else if (widget.isVoice)
+                  Text(
+                    'SOON',
+                    style: TextStyle(
+                      color: colors.textMuted,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                    ),
+                  )
+                else if (widget.unreadCount > 0)
+                  PikoUnreadBadge(count: widget.unreadCount),
+              ],
+            ),
           ),
         ),
       ),

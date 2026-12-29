@@ -50,6 +50,8 @@ abstract class WorkspaceRepository {
 
   Future<String> openOrCreateDm(String otherUserId);
 
+  Future<List<YapinProfile>> fetchProfiles(List<String> userIds);
+
   Future<YapinProfile> updateProfile({
     String? displayName,
     String? pronouns,
@@ -82,6 +84,13 @@ class LiveYapinRepository implements WorkspaceRepository {
     required this.currentUserId,
   });
 
+  /// Explicit column list granted `SELECT` to role `authenticated` on
+  /// `public.profiles` (selecting `*` fails with Postgres `42501`).
+  static const String profileSelectColumns =
+      'id,username,discriminator,display_name,pronouns,bio,'
+      'avatar_path,banner_path,accent_color,custom_status,'
+      'verified_as,badges,created_at';
+
   final YapinHttpClient httpClient;
   final YapinRealtimeClient realtimeClient;
 
@@ -93,28 +102,47 @@ class LiveYapinRepository implements WorkspaceRepository {
 
   @override
   Future<BootstrapPayload> bootstrap({String? openServerId}) async {
-    dynamic raw;
-    try {
-      raw = await httpClient.rpc(
+    final attempts = <(String, Map<String, dynamic>?)>[
+      (
         'bootstrap_v5',
-        params: <String, dynamic>{
+        <String, dynamic>{
           'open_sid': openServerId,
           'since': null,
           'unread_since': null,
         },
-      );
-    } on YapinApiException catch (err) {
-      if (!err.isMissingFunction) rethrow;
+      ),
+      (
+        'bootstrap_v4',
+        <String, dynamic>{
+          'open_sid': openServerId,
+          'since': null,
+          'unread_since': null,
+        },
+      ),
+      (
+        'bootstrap_v3',
+        <String, dynamic>{'open_sid': openServerId},
+      ),
+      (
+        'bootstrap_lazy',
+        <String, dynamic>{'open_sid': openServerId},
+      ),
+      ('bootstrap', null),
+    ];
+
+    dynamic raw;
+    YapinApiException? lastMissing;
+    for (final (fn, params) in attempts) {
       try {
-        raw = await httpClient.rpc(
-          'bootstrap_lazy',
-          params: <String, dynamic>{'open_sid': openServerId},
-        );
-      } on YapinApiException catch (innerErr) {
-        if (!innerErr.isMissingFunction) rethrow;
-        raw = await httpClient.rpc('bootstrap');
+        raw = await httpClient.rpc(fn, params: params);
+        lastMissing = null;
+        break;
+      } on YapinApiException catch (err) {
+        if (!err.isMissingFunction) rethrow;
+        lastMissing = err;
       }
     }
+    if (lastMissing != null) throw lastMissing;
 
     if (raw is! Map) {
       throw const YapinApiException('Unexpected bootstrap response shape.');
@@ -252,6 +280,35 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<List<YapinProfile>> fetchProfiles(List<String> userIds) async {
+    final unique = userIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) return const <YapinProfile>[];
+
+    final out = <YapinProfile>[];
+    for (var i = 0; i < unique.length; i += 80) {
+      final chunk = unique.sublist(
+        i,
+        i + 80 > unique.length ? unique.length : i + 80,
+      );
+      final raw = await httpClient.restGet(
+        'profiles',
+        queryParameters: <String, dynamic>{
+          'select': profileSelectColumns,
+          'id': 'in.(${chunk.join(',')})',
+        },
+      );
+      if (raw is List) {
+        for (final row in raw) {
+          if (row is Map) {
+            out.add(YapinProfile.fromJson(Map<String, dynamic>.from(row)));
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  @override
   Future<YapinProfile> updateProfile({
     String? displayName,
     String? pronouns,
@@ -259,25 +316,42 @@ class LiveYapinRepository implements WorkspaceRepository {
     String? customStatus,
     String? accentColor,
   }) async {
+    final hexPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
     final body = <String, dynamic>{
-      'display_name': ?displayName,
-      'pronouns': ?pronouns,
-      'bio': ?bio,
-      'custom_status': ?customStatus,
-      'accent_color': ?accentColor,
+      if (displayName != null)
+        'display_name': displayName.trim().isEmpty ? null : displayName.trim(),
+      if (pronouns != null)
+        'pronouns': pronouns.trim().isEmpty ? null : pronouns.trim(),
+      if (bio != null) 'bio': bio.trim(),
+      if (customStatus != null)
+        'custom_status':
+            customStatus.trim().isEmpty ? null : customStatus.trim(),
+      if (accentColor != null)
+        'accent_color': hexPattern.hasMatch(accentColor.trim())
+            ? accentColor.trim()
+            : null,
     };
-    final result = await httpClient.restPatch(
+    await httpClient.restPatch(
       'profiles',
       body: body,
       queryParameters: <String, dynamic>{'id': 'eq.$currentUserId'},
+      headers: const <String, String>{'Prefer': 'return=minimal'},
     );
-    if (result is List && result.isNotEmpty && result.first is Map) {
+    final rows = await httpClient.restGet(
+      'profiles',
+      queryParameters: <String, dynamic>{
+        'select': profileSelectColumns,
+        'id': 'eq.$currentUserId',
+        'limit': '1',
+      },
+    );
+    if (rows is List && rows.isNotEmpty && rows.first is Map) {
       return YapinProfile.fromJson(
-        Map<String, dynamic>.from(result.first as Map),
+        Map<String, dynamic>.from(rows.first as Map),
       );
     }
-    if (result is Map) {
-      return YapinProfile.fromJson(Map<String, dynamic>.from(result));
+    if (rows is Map) {
+      return YapinProfile.fromJson(Map<String, dynamic>.from(rows));
     }
     throw const YapinApiException('No profile row returned by server.');
   }
@@ -323,7 +397,15 @@ class LiveYapinRepository implements WorkspaceRepository {
 
   @override
   void sendPresence(String status) {
-    realtimeClient.sendPresence(status);
+    final pref = status == 'off' ? 'invisible' : status;
+    if (const <String>{'online', 'idle', 'dnd', 'invisible'}.contains(pref)) {
+      unawaited(
+        httpClient
+            .rpc('set_status_pref', params: <String, dynamic>{'p': pref})
+            .catchError((_) {}),
+      );
+    }
+    realtimeClient.sendPresence(pref == 'invisible' ? 'off' : pref);
   }
 
   @override
@@ -1154,6 +1236,14 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<List<YapinProfile>> fetchProfiles(List<String> userIds) async {
+    return userIds
+        .map((id) => _profiles[id])
+        .whereType<YapinProfile>()
+        .toList();
+  }
+
+  @override
   Future<YapinProfile> updateProfile({
     String? displayName,
     String? pronouns,
@@ -1162,12 +1252,36 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String? accentColor,
   }) async {
     final current = _profiles[demoUserId]!;
-    final updated = current.copyWith(
-      displayName: displayName,
-      pronouns: pronouns,
-      bio: bio,
-      customStatus: customStatus,
-      accentColor: accentColor,
+    final hexPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
+    final nextDisplayName = displayName == null
+        ? current.displayName
+        : (displayName.trim().isEmpty ? null : displayName.trim());
+    final nextPronouns = pronouns == null
+        ? current.pronouns
+        : (pronouns.trim().isEmpty ? null : pronouns.trim());
+    final nextBio = bio == null ? current.bio : bio.trim();
+    final nextStatus = customStatus == null
+        ? current.customStatus
+        : (customStatus.trim().isEmpty ? null : customStatus.trim());
+    final nextAccent = accentColor == null
+        ? current.accentColor
+        : (hexPattern.hasMatch(accentColor.trim())
+            ? accentColor.trim()
+            : null);
+    final updated = YapinProfile(
+      id: current.id,
+      username: current.username,
+      displayName: nextDisplayName,
+      bio: nextBio,
+      avatarPath: current.avatarPath,
+      bannerPath: current.bannerPath,
+      customStatus: nextStatus,
+      pronouns: nextPronouns,
+      accentColor: nextAccent,
+      discriminator: current.discriminator,
+      createdAt: current.createdAt,
+      badges: current.badges,
+      serverOrder: current.serverOrder,
     );
     _profiles[demoUserId] = updated;
     return updated;

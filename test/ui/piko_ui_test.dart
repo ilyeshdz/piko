@@ -51,40 +51,116 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
 
-  testWidgets('PikoTooltip displays label and shortcut keycaps on hover',
+  testWidgets('PikoTooltip renders compact bounded bubble on hover for all directions and dismisses',
       (tester) async {
-    await tester.pumpWidget(
-      _wrap(
-        const PikoTooltip(
-          label: 'Mute microphone',
-          shortcuts: <String>['⌘', '⇧', 'M'],
-          child: SizedBox(
-            width: 40,
-            height: 40,
-            child: Icon(Icons.mic_rounded),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Mute microphone'), findsNothing);
+    await tester.binding.setSurfaceSize(const Size(900, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: Offset.zero);
     addTearDown(gesture.removePointer);
 
-    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.mic_rounded)));
+    for (final direction in PikoTooltipDirection.values) {
+      await tester.pumpWidget(
+        _wrap(
+          PikoTooltip(
+            label: 'Mute microphone',
+            shortcuts: const <String>['⌘', '⇧', 'M'],
+            direction: direction,
+            child: const SizedBox(
+              width: 40,
+              height: 40,
+              child: Icon(Icons.mic_rounded),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Mute microphone'), findsNothing);
+      await gesture.moveTo(tester.getCenter(find.byIcon(Icons.mic_rounded)));
+      await tester.pumpAndSettle();
+
+      final labelFinder = find.text('Mute microphone');
+      expect(labelFinder, findsOneWidget);
+      expect(find.byType(PikoKeycap), findsNWidgets(3));
+
+      // Ensure the tooltip bubble itself stays compact (never fullscreen).
+      final containerFinder = find.ancestor(
+        of: labelFinder,
+        matching: find.byType(Container),
+      ).first;
+      final size = tester.getSize(containerFinder);
+      expect(size.width, lessThan(280));
+      expect(size.height, lessThan(90));
+
+      final rect = tester.getRect(containerFinder);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(900));
+      expect(rect.bottom, lessThanOrEqualTo(600));
+
+      await gesture.moveTo(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Mute microphone'), findsNothing);
+    }
+
+    // Dismisses immediately on pointer down
+    await tester.pumpWidget(
+      _wrap(
+        const PikoTooltip(
+          label: 'Pinned messages',
+          direction: PikoTooltipDirection.bottom,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(Icons.push_pin_outlined),
+          ),
+        ),
+      ),
+    );
+    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.push_pin_outlined)));
+    await tester.pumpAndSettle();
+    expect(find.text('Pinned messages'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.push_pin_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Pinned messages'), findsNothing);
+  });
+
+  testWidgets('PikoTooltip clamps inside viewport when target sits near top-right edge',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(600, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: PikoTooltip(
+              label: 'Pinned messages',
+              direction: PikoTooltipDirection.top,
+              child: SizedBox(
+                width: 32,
+                height: 32,
+                child: Icon(Icons.push_pin_outlined),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+
+    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.push_pin_outlined)));
     await tester.pumpAndSettle();
 
-    expect(find.text('Mute microphone'), findsOneWidget);
-    expect(find.byType(PikoKeycap), findsNWidgets(3));
-    expect(find.text('⌘'), findsOneWidget);
-    expect(find.text('⇧'), findsOneWidget);
-    expect(find.text('M'), findsOneWidget);
-
-    await gesture.moveTo(const Offset(10, 10));
-    await tester.pumpAndSettle();
-    expect(find.text('Mute microphone'), findsNothing);
+    final rect = tester.getRect(find.text('Pinned messages'));
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.right, lessThanOrEqualTo(600));
   });
 
   testWidgets('Badges, PikoSwitch, and PikoAvatar render expected content',

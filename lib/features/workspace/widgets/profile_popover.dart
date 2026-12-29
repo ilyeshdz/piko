@@ -235,7 +235,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                                 'online',
                                 'idle',
                                 'dnd',
-                                'off',
+                                'invisible',
                               ])
                                 PikoMenuEntry(
                                   label: colors.presenceLabel(st),
