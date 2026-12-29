@@ -128,8 +128,14 @@ class _PikoTooltipState extends State<PikoTooltip> {
   }
 
   void _hide() {
-    _entry?.remove();
+    final entry = _entry;
     _entry = null;
+    if (entry != null) {
+      if (entry.mounted) {
+        entry.remove();
+      }
+      entry.dispose();
+    }
   }
 
   @override

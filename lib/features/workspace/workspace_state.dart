@@ -57,7 +57,6 @@ class WorkspaceState {
     this.channelFilter = '',
     this.messageSearchQuery = '',
     this.noticeMessage,
-    this.availableUpdateVersion,
   });
 
   final bool isBootstrapping;
@@ -112,7 +111,6 @@ class WorkspaceState {
   final String channelFilter;
   final String messageSearchQuery;
   final String? noticeMessage;
-  final String? availableUpdateVersion;
 
   YapinProfile? get currentProfile => profiles[currentUserId];
 
@@ -279,8 +277,6 @@ class WorkspaceState {
     );
   }
 
-  bool isOwnerOrAdmin(String serverId) => canOpenServerSettings(serverId);
-
   int get unreadCountForDms {
     var total = 0;
     for (final c in dmChannels) {
@@ -357,7 +353,6 @@ class WorkspaceState {
     String? messageSearchQuery,
     String? noticeMessage,
     bool clearNotice = false,
-    Object? availableUpdateVersion = _sentinel,
   }) {
     return WorkspaceState(
       isBootstrapping: isBootstrapping ?? this.isBootstrapping,
@@ -409,9 +404,6 @@ class WorkspaceState {
       channelFilter: channelFilter ?? this.channelFilter,
       messageSearchQuery: messageSearchQuery ?? this.messageSearchQuery,
       noticeMessage: clearNotice ? null : (noticeMessage ?? this.noticeMessage),
-      availableUpdateVersion: identical(availableUpdateVersion, _sentinel)
-          ? this.availableUpdateVersion
-          : availableUpdateVersion as String?,
     );
   }
 }

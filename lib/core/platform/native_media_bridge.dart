@@ -328,15 +328,8 @@ class NativeMediaBridge {
     }
   }
 
-  Future<void> stopAudio() async {
-    try {
-      await _channel.invokeMethod<void>('stopAudio');
-    } on MissingPluginException {
-      // No-op on unsupported platforms.
-    }
-  }
-
   void dispose() {
+    _channel.setMethodCallHandler(null);
     _dragActiveCtrl.close();
     _filesDroppedCtrl.close();
     _recordingTickCtrl.close();

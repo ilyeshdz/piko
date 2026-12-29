@@ -86,4 +86,65 @@ void main() {
     expect(stats.profileCount, PikoCacheStore.maxCachedProfiles);
     expect(stats.emojiCount, PikoCacheStore.maxCachedEmojis);
   });
+
+  test('resolveDefaultCacheDirectory handles Windows without HOME', () {
+    final winLocal = PikoCacheStore.resolveDefaultCacheDirectory(
+      isMacOS: false,
+      isLinux: false,
+      isWindows: true,
+      env: const <String, String>{'LOCALAPPDATA': r'C:\Users\dev\AppData\Local'},
+    );
+    expect(winLocal?.path, r'C:\Users\dev\AppData\Local\Piko\cache');
+
+    final winFallback = PikoCacheStore.resolveDefaultCacheDirectory(
+      isMacOS: false,
+      isLinux: false,
+      isWindows: true,
+      env: const <String, String>{'USERPROFILE': r'C:\Users\dev'},
+    );
+    expect(winFallback?.path, r'C:\Users\dev\AppData\Local\Piko\cache');
+
+    final macDir = PikoCacheStore.resolveDefaultCacheDirectory(
+      isMacOS: true,
+      isLinux: false,
+      isWindows: false,
+      env: const <String, String>{'HOME': '/Users/dev'},
+    );
+    expect(macDir?.path, '/Users/dev/Library/Application Support/Piko/cache');
+
+    final linuxXdg = PikoCacheStore.resolveDefaultCacheDirectory(
+      isMacOS: false,
+      isLinux: true,
+      isWindows: false,
+      env: const <String, String>{
+        'HOME': '/home/dev',
+        'XDG_CACHE_HOME': '/tmp/xdg',
+      },
+    );
+    expect(linuxXdg?.path, '/tmp/xdg/piko');
+  });
+
+  test('concurrent putProfiles writes remain valid JSON without corruption',
+      () async {
+    final tempDir = await Directory.systemTemp.createTemp('piko_cache_race_');
+    addTearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    final store = PikoCacheStore(directory: tempDir);
+    await Future.wait(
+      List<Future<void>>.generate(
+        10,
+        (i) => store.putProfiles(<YapinProfile>[
+          YapinProfile(id: 'u-$i', username: 'user_$i'),
+        ]),
+      ),
+    );
+
+    final reopened = PikoCacheStore(directory: tempDir);
+    final loaded = await reopened.getCachedProfiles();
+    expect(loaded.length, 10);
+  });
 }

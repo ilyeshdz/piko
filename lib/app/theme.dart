@@ -42,9 +42,6 @@ abstract final class PikoTheme {
     );
   }
 
-  static ThemeData dark() => _build(Brightness.dark, PikoColors.oled);
-  static ThemeData light() => _build(Brightness.light, PikoColors.light);
-
   static ThemeData _build(Brightness brightness, PikoColors colors) {
     final scheme = ColorScheme.fromSeed(
       seedColor: colors.accent,

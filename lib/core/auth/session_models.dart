@@ -231,6 +231,12 @@ class YapinAuthException implements Exception {
   final bool requiresMfa;
   final bool emailNotConfirmed;
 
+  bool get isNetworkError => code == 'network_error' || statusCode == null;
+
+  bool get isPermanentAuthFailure =>
+      !isNetworkError &&
+      (statusCode == 400 || statusCode == 401 || statusCode == 403);
+
   @override
   String toString() => 'YapinAuthException($statusCode, $code): $message';
 }

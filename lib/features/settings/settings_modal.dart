@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -15,17 +17,16 @@ import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
 
 enum SettingsTab {
-  profile('Profile', 'Profile', LucideIcons.userRound),
-  account('Account', 'Your account', LucideIcons.shield),
-  privacy('Privacy', 'Your account', LucideIcons.eye),
-  appearance('Appearance', 'App settings', LucideIcons.brush),
-  chat('Chat', 'App settings', LucideIcons.messageCircle),
-  keybinds('Keybinds', 'App settings', LucideIcons.keyboard),
-  advanced('Advanced', 'App settings', LucideIcons.slidersHorizontal);
+  profile('Profile', LucideIcons.userRound),
+  account('Account', LucideIcons.shield),
+  privacy('Privacy', LucideIcons.eye),
+  appearance('Appearance', LucideIcons.brush),
+  chat('Chat', LucideIcons.messageCircle),
+  keybinds('Keybinds', LucideIcons.keyboard),
+  advanced('Advanced', LucideIcons.slidersHorizontal);
 
-  const SettingsTab(this.label, this.group, this.icon);
+  const SettingsTab(this.label, this.icon);
   final String label;
-  final String group;
   final IconData icon;
 }
 
@@ -74,6 +75,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   final FocusNode _keybindCaptureFocus = FocusNode();
   bool _saving = false;
   bool _savedFeedback = false;
+  Timer? _savedTimer;
   String? _capturingKeybind;
   String? _saveError;
   PikoCacheStats? _cacheStats;
@@ -106,6 +108,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Future<void> _clearCache() async {
     await ref.read(pikoCacheStoreProvider).clearAll();
+    if (!mounted) return;
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
     await _refreshCacheStats();
@@ -113,6 +116,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   @override
   void dispose() {
+    _savedTimer?.cancel();
     _searchController.dispose();
     _displayNameController.dispose();
     _pronounsController.dispose();
@@ -153,8 +157,10 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       _saving = false;
       _savedFeedback = true;
     });
-    await Future<void>.delayed(const Duration(seconds: 2));
-    if (mounted) setState(() => _savedFeedback = false);
+    _savedTimer?.cancel();
+    _savedTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _savedFeedback = false);
+    });
   }
 
   @override

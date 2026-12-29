@@ -22,12 +22,6 @@ class YapinApiException implements Exception {
   final String? details;
   final bool requiresMfa;
 
-  bool get isJwtExpired =>
-      statusCode == 401 &&
-      RegExp(r'jwt expired', caseSensitive: false).hasMatch(
-        '$message ${details ?? ''}',
-      );
-
   bool get isMissingFunction =>
       code == 'PGRST202' || code == '42883' || statusCode == 404;
 
@@ -169,15 +163,17 @@ class YapinHttpClient {
     Map<String, dynamic> body,
   ) async {
     final response = await _sendWithRefresh(
-      (token) => _dio.post<dynamic>(
-        '$webBaseUrl$path',
-        data: body,
-        options: Options(
-          headers: <String, String>{
-            'Content-Type': 'application/json',
-            if (token != null && token.isNotEmpty)
-              'Authorization': 'Bearer $token',
-          },
+      (token) => _sendDirect(
+        () => _dio.post<dynamic>(
+          '$webBaseUrl$path',
+          data: body,
+          options: Options(
+            headers: <String, String>{
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          ),
         ),
       ),
       checkMfa: false,
@@ -194,14 +190,16 @@ class YapinHttpClient {
     Map<String, dynamic>? queryParameters,
   }) async {
     final response = await _sendWithRefresh(
-      (token) => _dio.get<dynamic>(
-        '$webBaseUrl$path',
-        queryParameters: queryParameters,
-        options: Options(
-          headers: <String, String>{
-            if (token != null && token.isNotEmpty)
-              'Authorization': 'Bearer $token',
-          },
+      (token) => _sendDirect(
+        () => _dio.get<dynamic>(
+          '$webBaseUrl$path',
+          queryParameters: queryParameters,
+          options: Options(
+            headers: <String, String>{
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          ),
         ),
       ),
       checkMfa: false,
@@ -216,29 +214,46 @@ class YapinHttpClient {
     Map<String, String>? headers,
     void Function(double progress)? onProgress,
   }) async {
-    final response = await _dio.put<dynamic>(
-      url,
-      data: body,
-      options: Options(
-        headers: <String, dynamic>{
-          ...?headers,
-          'Content-Length': contentLength,
-        },
-        responseType: ResponseType.plain,
+    final response = await _sendDirect(
+      () => _dio.put<dynamic>(
+        url,
+        data: body,
+        options: Options(
+          headers: <String, dynamic>{
+            ...?headers,
+            'Content-Length': contentLength,
+          },
+          responseType: ResponseType.plain,
+        ),
+        onSendProgress: onProgress == null
+            ? null
+            : (sent, total) {
+                if (total > 0) {
+                  onProgress((sent / total).clamp(0.0, 1.0));
+                }
+              },
       ),
-      onSendProgress: onProgress == null
-          ? null
-          : (sent, total) {
-              if (total > 0) {
-                onProgress((sent / total).clamp(0.0, 1.0));
-              }
-            },
     );
     final status = response.statusCode ?? 0;
     if (status < 200 || status >= 300) {
       throw YapinApiException(
         'Upload failed (HTTP $status).',
         statusCode: status,
+      );
+    }
+  }
+
+  void dispose() => _dio.close(force: false);
+
+  Future<Response<dynamic>> _sendDirect(
+    Future<Response<dynamic>> Function() request,
+  ) async {
+    try {
+      return await request();
+    } on DioException catch (err) {
+      throw YapinApiException(
+        err.message ?? 'Network request failed.',
+        code: 'network_error',
       );
     }
   }
@@ -346,8 +361,9 @@ class YapinHttpClient {
     Future<Response<dynamic>> Function(String? token) execute, {
     required bool checkMfa,
   }) async {
-    var response = await execute(_getAccessToken());
-    if (_isJwtExpiredResponse(response)) {
+    final token = _getAccessToken();
+    var response = await execute(token);
+    if (token != null && token.isNotEmpty && _isUnauthorizedResponse(response)) {
       final refreshedToken = await _refreshAccessToken();
       if (refreshedToken != null && refreshedToken.isNotEmpty) {
         response = await execute(refreshedToken);
@@ -366,10 +382,8 @@ class YapinHttpClient {
     throw err;
   }
 
-  bool _isJwtExpiredResponse(Response<dynamic> response) {
-    if (response.statusCode != 401) return false;
-    final body = _stringifyBody(response.data);
-    return RegExp(r'jwt expired', caseSensitive: false).hasMatch(body);
+  bool _isUnauthorizedResponse(Response<dynamic> response) {
+    return response.statusCode == 401;
   }
 
   YapinApiException _parseApiError(

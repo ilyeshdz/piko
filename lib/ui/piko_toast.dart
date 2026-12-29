@@ -9,7 +9,7 @@ import 'tokens.dart';
 
 enum PikoToastVariant { info, success, danger }
 
-OverlayEntry? _activeToastEntry;
+VoidCallback? _activeToastDismiss;
 
 /// Displays a transient bottom-center toast notification on the root overlay.
 /// Replaces any currently visible toast cleanly.
@@ -22,20 +22,22 @@ void showPikoToast({
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
 
-  final previous = _activeToastEntry;
-  _activeToastEntry = null;
-  if (previous != null && previous.mounted) {
-    previous.remove();
-  }
+  final previousDismiss = _activeToastDismiss;
+  _activeToastDismiss = null;
+  previousDismiss?.call();
 
   late final OverlayEntry entry;
+  var disposed = false;
   void dismiss() {
-    if (_activeToastEntry == entry) {
-      _activeToastEntry = null;
+    if (disposed) return;
+    disposed = true;
+    if (identical(_activeToastDismiss, dismiss)) {
+      _activeToastDismiss = null;
     }
     if (entry.mounted) {
       entry.remove();
     }
+    entry.dispose();
   }
 
   entry = OverlayEntry(
@@ -46,7 +48,7 @@ void showPikoToast({
       onDismiss: dismiss,
     ),
   );
-  _activeToastEntry = entry;
+  _activeToastDismiss = dismiss;
   overlay.insert(entry);
 }
 

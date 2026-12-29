@@ -16,13 +16,11 @@ class _FakeWebSocketChannel implements WebSocketChannel {
   final StreamController<dynamic> _outgoing;
   final List<Map<String, dynamic>> sentJson = <Map<String, dynamic>>[];
 
-  late final WebSocketSink _sink = _FakeSink(_outgoing, sentJson);
-
   @override
   Stream<dynamic> get stream => _incoming.stream;
 
   @override
-  WebSocketSink get sink => _sink;
+  WebSocketSink get sink => _FakeSink(_outgoing, sentJson);
 
   @override
   Future<void> get ready => Future<void>.value();
@@ -268,6 +266,52 @@ void main() {
 
       expect(client.state, RealtimeConnectionState.connected);
       expect(events.whereType<RtAuthAck>().single.ok, isTrue);
+      await client.dispose();
+    });
+
+    test('updateAccessToken reconnects after auth rejection and retries topics',
+        () async {
+      final channels = <_FakeWebSocketChannel>[];
+      final client = YapinRealtimeClient(
+        retrySubscribeDelay: const Duration(milliseconds: 20),
+        connector: (_) {
+          final ch = _FakeWebSocketChannel();
+          channels.add(ch);
+          return ch;
+        },
+      );
+
+      client.setTopics(<String>{'all', 'chan:c1'});
+      await client.connect('expired-jwt');
+      channels.last.pushServerJson(<String, dynamic>{'type': 'auth', 'ok': false});
+      await Future<void>.delayed(Duration.zero);
+      expect(client.state, RealtimeConnectionState.disconnected);
+
+      client.updateAccessToken('fresh-jwt');
+      await Future<void>.delayed(Duration.zero);
+      expect(channels, hasLength(2));
+      expect(channels.last.sentJson.first, <String, dynamic>{
+        'type': 'auth',
+        'token': 'fresh-jwt',
+      });
+
+      channels.last.pushServerJson(<String, dynamic>{'type': 'auth', 'ok': true});
+      await Future<void>.delayed(Duration.zero);
+      channels.last.pushServerJson(<String, dynamic>{
+        'type': 'subscribed',
+        'ok': <String>['all'],
+        'retry': <String>['chan:c1'],
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      final retrySubs = channels.last.sentJson
+          .where(
+            (frame) =>
+                frame['type'] == 'subscribe' &&
+                (frame['topics'] as List).contains('chan:c1'),
+          )
+          .toList();
+      expect(retrySubs.length, greaterThanOrEqualTo(2));
       await client.dispose();
     });
   });

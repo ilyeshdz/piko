@@ -175,8 +175,6 @@ class PikoColors extends ThemeExtension<PikoColors> {
     link: Color(0xFF1D6CE0),
   );
 
-  static const PikoColors dark = oled;
-
   static PikoColors forPreset(PikoThemePreset preset) {
     return switch (preset) {
       PikoThemePreset.oled => oled,

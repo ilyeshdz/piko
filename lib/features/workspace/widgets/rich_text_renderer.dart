@@ -41,7 +41,7 @@ List<String> extractStickerIds(String text) {
 /// Renders Yapin' Markdown, mention pills (`@user`,
 /// `#channel`, `@role`, `@everyone`, `@here`), custom inline emojis
 /// (`<:name:id>`), code blocks, and clickable URLs.
-class PikoRichText extends StatelessWidget {
+class PikoRichText extends StatefulWidget {
   const PikoRichText({
     super.key,
     required this.text,
@@ -79,17 +79,46 @@ class PikoRichText extends StatelessWidget {
   final ValueChanged<String>? onLinkTap;
 
   @override
+  State<PikoRichText> createState() => _PikoRichTextState();
+}
+
+class _PikoRichTextState extends State<PikoRichText> {
+  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer? _linkRecognizer(String url) {
+    final handler = widget.onLinkTap;
+    if (handler == null) return null;
+    final recognizer = TapGestureRecognizer()..onTap = () => handler(url);
+    _recognizers.add(recognizer);
+    return recognizer;
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    _disposeRecognizers();
     final colors = context.pikoColors;
     final effectiveBase =
-        baseStyle ??
+        widget.baseStyle ??
         TextStyle(color: colors.textPrimary, fontSize: 14, height: 1.38);
 
-    if (text.contains('```')) {
+    if (widget.text.contains('```')) {
       return _buildWithCodeBlocks(context, effectiveBase);
     }
 
-    final lines = text.split('\n');
+    final lines = widget.text.split('\n');
     if (lines.length == 1) {
       return _buildInlineText(context, lines.first, effectiveBase);
     }
@@ -168,7 +197,7 @@ class PikoRichText extends StatelessWidget {
 
   Widget _buildWithCodeBlocks(BuildContext context, TextStyle effectiveBase) {
     final colors = context.pikoColors;
-    final parts = text.split('```');
+    final parts = widget.text.split('```');
     final widgets = <Widget>[];
     for (var i = 0; i < parts.length; i++) {
       final chunk = parts[i];
@@ -206,17 +235,18 @@ class PikoRichText extends StatelessWidget {
           widgets.add(
             PikoRichText(
               text: trimmed,
-              profiles: profiles,
-              channels: channels,
-              roles: roles,
-              emojisById: emojisById,
+              profiles: widget.profiles,
+              channels: widget.channels,
+              roles: widget.roles,
+              emojisById: widget.emojisById,
+              stickersById: widget.stickersById,
               baseStyle: effectiveBase,
-              selectable: selectable,
-              onUserMentionTap: onUserMentionTap,
-              onChannelMentionTap: onChannelMentionTap,
-              onChannelMentionInfoTap: onChannelMentionInfoTap,
-              onRoleMentionTap: onRoleMentionTap,
-              onLinkTap: onLinkTap,
+              selectable: widget.selectable,
+              onUserMentionTap: widget.onUserMentionTap,
+              onChannelMentionTap: widget.onChannelMentionTap,
+              onChannelMentionInfoTap: widget.onChannelMentionInfoTap,
+              onRoleMentionTap: widget.onRoleMentionTap,
+              onLinkTap: widget.onLinkTap,
             ),
           );
         }
@@ -236,10 +266,10 @@ class PikoRichText extends StatelessWidget {
   ) {
     final spans = _parseInlineSpans(context, source, effectiveBase);
     final span = TextSpan(children: spans, style: effectiveBase);
-    if (selectable) {
-      return SelectableText.rich(span, maxLines: maxLines);
+    if (widget.selectable) {
+      return SelectableText.rich(span, maxLines: widget.maxLines);
     }
-    return Text.rich(span, maxLines: maxLines, overflow: overflow);
+    return Text.rich(span, maxLines: widget.maxLines, overflow: widget.overflow);
   }
 
   static final RegExp _tokenRegex = RegExp(
@@ -292,7 +322,7 @@ class PikoRichText extends StatelessWidget {
       } else if (match.group(3) != null) {
         // User mention <@uuid>
         final uid = match.group(3)!;
-        final profile = profiles[uid];
+        final profile = widget.profiles[uid];
         final label = '@${profile?.effectiveName ?? 'unknown'}';
         spans.add(
           WidgetSpan(
@@ -300,8 +330,8 @@ class PikoRichText extends StatelessWidget {
             child: _MentionPill(
               label: label,
               color: colors.accent,
-              onTapDown: onUserMentionTap != null
-                  ? (pos) => onUserMentionTap!(uid, pos)
+              onTapDown: widget.onUserMentionTap != null
+                  ? (pos) => widget.onUserMentionTap!(uid, pos)
                   : null,
             ),
           ),
@@ -309,7 +339,7 @@ class PikoRichText extends StatelessWidget {
       } else if (match.group(5) != null) {
         // Channel mention <#uuid>
         final cid = match.group(5)!;
-        final ch = channels.where((c) => c.id == cid).firstOrNull;
+        final ch = widget.channels.where((c) => c.id == cid).firstOrNull;
         final label = '#${ch?.name ?? 'channel'}';
         spans.add(
           WidgetSpan(
@@ -317,10 +347,10 @@ class PikoRichText extends StatelessWidget {
             child: _MentionPill(
               label: label,
               color: colors.accent,
-              onTapDown: onChannelMentionInfoTap != null
-                  ? (pos) => onChannelMentionInfoTap!(cid, pos)
-                  : (onChannelMentionTap != null
-                        ? (_) => onChannelMentionTap!(cid)
+              onTapDown: widget.onChannelMentionInfoTap != null
+                  ? (pos) => widget.onChannelMentionInfoTap!(cid, pos)
+                  : (widget.onChannelMentionTap != null
+                        ? (_) => widget.onChannelMentionTap!(cid)
                         : null),
             ),
           ),
@@ -328,7 +358,7 @@ class PikoRichText extends StatelessWidget {
       } else if (match.group(7) != null) {
         // Role mention <@&uuid>
         final rid = match.group(7)!;
-        final role = roles.where((r) => r.id == rid).firstOrNull;
+        final role = widget.roles.where((r) => r.id == rid).firstOrNull;
         final roleColor = parseHexColor(role?.color) ?? colors.accent;
         spans.add(
           WidgetSpan(
@@ -336,8 +366,8 @@ class PikoRichText extends StatelessWidget {
             child: _MentionPill(
               label: '@${role?.name ?? 'role'}',
               color: roleColor,
-              onTapDown: onRoleMentionTap != null
-                  ? (pos) => onRoleMentionTap!(rid, pos)
+              onTapDown: widget.onRoleMentionTap != null
+                  ? (pos) => widget.onRoleMentionTap!(rid, pos)
                   : null,
             ),
           ),
@@ -346,7 +376,7 @@ class PikoRichText extends StatelessWidget {
         // Custom emoji <:name:uuid>
         final name = match.group(9)!;
         final emojiId = match.group(10)!;
-        final emoji = emojisById[emojiId];
+        final emoji = widget.emojisById[emojiId];
         final url = emoji != null
             ? YapinMediaUrlBuilder.resolve('emojis', emoji.path)
             : null;
@@ -357,7 +387,6 @@ class PikoRichText extends StatelessWidget {
               name: emoji?.name ?? name,
               serverId: emoji?.serverId,
               imageUrl: url,
-              fallback: ':$name:',
               child: url != null
                   ? Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 1),
@@ -409,9 +438,7 @@ class PikoRichText extends StatelessWidget {
               decoration: TextDecoration.underline,
               decorationColor: colors.link,
             ),
-            recognizer: onLinkTap != null
-                ? (TapGestureRecognizer()..onTap = () => onLinkTap!(url))
-                : null,
+            recognizer: _linkRecognizer(url),
           ),
         );
       } else if (match.group(14) != null) {
@@ -428,7 +455,9 @@ class PikoRichText extends StatelessWidget {
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: GestureDetector(
-                onTap: onLinkTap == null ? null : () => onLinkTap!(url),
+                onTap: widget.onLinkTap == null
+                    ? null
+                    : () => widget.onLinkTap!(url),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: ClipRRect(
@@ -457,9 +486,7 @@ class PikoRichText extends StatelessWidget {
                 decoration: TextDecoration.underline,
                 decorationColor: colors.link,
               ),
-              recognizer: onLinkTap != null
-                  ? (TapGestureRecognizer()..onTap = () => onLinkTap!(url))
-                  : null,
+              recognizer: _linkRecognizer(url),
             ),
           );
         }
@@ -497,7 +524,7 @@ class PikoRichText extends StatelessWidget {
           ),
         );
       } else if (match.group(19) != null) {
-        final sticker = stickersById[match.group(20)!];
+        final sticker = widget.stickersById[match.group(20)!];
         final url = sticker != null
             ? YapinMediaUrlBuilder.resolve('stickers', sticker.path)
             : null;
@@ -508,7 +535,6 @@ class PikoRichText extends StatelessWidget {
               name: sticker?.name ?? 'Sticker',
               serverId: sticker?.serverId,
               imageUrl: url,
-              fallback: '[Sticker]',
               child: url == null
                   ? Text('[Sticker]', style: effectiveBase)
                   : Image.network(
@@ -541,14 +567,12 @@ class _CustomMediaInteraction extends StatelessWidget {
     required this.name,
     required this.serverId,
     required this.imageUrl,
-    required this.fallback,
     required this.child,
   });
 
   final String name;
   final String? serverId;
   final String? imageUrl;
-  final String fallback;
   final Widget child;
 
   @override

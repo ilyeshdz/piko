@@ -670,33 +670,6 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
   }
 }
 
-/// Action rows of interactive bot component buttons (legacy wrapper).
-class PikoComponentRows extends StatelessWidget {
-  const PikoComponentRows({
-    super.key,
-    required this.messageId,
-    required this.rows,
-    required this.onPressButton,
-    required this.onOpenLink,
-  });
-
-  final String messageId;
-  final List<YapinComponentRow> rows;
-  final Future<void> Function(String messageId, String customId) onPressButton;
-  final ValueChanged<String> onOpenLink;
-
-  @override
-  Widget build(BuildContext context) {
-    return PikoComponentsView(
-      messageId: messageId,
-      rawComponents: const <Map<String, dynamic>>[],
-      fallbackRows: rows,
-      onPressButton: onPressButton,
-      onOpenLink: onOpenLink,
-    );
-  }
-}
-
 /// Ephemeral/follow-up bot interaction reply card ("Only you can see this").
 class PikoEphemeralReplyCard extends StatelessWidget {
   const PikoEphemeralReplyCard({

@@ -152,7 +152,20 @@ class _WireReader {
     _ensure(length);
     final slice = Uint8List.sublistView(bytes, offset, offset + length);
     offset += length;
-    return utf8.decode(slice);
+    return utf8.decode(slice, allowMalformed: true);
+  }
+
+  Uint8List _readBin(int length) {
+    _ensure(length);
+    final slice = Uint8List.sublistView(bytes, offset, offset + length);
+    offset += length;
+    return Uint8List.fromList(slice);
+  }
+
+  int _floorDiv(int a, int b) {
+    final q = a ~/ b;
+    final r = a - q * b;
+    return r < 0 ? q - 1 : q;
   }
 
   Object? _readExt(int extType, int length) {
@@ -161,11 +174,9 @@ class _WireReader {
     }
     if (extType == 2 && length == 9) {
       _ensure(9);
-      final hi = view.getUint32(offset);
-      final lo = view.getUint32(offset + 4);
+      final microsTotal = view.getInt64(offset);
       final flags = bytes[offset + 8];
       offset += 9;
-      final microsTotal = hi * 0x100000000 + lo;
       return _formatTimestampMicros(microsTotal, flags);
     }
     if (extType == 3 && length == 1) {
@@ -181,9 +192,9 @@ class _WireReader {
   }
 
   String _formatTimestampMicros(int microsTotal, int flags) {
-    final totalSeconds = microsTotal ~/ 1000000;
+    final totalSeconds = _floorDiv(microsTotal, 1000000);
     final micros = microsTotal - totalSeconds * 1000000;
-    final days = totalSeconds ~/ 86400;
+    final days = _floorDiv(totalSeconds, 86400);
     final secsOfDay = totalSeconds - days * 86400;
 
     // Howard Hinnant civil_from_days algorithm (exact match to Yapin' JS).
@@ -219,6 +230,9 @@ class _WireReader {
   }
 
   List<Object?> _readArray(int length, int depth) {
+    if (length < 0 || length > bytes.length - offset) {
+      throw const FormatException('wire: collection length exceeds frame');
+    }
     final result = List<Object?>.filled(length, null);
     for (var i = 0; i < length; i++) {
       result[i] = readValue(depth);
@@ -227,6 +241,9 @@ class _WireReader {
   }
 
   Map<String, Object?> _readMap(int length, int depth) {
+    if (length < 0 || length > (bytes.length - offset) ~/ 2) {
+      throw const FormatException('wire: collection length exceeds frame');
+    }
     final map = <String, Object?>{};
     for (var i = 0; i < length; i++) {
       final rawKey = readValue(depth);
@@ -258,6 +275,29 @@ class _WireReader {
         return false;
       case 0xc3:
         return true;
+      case 0xc4:
+        _ensure(1);
+        return _readBin(bytes[offset++]);
+      case 0xc5:
+        _ensure(2);
+        final len = view.getUint16(offset);
+        offset += 2;
+        return _readBin(len);
+      case 0xc6:
+        _ensure(4);
+        final len = view.getUint32(offset);
+        offset += 4;
+        return _readBin(len);
+      case 0xca:
+        _ensure(4);
+        final v = view.getFloat32(offset);
+        offset += 4;
+        return v;
+      case 0xcb:
+        _ensure(8);
+        final v = view.getFloat64(offset);
+        offset += 8;
+        return v;
       case 0xcc:
         _ensure(1);
         return bytes[offset++];
@@ -270,6 +310,11 @@ class _WireReader {
         _ensure(4);
         final v = view.getUint32(offset);
         offset += 4;
+        return v;
+      case 0xcf:
+        _ensure(8);
+        final v = view.getUint64(offset);
+        offset += 8;
         return v;
       case 0xd0:
         _ensure(1);
@@ -284,9 +329,9 @@ class _WireReader {
         final v = view.getInt32(offset);
         offset += 4;
         return v;
-      case 0xcb:
+      case 0xd3:
         _ensure(8);
-        final v = view.getFloat64(offset);
+        final v = view.getInt64(offset);
         offset += 8;
         return v;
       case 0xd9:
@@ -325,12 +370,33 @@ class _WireReader {
       case 0xd4:
         _ensure(1);
         return _readExt(bytes[offset++], 1);
+      case 0xd5:
+        _ensure(1);
+        return _readExt(bytes[offset++], 2);
+      case 0xd6:
+        _ensure(1);
+        return _readExt(bytes[offset++], 4);
+      case 0xd7:
+        _ensure(1);
+        return _readExt(bytes[offset++], 8);
       case 0xd8:
         _ensure(1);
         return _readExt(bytes[offset++], 16);
       case 0xc7:
         _ensure(2);
         final len = bytes[offset++];
+        final extType = bytes[offset++];
+        return _readExt(extType, len);
+      case 0xc8:
+        _ensure(3);
+        final len = view.getUint16(offset);
+        offset += 2;
+        final extType = bytes[offset++];
+        return _readExt(extType, len);
+      case 0xc9:
+        _ensure(5);
+        final len = view.getUint32(offset);
+        offset += 4;
         final extType = bytes[offset++];
         return _readExt(extType, len);
       default:

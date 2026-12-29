@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import '../../core/auth/session_models.dart';
 import '../../core/auth/session_storage.dart';
 import '../../core/auth/yapin_auth_client.dart';
 import '../../core/auth/yapper_storage_codec.dart';
+import '../../core/cache/piko_cache_store.dart';
 import '../../core/platform/native_browser_bridge.dart';
 
 enum AuthStatus {
@@ -23,14 +25,12 @@ class AuthState {
     this.session,
     this.deviceId,
     this.errorMessage,
-    this.captchaRequired = false,
   });
 
   final AuthStatus status;
   final YapinSession? session;
   final String? deviceId;
   final String? errorMessage;
-  final bool captchaRequired;
 
   bool get isSignedIn =>
       status == AuthStatus.authenticated || status == AuthStatus.demo;
@@ -42,14 +42,12 @@ class AuthState {
     String? deviceId,
     String? errorMessage,
     bool clearError = false,
-    bool? captchaRequired,
   }) {
     return AuthState(
       status: status ?? this.status,
       session: clearSession ? null : (session ?? this.session),
       deviceId: deviceId ?? this.deviceId,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      captchaRequired: captchaRequired ?? this.captchaRequired,
     );
   }
 }
@@ -58,9 +56,11 @@ final sessionStorageProvider = Provider<SessionStorage>(
   (ref) => SharedPrefsSessionStorage(),
 );
 
-final yapinAuthClientProvider = Provider<YapinAuthClient>(
-  (ref) => YapinAuthClient(),
-);
+final yapinAuthClientProvider = Provider<YapinAuthClient>((ref) {
+  final client = YapinAuthClient();
+  ref.onDispose(client.close);
+  return client;
+});
 
 final nativeBrowserBridgeProvider = Provider<NativeBrowserBridge>((ref) {
   final bridge = NativeBrowserBridge();
@@ -75,9 +75,27 @@ final authControllerProvider = NotifierProvider<AuthController, AuthState>(
 );
 
 class AuthController extends Notifier<AuthState> {
+  Future<String?>? _refreshInFlight;
+  Timer? _proactiveRefreshTimer;
+
   SessionStorage get _storage => ref.read(sessionStorageProvider);
   YapinAuthClient get _authClient => ref.read(yapinAuthClientProvider);
   DateTime Function() get _clock => ref.read(authClockProvider);
+
+  void _scheduleProactiveRefresh(YapinSession? session) {
+    _proactiveRefreshTimer?.cancel();
+    _proactiveRefreshTimer = null;
+    if (session == null || state.status != AuthStatus.authenticated) return;
+    final delay =
+        session.expiresAt.difference(_clock().toUtc()) -
+        const Duration(seconds: 90);
+    if (delay > Duration.zero && delay < const Duration(days: 7)) {
+      _proactiveRefreshTimer = Timer(delay, () {
+        if (!ref.mounted) return;
+        unawaited(refreshActiveSession());
+      });
+    }
+  }
 
   Future<void> signInWithWebView() async {
     final previousStatus = state.status;
@@ -85,7 +103,6 @@ class AuthController extends Notifier<AuthState> {
     state = state.copyWith(
       status: AuthStatus.authenticating,
       clearError: true,
-      captchaRequired: false,
     );
 
     try {
@@ -164,6 +181,10 @@ class AuthController extends Notifier<AuthState> {
 
   @override
   AuthState build() {
+    ref.onDispose(() {
+      _proactiveRefreshTimer?.cancel();
+      _proactiveRefreshTimer = null;
+    });
     Future<void>.microtask(restoreSession);
     return const AuthState(status: AuthStatus.initializing);
   }
@@ -191,6 +212,23 @@ class AuthController extends Notifier<AuthState> {
         if (!ref.mounted) return;
       } on YapinAuthException catch (err) {
         if (!ref.mounted) return;
+        if (err.isNetworkError) {
+          if (!saved.isExpired(clock())) {
+            state = AuthState(
+              status: AuthStatus.authenticated,
+              session: saved,
+              deviceId: deviceId,
+            );
+            _scheduleProactiveRefresh(saved);
+            return;
+          }
+          state = AuthState(
+            status: AuthStatus.unauthenticated,
+            deviceId: deviceId,
+            errorMessage: err.message,
+          );
+          return;
+        }
         await storage.clearSession();
         if (!ref.mounted) return;
         state = AuthState(
@@ -207,7 +245,8 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.mfaRequired,
         session: active,
         deviceId: deviceId,
-        errorMessage: 'Your account has 2FA enabled. Please finish verifying via the sign-in window.',
+        errorMessage:
+            'Your account has 2FA enabled. Please finish verifying via the sign-in window.',
       );
       return;
     }
@@ -217,52 +256,7 @@ class AuthController extends Notifier<AuthState> {
       session: active,
       deviceId: deviceId,
     );
-  }
-
-  Future<void> signInWithCredentials({
-    required String identifier,
-    required String password,
-    String? captchaToken,
-  }) async {
-    final trimmed = identifier.trim();
-    if (trimmed.isEmpty || password.isEmpty) {
-      state = state.copyWith(
-        errorMessage: 'Please enter both your email/username and password.',
-        captchaRequired: false,
-      );
-      return;
-    }
-
-    state = state.copyWith(
-      status: AuthStatus.authenticating,
-      clearError: true,
-      captchaRequired: false,
-    );
-
-    try {
-      final isEmail = trimmed.contains('@') && trimmed.contains('.');
-      final session = isEmail
-          ? await _authClient.signInWithEmail(
-              email: trimmed,
-              password: password,
-              captchaToken: captchaToken,
-            )
-          : await _authClient.signInWithUsername(
-              username: trimmed,
-              password: password,
-              captchaToken: captchaToken,
-            );
-      await acceptSession(session);
-    } on YapinAuthException catch (err) {
-      state = AuthState(
-        status: AuthStatus.unauthenticated,
-        deviceId: state.deviceId,
-        errorMessage: err.requiresCaptcha
-            ? 'Cloudflare Turnstile bot check is required for direct login. Use the sign-in window instead.'
-            : err.message,
-        captchaRequired: err.requiresCaptcha,
-      );
-    }
+    _scheduleProactiveRefresh(active);
   }
 
   Future<void> importRawSessionInput(String rawInput) async {
@@ -278,7 +272,6 @@ class AuthController extends Notifier<AuthState> {
     state = state.copyWith(
       status: AuthStatus.authenticating,
       clearError: true,
-      captchaRequired: false,
     );
 
     try {
@@ -303,14 +296,17 @@ class AuthController extends Notifier<AuthState> {
 
       // 3. Otherwise treat as a Supabase refresh token.
       final session = await _authClient.refreshSession(trimmed);
+      if (!ref.mounted) return;
       await acceptSession(session);
     } on FormatException {
+      if (!ref.mounted) return;
       state = AuthState(
         status: AuthStatus.unauthenticated,
         deviceId: state.deviceId,
         errorMessage: 'Could not parse session JSON or encoded storage value.',
       );
     } on YapinAuthException catch (err) {
+      if (!ref.mounted) return;
       state = AuthState(
         status: AuthStatus.unauthenticated,
         deviceId: state.deviceId,
@@ -321,13 +317,18 @@ class AuthController extends Notifier<AuthState> {
 
   Future<void> acceptSession(YapinSession session) async {
     final deviceId = state.deviceId ?? await _storage.readOrCreateDeviceId();
+    if (!ref.mounted) return;
     await _storage.writeSession(session);
+    if (!ref.mounted) return;
     if (session.requiresMfaAal2) {
+      _proactiveRefreshTimer?.cancel();
+      _proactiveRefreshTimer = null;
       state = AuthState(
         status: AuthStatus.mfaRequired,
         session: session,
         deviceId: deviceId,
-        errorMessage: '2FA verification is required (aal2). Complete sign-in in the sign-in window.',
+        errorMessage:
+            '2FA verification is required (aal2). Complete sign-in in the sign-in window.',
       );
       return;
     }
@@ -336,15 +337,28 @@ class AuthController extends Notifier<AuthState> {
       session: session,
       deviceId: deviceId,
     );
+    _scheduleProactiveRefresh(session);
   }
 
-  Future<String?> refreshActiveSession() async {
-    final current = state.session;
-    if (current == null) return null;
+  Future<String?> refreshActiveSession() {
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+    final future = _runRefreshActiveSession();
+    _refreshInFlight = future;
+    return future;
+  }
+
+  Future<String?> _runRefreshActiveSession() async {
     try {
+      final current = state.session;
+      if (current == null) return null;
       final refreshed = await _authClient.refreshSession(current.refreshToken);
+      if (!ref.mounted) return null;
       await _storage.writeSession(refreshed);
+      if (!ref.mounted) return null;
       if (refreshed.requiresMfaAal2) {
+        _proactiveRefreshTimer?.cancel();
+        _proactiveRefreshTimer = null;
         state = state.copyWith(
           status: AuthStatus.mfaRequired,
           session: refreshed,
@@ -356,24 +370,41 @@ class AuthController extends Notifier<AuthState> {
         session: refreshed,
         clearError: true,
       );
+      _scheduleProactiveRefresh(refreshed);
       return refreshed.accessToken;
-    } on YapinAuthException {
-      await _storage.clearSession();
-      state = AuthState(
-        status: AuthStatus.unauthenticated,
-        deviceId: state.deviceId,
-        errorMessage: 'Your session expired. Please sign in again.',
-      );
+    } on YapinAuthException catch (err) {
+      if (!ref.mounted) return null;
+      if (err.isNetworkError ||
+          (err.statusCode != null && err.statusCode! >= 500)) {
+        return null;
+      }
+      if (err.isPermanentAuthFailure) {
+        _proactiveRefreshTimer?.cancel();
+        _proactiveRefreshTimer = null;
+        await _storage.clearSession();
+        if (!ref.mounted) return null;
+        state = AuthState(
+          status: AuthStatus.unauthenticated,
+          deviceId: state.deviceId,
+          errorMessage: 'Your session expired. Please sign in again.',
+        );
+      }
       return null;
+    } finally {
+      _refreshInFlight = null;
     }
   }
 
   void enterDemoMode() {
+    _proactiveRefreshTimer?.cancel();
+    _proactiveRefreshTimer = null;
     state = AuthState(status: AuthStatus.demo, deviceId: state.deviceId);
   }
 
   void markMfaRequired() {
     if (state.status == AuthStatus.demo) return;
+    _proactiveRefreshTimer?.cancel();
+    _proactiveRefreshTimer = null;
     state = state.copyWith(
       status: AuthStatus.mfaRequired,
       errorMessage:
@@ -381,16 +412,18 @@ class AuthController extends Notifier<AuthState> {
     );
   }
 
-  void clearError() {
-    state = state.copyWith(clearError: true, captchaRequired: false);
-  }
-
   Future<void> signOut() async {
+    _proactiveRefreshTimer?.cancel();
+    _proactiveRefreshTimer = null;
     final token = state.session?.accessToken;
     if (token != null && token.isNotEmpty && state.status != AuthStatus.demo) {
       await _authClient.signOut(token);
+      if (!ref.mounted) return;
     }
+    await ref.read(pikoCacheStoreProvider).clearAll();
+    if (!ref.mounted) return;
     await _storage.clearSession();
+    if (!ref.mounted) return;
     state = AuthState(
       status: AuthStatus.unauthenticated,
       deviceId: state.deviceId,

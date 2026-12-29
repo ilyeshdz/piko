@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/profile.dart';
@@ -47,29 +49,59 @@ class PikoCacheStore {
 
   Map<String, Map<String, dynamic>>? _profiles;
   Map<String, Map<String, dynamic>>? _emojis;
+  Future<Map<String, Map<String, dynamic>>>? _profilesLoadFuture;
+  Future<Map<String, Map<String, dynamic>>>? _emojisLoadFuture;
+  Future<void> _writeChain = Future<void>.value();
+  int _tmpCounter = 0;
   final Map<String, Map<String, dynamic>> _bootstraps =
       <String, Map<String, dynamic>>{};
 
+  @visibleForTesting
+  static Directory? resolveDefaultCacheDirectory({
+    required bool isMacOS,
+    required bool isLinux,
+    required bool isWindows,
+    required Map<String, String> env,
+  }) {
+    if (isWindows) {
+      final localAppData = env['LOCALAPPDATA'];
+      if (localAppData != null && localAppData.isNotEmpty) {
+        return Directory('$localAppData\\Piko\\cache');
+      }
+      final userProfile = env['USERPROFILE'];
+      if (userProfile != null && userProfile.isNotEmpty) {
+        return Directory('$userProfile\\AppData\\Local\\Piko\\cache');
+      }
+      return null;
+    }
+    if (isMacOS) {
+      final home = env['HOME'];
+      if (home == null || home.isEmpty) return null;
+      return Directory('$home/Library/Application Support/Piko/cache');
+    }
+    if (isLinux) {
+      final xdg = env['XDG_CACHE_HOME'];
+      if (xdg != null && xdg.isNotEmpty) {
+        return Directory('$xdg/piko');
+      }
+      final home = env['HOME'];
+      if (home == null || home.isEmpty) return null;
+      return Directory('$home/.cache/piko');
+    }
+    return null;
+  }
+
   static Directory? _defaultCacheDirectory() {
     try {
-      final home = Platform.environment['HOME'];
-      if (home == null || home.isEmpty) return null;
-      if (Platform.isMacOS) {
-        return Directory('$home/Library/Application Support/Piko/cache');
-      }
-      if (Platform.isLinux) {
-        return Directory('$home/.cache/piko');
-      }
-      if (Platform.isWindows) {
-        final appData = Platform.environment['LOCALAPPDATA'];
-        if (appData != null && appData.isNotEmpty) {
-          return Directory('$appData\\Piko\\cache');
-        }
-      }
+      return resolveDefaultCacheDirectory(
+        isMacOS: Platform.isMacOS,
+        isLinux: Platform.isLinux,
+        isWindows: Platform.isWindows,
+        env: Platform.environment,
+      );
     } on Object {
       return null;
     }
-    return null;
   }
 
   Future<Map<String, YapinProfile>> getCachedProfiles() async {
@@ -178,8 +210,11 @@ class PikoCacheStore {
   }
 
   Future<void> clearAll() async {
+    await _writeChain;
     _profiles = <String, Map<String, dynamic>>{};
     _emojis = <String, Map<String, dynamic>>{};
+    _profilesLoadFuture = null;
+    _emojisLoadFuture = null;
     _bootstraps.clear();
     if (!_inMemoryOnly && _directory != null) {
       try {
@@ -192,34 +227,52 @@ class PikoCacheStore {
     }
   }
 
-  Future<Map<String, Map<String, dynamic>>> _loadProfilesMap() async {
-    if (_profiles != null) return _profiles!;
-    final loaded = await _readJsonFile('profiles.json');
-    final map = <String, Map<String, dynamic>>{};
-    if (loaded is Map) {
-      loaded.forEach((key, value) {
-        if (value is Map) {
-          map[key.toString()] = Map<String, dynamic>.from(value);
-        }
-      });
+  Future<Map<String, Map<String, dynamic>>> _loadProfilesMap() {
+    if (_profiles != null) {
+      return Future<Map<String, Map<String, dynamic>>>.value(_profiles!);
     }
-    _profiles = map;
-    return map;
+    final pending = _profilesLoadFuture;
+    if (pending != null) return pending;
+    final future = () async {
+      final loaded = await _readJsonFile('profiles.json');
+      final map = <String, Map<String, dynamic>>{};
+      if (loaded is Map) {
+        loaded.forEach((key, value) {
+          if (value is Map) {
+            map[key.toString()] = Map<String, dynamic>.from(value);
+          }
+        });
+      }
+      _profiles = map;
+      _profilesLoadFuture = null;
+      return map;
+    }();
+    _profilesLoadFuture = future;
+    return future;
   }
 
-  Future<Map<String, Map<String, dynamic>>> _loadEmojisMap() async {
-    if (_emojis != null) return _emojis!;
-    final loaded = await _readJsonFile('emojis.json');
-    final map = <String, Map<String, dynamic>>{};
-    if (loaded is Map) {
-      loaded.forEach((key, value) {
-        if (value is Map) {
-          map[key.toString()] = Map<String, dynamic>.from(value);
-        }
-      });
+  Future<Map<String, Map<String, dynamic>>> _loadEmojisMap() {
+    if (_emojis != null) {
+      return Future<Map<String, Map<String, dynamic>>>.value(_emojis!);
     }
-    _emojis = map;
-    return map;
+    final pending = _emojisLoadFuture;
+    if (pending != null) return pending;
+    final future = () async {
+      final loaded = await _readJsonFile('emojis.json');
+      final map = <String, Map<String, dynamic>>{};
+      if (loaded is Map) {
+        loaded.forEach((key, value) {
+          if (value is Map) {
+            map[key.toString()] = Map<String, dynamic>.from(value);
+          }
+        });
+      }
+      _emojis = map;
+      _emojisLoadFuture = null;
+      return map;
+    }();
+    _emojisLoadFuture = future;
+    return future;
   }
 
   Future<dynamic> _readJsonFile(String name) async {
@@ -234,17 +287,37 @@ class PikoCacheStore {
     }
   }
 
-  Future<void> _writeJsonFile(String name, Object data) async {
-    if (_inMemoryOnly || _directory == null) return;
-    try {
-      if (!await _directory.exists()) {
-        await _directory.create(recursive: true);
+  Future<void> _writeJsonFile(String name, Object data) {
+    if (_inMemoryOnly || _directory == null) return Future<void>.value();
+    final encoded = jsonEncode(data);
+    return _enqueueWrite(() async {
+      try {
+        if (!await _directory.exists()) {
+          await _directory.create(recursive: true);
+        }
+        final target = File('${_directory.path}${Platform.pathSeparator}$name');
+        final tmp = File(
+          '${_directory.path}${Platform.pathSeparator}$name.tmp.${++_tmpCounter}',
+        );
+        await tmp.writeAsString(encoded, flush: true);
+        try {
+          await tmp.rename(target.path);
+        } on FileSystemException {
+          if (await tmp.exists()) {
+            await tmp.copy(target.path);
+            await tmp.delete();
+          }
+        }
+      } on Object {
+        // Ignore write failures so UX is never disrupted.
       }
-      final file = File('${_directory.path}${Platform.pathSeparator}$name');
-      await file.writeAsString(jsonEncode(data), flush: false);
-    } on Object {
-      // Ignore write failures so UX is never disrupted.
-    }
+    });
+  }
+
+  Future<void> _enqueueWrite(Future<void> Function() task) {
+    final next = _writeChain.then((_) => task()).catchError((_) {});
+    _writeChain = next;
+    return next;
   }
 
   String _safeName(String raw) {

@@ -189,6 +189,41 @@ void main() {
         () => WireV2Decoder.decode(_bytes(tooDeep)),
         throwsFormatException,
       );
+      // Malicious array32 claiming 1,000,000,000 elements with 0 bytes left
+      expect(
+        () => WireV2Decoder.decode(_bytes(<int>[0xdd, 0x3b, 0x9a, 0xca, 0x00])),
+        throwsFormatException,
+      );
+      // Malicious map32 claiming 1,000,000,000 entries with 0 bytes left
+      expect(
+        () => WireV2Decoder.decode(_bytes(<int>[0xdf, 0x3b, 0x9a, 0xca, 0x00])),
+        throwsFormatException,
+      );
+    });
+
+    test('decodes float32, uint64, int64, and bin8', () {
+      final f32 = ByteData(4)..setFloat32(0, 1.5);
+      expect(
+        WireV2Decoder.decode(_bytes(<int>[0xca, ...f32.buffer.asUint8List()])),
+        1.5,
+      );
+
+      final u64 = ByteData(8)..setUint64(0, 123456789012345);
+      expect(
+        WireV2Decoder.decode(_bytes(<int>[0xcf, ...u64.buffer.asUint8List()])),
+        123456789012345,
+      );
+
+      final i64 = ByteData(8)..setInt64(0, -123456789012345);
+      expect(
+        WireV2Decoder.decode(_bytes(<int>[0xd3, ...i64.buffer.asUint8List()])),
+        -123456789012345,
+      );
+
+      expect(
+        WireV2Decoder.decode(_bytes(<int>[0xc4, 3, 1, 2, 3])),
+        Uint8List.fromList(<int>[1, 2, 3]),
+      );
     });
   });
 }

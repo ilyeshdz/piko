@@ -22,6 +22,8 @@ class YapinRealtimeClient {
     this.useBinaryV2 = false,
     this.pingInterval = const Duration(seconds: 25),
     this.deadTimeout = const Duration(seconds: 75),
+    this.authTimeout = const Duration(seconds: 10),
+    this.retrySubscribeDelay = const Duration(seconds: 2),
     WebSocketConnector? connector,
     DateTime Function()? clock,
   })  : _connector = connector ?? WebSocketChannel.connect,
@@ -31,6 +33,8 @@ class YapinRealtimeClient {
   final bool useBinaryV2;
   final Duration pingInterval;
   final Duration deadTimeout;
+  final Duration authTimeout;
+  final Duration retrySubscribeDelay;
   final WebSocketConnector _connector;
   final DateTime Function() _clock;
 
@@ -50,17 +54,20 @@ class YapinRealtimeClient {
   StreamSubscription<dynamic>? _subscription;
   Timer? _pingTimer;
   Timer? _reconnectTimer;
+  Timer? _authTimer;
+  Timer? _retrySubTimer;
 
   String? _accessToken;
   bool _stopped = true;
   bool _disposed = false;
   bool _authenticated = false;
-  bool _pongSeen = false;
+  bool _authRejected = false;
   DateTime _lastHeard = DateTime.fromMillisecondsSinceEpoch(0);
   int _reconnectAttempts = 0;
 
   Set<String> _wantedTopics = <String>{};
   final Set<String> _subscribedTopics = <String>{};
+  final Set<String> _pendingRetryTopics = <String>{};
   Set<String> _capabilities = <String>{};
 
   Set<String> get capabilities => Set<String>.unmodifiable(_capabilities);
@@ -69,8 +76,11 @@ class YapinRealtimeClient {
 
   Future<void> connect(String accessToken) async {
     if (_disposed) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _accessToken = accessToken;
     _stopped = false;
+    _authRejected = false;
     _reconnectAttempts = 0;
     await _openSocket(isReconnect: false);
   }
@@ -107,9 +117,9 @@ class YapinRealtimeClient {
 
     _channel = channel;
     _authenticated = false;
-    _pongSeen = false;
     _lastHeard = _clock();
     _subscribedTopics.clear();
+    _pendingRetryTopics.clear();
 
     _subscription = channel.stream.listen(
       (dynamic data) => _handleFrame(channel, data),
@@ -130,6 +140,12 @@ class YapinRealtimeClient {
     if (_channel != channel || _stopped || _disposed) return;
     _setState(RealtimeConnectionState.authenticating);
     _sendJson(<String, dynamic>{'type': 'auth', 'token': token});
+    _authTimer?.cancel();
+    _authTimer = Timer(authTimeout, () {
+      if (_channel == channel && !_authenticated) {
+        _handleSocketClosed(channel);
+      }
+    });
   }
 
   void _handleFrame(WebSocketChannel source, dynamic data) {
@@ -143,10 +159,11 @@ class YapinRealtimeClient {
 
     switch (type) {
       case 'pong':
-        _pongSeen = true;
         return;
 
       case 'auth':
+        _authTimer?.cancel();
+        _authTimer = null;
         final ok = decoded['ok'] == true;
         final caps = decoded['caps'] is List
             ? (decoded['caps'] as List)
@@ -155,11 +172,13 @@ class YapinRealtimeClient {
             : const <String>{};
         _eventController.add(RtAuthAck(ok: ok, capabilities: caps));
         if (!ok) {
+          _authRejected = true;
           _stopped = true;
           _cleanupSocket();
           _setState(RealtimeConnectionState.disconnected);
           return;
         }
+        _authRejected = false;
         _authenticated = true;
         _capabilities = caps;
         _reconnectAttempts = 0;
@@ -176,6 +195,11 @@ class YapinRealtimeClient {
             ? (decoded['retry'] as List).whereType<String>().toList()
             : const <String>[];
         _subscribedTopics.addAll(okList);
+        _pendingRetryTopics.removeAll(okList);
+        if (retryList.isNotEmpty) {
+          _pendingRetryTopics.addAll(retryList);
+          _scheduleRetrySubscribe();
+        }
         _eventController.add(RtSubscribed(ok: okList, retry: retryList));
         return;
 
@@ -310,12 +334,14 @@ class YapinRealtimeClient {
       case 'member':
       case 'roles':
       case 'unread':
+      case 'profiles_changed':
+      case 'emoji':
         _eventController.add(
           RtServerOrChannelEvent(
             eventType: eventName,
             table: (payload['table'] ?? eventName).toString(),
             operation: op,
-            record: record,
+            record: record ?? (eventName == 'profiles_changed' ? payload : null),
             oldRecord: oldRecord,
           ),
         );
@@ -353,11 +379,30 @@ class YapinRealtimeClient {
     _pingTimer?.cancel();
     _pingTimer = Timer.periodic(pingInterval, (_) {
       if (_stopped || !_authenticated || _channel == null) return;
-      if (_pongSeen && _clock().difference(_lastHeard) > deadTimeout) {
+      if (_clock().difference(_lastHeard) > deadTimeout) {
         _handleSocketClosed(_channel!);
         return;
       }
       _sendJson(const <String, dynamic>{'type': 'ping'});
+    });
+  }
+
+  void _scheduleRetrySubscribe() {
+    if (_retrySubTimer != null || _stopped || _disposed) return;
+    _retrySubTimer = Timer(retrySubscribeDelay, () {
+      _retrySubTimer = null;
+      if (!_authenticated || _channel == null || _stopped || _disposed) return;
+      final retryTopics = _pendingRetryTopics
+          .intersection(_wantedTopics)
+          .difference(_subscribedTopics)
+          .toList();
+      _pendingRetryTopics.clear();
+      if (retryTopics.isNotEmpty) {
+        _sendJson(<String, dynamic>{
+          'type': 'subscribe',
+          'topics': retryTopics,
+        });
+      }
     });
   }
 
@@ -392,6 +437,11 @@ class YapinRealtimeClient {
     _accessToken = newToken;
     if (_authenticated && _channel != null) {
       _sendJson(<String, dynamic>{'type': 'auth', 'token': newToken});
+    } else if (_authRejected && !_disposed) {
+      _authRejected = false;
+      _stopped = false;
+      _reconnectAttempts = 0;
+      unawaited(_openSocket(isReconnect: true));
     }
   }
 
@@ -476,12 +526,16 @@ class YapinRealtimeClient {
   void _cleanupSocket() {
     _pingTimer?.cancel();
     _pingTimer = null;
+    _authTimer?.cancel();
+    _authTimer = null;
+    _retrySubTimer?.cancel();
+    _retrySubTimer = null;
+    _pendingRetryTopics.clear();
     _subscription?.cancel();
     _subscription = null;
     final channel = _channel;
     _channel = null;
     _authenticated = false;
-    _pongSeen = false;
     _subscribedTopics.clear();
     if (channel != null) {
       unawaited(channel.sink.close().catchError((_) {}));

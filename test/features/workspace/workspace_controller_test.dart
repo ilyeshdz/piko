@@ -1,9 +1,14 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:piko/core/auth/session_models.dart';
 import 'package:piko/core/auth/session_storage.dart';
+import 'package:piko/core/auth/yapin_auth_client.dart';
 import 'package:piko/core/cache/piko_cache_store.dart';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:piko/core/models/bootstrap_payload.dart';
 import 'package:piko/core/models/channel.dart';
 import 'package:piko/core/models/command.dart';
@@ -26,6 +31,8 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   bool failNextSend = false;
   bool failNextProfileUpdate = false;
+  bool failNextMute = false;
+  bool failNextBlock = false;
   Completer<UploadedAttachment>? attachmentUploadCompleter;
   Set<String> lastTopics = <String>{};
   final List<String> markedRead = <String>[];
@@ -305,6 +312,10 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   @override
   Future<void> setChannelMuted(String channelId, bool muted) async {
+    if (failNextMute) {
+      failNextMute = false;
+      throw Exception('mute failed');
+    }
     if (muted) {
       mutedChannels.add(channelId);
     } else {
@@ -502,7 +513,12 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       const YapinMutuals();
 
   @override
-  Future<void> setUserBlocked(String userId, {required bool blocked}) async {}
+  Future<void> setUserBlocked(String userId, {required bool blocked}) async {
+    if (failNextBlock) {
+      failNextBlock = false;
+      throw Exception('block failed');
+    }
+  }
 
   @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async =>
@@ -575,7 +591,7 @@ Future<void> _pumpMicrotasks() async {
 }
 
 void main() {
-  test('automatically loads every message history page', () async {
+  test('loads message history one page at a time on demand', () async {
     final fakeRepo = _FakeWorkspaceRepo()
       ..messageFixture = List<YapinMessage>.generate(
         123,
@@ -599,11 +615,212 @@ void main() {
     container.read(workspaceControllerProvider);
     await _pumpMicrotasks();
 
-    final state = container.read(workspaceControllerProvider);
+    var state = container.read(workspaceControllerProvider);
+    expect(state.activeMessages, hasLength(50));
+    expect(state.hasMoreByChannel['c1'], isTrue);
+    expect(fakeRepo.messageCursors, hasLength(1));
+    expect(fakeRepo.messageCursors.first, isNull);
+
+    await container
+        .read(workspaceControllerProvider.notifier)
+        .loadMessages('c1', older: true);
+    state = container.read(workspaceControllerProvider);
+    expect(state.activeMessages, hasLength(100));
+    expect(state.hasMoreByChannel['c1'], isTrue);
+    expect(fakeRepo.messageCursors, hasLength(2));
+
+    await container
+        .read(workspaceControllerProvider.notifier)
+        .loadMessages('c1', older: true);
+    state = container.read(workspaceControllerProvider);
     expect(state.activeMessages, hasLength(123));
     expect(state.hasMoreByChannel['c1'], isFalse);
     expect(fakeRepo.messageCursors, hasLength(3));
-    expect(fakeRepo.messageCursors.first, isNull);
+  });
+
+  test(
+    'live message in unopened channel does not skip loading history on open',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo()
+        ..messageFixture = List<YapinMessage>.generate(
+          5,
+          (index) => YapinMessage(
+            id: 'c2-m-$index',
+            channelId: 'c2',
+            authorId: 'u-2',
+            content: 'History $index',
+            createdAt: DateTime.utc(2026, 12, 1).add(Duration(minutes: index)),
+          ),
+        );
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+
+      fakeRepo.eventCtrl.add(
+        RtMessageEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'c2-live',
+            'channel_id': 'c2',
+            'author_id': 'u-2',
+            'content': 'Live ping',
+            'created_at': DateTime.utc(2026, 12, 2).toIso8601String(),
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+
+      expect(
+        container.read(workspaceControllerProvider).messagesByChannel['c2'],
+        hasLength(1),
+      );
+
+      await container
+          .read(workspaceControllerProvider.notifier)
+          .selectChannel('c2');
+      final loaded =
+          container.read(workspaceControllerProvider).messagesByChannel['c2'] ??
+          const <YapinMessage>[];
+      expect(loaded, hasLength(6));
+      expect(loaded.any((m) => m.id == 'c2-m-0'), isTrue);
+      expect(loaded.any((m) => m.id == 'c2-live'), isTrue);
+    },
+  );
+
+  test('markChannelRead clears unread without switching active channel', () async {
+    final fakeRepo = _FakeWorkspaceRepo();
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+
+    expect(
+      container.read(workspaceControllerProvider).activeChannelId,
+      'c1',
+    );
+    expect(
+      container.read(workspaceControllerProvider).unreadByChannel['c2'],
+      3,
+    );
+
+    container.read(workspaceControllerProvider.notifier).markChannelRead('c2');
+    expect(
+      container.read(workspaceControllerProvider).activeChannelId,
+      'c1',
+    );
+    expect(
+      container.read(workspaceControllerProvider).unreadByChannel.containsKey('c2'),
+      isFalse,
+    );
+    expect(fakeRepo.markedRead, contains('c2'));
+  });
+
+  test(
+    'workspaceRepositoryProvider preserves instance across token refresh',
+    () async {
+      final now = DateTime.utc(2026, 12, 29, 12, 0);
+      String makeJwt(String sub) {
+        final h = base64Url.encode(utf8.encode('{"alg":"HS256"}'));
+        final p = base64Url.encode(
+          utf8.encode(jsonEncode(<String, dynamic>{'sub': sub, 'exp': 2000000000})),
+        );
+        return '$h.$p.sig';
+      }
+
+      final storage = InMemorySessionStorage(
+        initialSession: YapinSession(
+          accessToken: makeJwt('u-1'),
+          refreshToken: 'ref-1',
+          expiresAt: now.add(const Duration(hours: 1)),
+          user: const YapinUser(id: 'u-1'),
+        ),
+      );
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = _StaticAuthAdapter(
+          (_) => ResponseBody.fromString(
+            jsonEncode(<String, dynamic>{
+              'access_token': makeJwt('u-1'),
+              'refresh_token': 'ref-2',
+              'expires_at':
+                  now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/
+                  1000,
+              'user': <String, dynamic>{'id': 'u-1'},
+            }),
+            200,
+            headers: const <String, List<String>>{
+              Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+            },
+          ),
+        );
+      addTearDown(dio.close);
+
+      final container = ProviderContainer(
+        overrides: [
+          sessionStorageProvider.overrideWithValue(storage),
+          yapinAuthClientProvider.overrideWithValue(
+            YapinAuthClient(dio: dio, clock: () => now),
+          ),
+          authClockProvider.overrideWithValue(() => now),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(authControllerProvider.notifier).restoreSession();
+      final repoBefore = container.read(workspaceRepositoryProvider);
+      expect(repoBefore, isNotNull);
+
+      final refreshedToken = await container
+          .read(authControllerProvider.notifier)
+          .refreshActiveSession();
+      expect(refreshedToken, isNotNull);
+      final repoAfter = container.read(workspaceRepositoryProvider);
+      expect(identical(repoBefore, repoAfter), isTrue);
+    },
+  );
+
+  test('rolls back optimistic mute and block updates on error', () async {
+    final fakeRepo = _FakeWorkspaceRepo();
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+
+    final ctrl = container.read(workspaceControllerProvider.notifier);
+    fakeRepo.failNextMute = true;
+    await ctrl.toggleChannelMuted('c2');
+    expect(
+      container.read(workspaceControllerProvider).mutedChannelIds,
+      isNot(contains('c2')),
+    );
+
+    fakeRepo.failNextBlock = true;
+    await ctrl.toggleBlockUser('u-2');
+    expect(
+      container.read(workspaceControllerProvider).blockedUserIds,
+      isNot(contains('u-2')),
+    );
   });
 
   test(
@@ -1019,4 +1236,21 @@ void main() {
       isEmpty,
     );
   });
+}
+
+class _StaticAuthAdapter implements HttpClientAdapter {
+  _StaticAuthAdapter(this.handler);
+
+  final ResponseBody Function(RequestOptions) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async =>
+      handler(options);
+
+  @override
+  void close({bool force = false}) {}
 }

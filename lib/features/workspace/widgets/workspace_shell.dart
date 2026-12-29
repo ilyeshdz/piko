@@ -619,24 +619,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                             onToggleFavorite:
                                 settingsCtrl.toggleFavoriteChannel,
                             onToggleChannelMuted: controller.toggleChannelMuted,
-                            onMarkChannelRead: controller.selectChannel,
+                            onMarkChannelRead: controller.markChannelRead,
                             onMarkServerRead: controller.markServerRead,
                             onToggleHideMutedChannels:
                                 settingsCtrl.toggleHideMutedChannels,
                             onToggleServerMuted: controller.toggleServerMuted,
-                            onInvitePeople: (sid) =>
-                                controller.createServerInvite(sid),
                             onLeaveServer: controller.leaveServer,
-                            onUpdateServerInfo:
-                                (
-                                  sid, {
-                                  required String name,
-                                  required String description,
-                                }) => controller.updateServerInfo(
-                                  sid,
-                                  name: name,
-                                  description: description,
-                                ),
                           ),
                         ),
                       ),
@@ -655,7 +643,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             ),
           ),
           Expanded(
-            child: ChatPane(
+            child: RepaintBoundary(
+              child: ChatPane(
               state: state,
               keybindOverrides: settings.keybindOverrides,
               searchFocusNode: _searchFocusNode,
@@ -774,10 +763,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               onDismissEphemeral: controller.dismissEphemeralReplies,
               onJoinInvite: controller.joinServerByInvite,
               onRunCommand: controller.runBotCommand,
-              onOpenQuickSwitcher: _toggleQuickSwitcher,
               onTyping: controller.notifyTyping,
               onDismissNotice: controller.dismissNotice,
             ),
+          ),
           ),
           if (state.showMembers)
             RepaintBoundary(

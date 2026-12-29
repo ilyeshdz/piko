@@ -832,7 +832,11 @@ class LiveYapinRepository implements WorkspaceRepository {
   }) async {
     await httpClient.rpc(
       'ban_member',
-      params: <String, dynamic>{'sid': serverId, 'target': userId},
+      params: <String, dynamic>{
+        'sid': serverId,
+        'target': userId,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
     );
   }
 
@@ -1697,6 +1701,7 @@ class LiveYapinRepository implements WorkspaceRepository {
 
   @override
   Future<void> dispose() {
+    httpClient.dispose();
     return realtimeClient.dispose();
   }
 

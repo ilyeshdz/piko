@@ -272,6 +272,50 @@ class YapinProfile {
     );
   }
 
+  /// Merges a potentially partial profile row (e.g. from a 4-column fallback
+  /// fetch or message page) while preserving richer cached metadata and
+  /// cosmetics when the incoming row omits them.
+  YapinProfile mergeWith(YapinProfile incoming) {
+    return YapinProfile(
+      id: incoming.id.isNotEmpty ? incoming.id : id,
+      username:
+          incoming.username.isNotEmpty && incoming.username != 'unknown'
+              ? incoming.username
+              : username,
+      displayName: incoming.displayName ?? displayName,
+      bio: incoming.bio.isNotEmpty ? incoming.bio : bio,
+      avatarPath: incoming.avatarPath ?? avatarPath,
+      bannerPath: incoming.bannerPath ?? bannerPath,
+      bannerX: incoming.bannerX ?? bannerX,
+      bannerY: incoming.bannerY ?? bannerY,
+      bannerZoom: incoming.bannerZoom ?? bannerZoom,
+      customStatus: incoming.customStatus ?? customStatus,
+      pronouns: incoming.pronouns ?? pronouns,
+      accentColor: incoming.accentColor ?? accentColor,
+      accentColor2: incoming.accentColor2 ?? accentColor2,
+      discriminator: incoming.discriminator ?? discriminator,
+      createdAt: incoming.createdAt ?? createdAt,
+      badges: incoming.badges.isNotEmpty ? incoming.badges : badges,
+      serverOrder:
+          incoming.serverOrder.isNotEmpty ? incoming.serverOrder : serverOrder,
+      plusUntil: incoming.plusUntil ?? plusUntil,
+      plusBadgeHidden: incoming.plusBadgeHidden || plusBadgeHidden,
+      plusSince: incoming.plusSince ?? plusSince,
+      verifiedAs: incoming.verifiedAs ?? verifiedAs,
+      verifiedHidden: incoming.verifiedHidden || verifiedHidden,
+      serverTag: incoming.serverTag ?? serverTag,
+      tag: incoming.tag ?? tag,
+      shownBadge: incoming.shownBadge ?? shownBadge,
+      profileEffect: incoming.profileEffect ?? profileEffect,
+      avatarDeco: incoming.avatarDeco ?? avatarDeco,
+      nameStyle: incoming.nameStyle ?? nameStyle,
+      nameBanner: incoming.nameBanner ?? nameBanner,
+      accountLevel: incoming.accountLevel ?? accountLevel,
+      giftsGiven: incoming.giftsGiven > 0 ? incoming.giftsGiven : giftsGiven,
+      links: incoming.links.isNotEmpty ? incoming.links : links,
+    );
+  }
+
   static double? _parseDouble(dynamic v) {
     if (v is num) return v.toDouble();
     if (v is String) return double.tryParse(v);

@@ -184,6 +184,8 @@ class YapinAuthClient {
     }
   }
 
+  void close() => _dio.close(force: false);
+
   Future<Response<dynamic>> _send(
     Future<Response<dynamic>> Function() request,
   ) async {

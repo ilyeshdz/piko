@@ -26,9 +26,7 @@ class ChannelSidebar extends StatefulWidget {
     required this.onMarkServerRead,
     required this.onToggleHideMutedChannels,
     required this.onToggleServerMuted,
-    required this.onInvitePeople,
     required this.onLeaveServer,
-    required this.onUpdateServerInfo,
   });
 
   final WorkspaceState state;
@@ -42,14 +40,7 @@ class ChannelSidebar extends StatefulWidget {
   final ValueChanged<String> onMarkServerRead;
   final ValueChanged<String> onToggleHideMutedChannels;
   final ValueChanged<String> onToggleServerMuted;
-  final Future<String?> Function(String serverId) onInvitePeople;
   final ValueChanged<String> onLeaveServer;
-  final Future<String?> Function(
-    String serverId, {
-    required String name,
-    required String description,
-  })
-  onUpdateServerInfo;
 
   @override
   State<ChannelSidebar> createState() => _ChannelSidebarState();
@@ -162,7 +153,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         ),
         PikoMenuEntry(
           label: isFav ? 'Remove from Favorites' : 'Add to Favorites',
-          icon: isFav ? LucideIcons.star : LucideIcons.star,
+          icon: LucideIcons.star,
           onTap: () => widget.onToggleFavorite(channel.id),
         ),
         PikoMenuEntry(

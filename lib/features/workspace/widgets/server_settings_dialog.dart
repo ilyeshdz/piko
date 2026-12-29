@@ -968,8 +968,20 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                 onPressed: () async {
                   final code = _vanityController.text.trim();
                   if (code.isEmpty) return;
-                  await controller.setVanityInvite(server.id, code);
-                  if (mounted) await _loadTabData(ServerSettingsTab.invites);
+                  final error = await controller.setVanityInvite(
+                    server.id,
+                    code,
+                  );
+                  if (!mounted) return;
+                  if (error != null) {
+                    showPikoToast(
+                      context: context,
+                      message: error,
+                      variant: PikoToastVariant.danger,
+                    );
+                    return;
+                  }
+                  await _loadTabData(ServerSettingsTab.invites);
                 },
               ),
             ],
@@ -1050,14 +1062,23 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                     size: 26,
                     iconSize: 14,
                     onPressed: () async {
-                      await controller.deleteServerInvite(inv.code);
-                      if (mounted) {
-                        setState(
-                          () => _invites = _invites
-                              .where((i) => i.code != inv.code)
-                              .toList(),
+                      final error = await controller.deleteServerInvite(
+                        inv.code,
+                      );
+                      if (!mounted) return;
+                      if (error != null) {
+                        showPikoToast(
+                          context: context,
+                          message: error,
+                          variant: PikoToastVariant.danger,
                         );
+                        return;
                       }
+                      setState(
+                        () => _invites = _invites
+                            .where((i) => i.code != inv.code)
+                            .toList(),
+                      );
                     },
                   ),
                 ],
@@ -1131,17 +1152,24 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                     variant: PikoButtonVariant.secondary,
                     size: PikoButtonSize.sm,
                     onPressed: () async {
-                      await controller.unbanMember(
+                      final error = await controller.unbanMember(
                         widget.server.id,
                         ban.userId,
                       );
-                      if (mounted) {
-                        setState(
-                          () => _bans = _bans
-                              .where((b) => b.userId != ban.userId)
-                              .toList(),
+                      if (!mounted) return;
+                      if (error != null) {
+                        showPikoToast(
+                          context: context,
+                          message: error,
+                          variant: PikoToastVariant.danger,
                         );
+                        return;
                       }
+                      setState(
+                        () => _bans = _bans
+                            .where((b) => b.userId != ban.userId)
+                            .toList(),
+                      );
                     },
                   ),
                 ],
@@ -1203,18 +1231,25 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                     variant: PikoButtonVariant.secondary,
                     size: PikoButtonSize.sm,
                     onPressed: () async {
-                      await controller.timeoutMember(
+                      final error = await controller.timeoutMember(
                         widget.server.id,
                         t.userId,
                         minutes: 0,
                       );
-                      if (mounted) {
-                        setState(
-                          () => _timeouts = _timeouts
-                              .where((x) => x.userId != t.userId)
-                              .toList(),
+                      if (!mounted) return;
+                      if (error != null) {
+                        showPikoToast(
+                          context: context,
+                          message: error,
+                          variant: PikoToastVariant.danger,
                         );
+                        return;
                       }
+                      setState(
+                        () => _timeouts = _timeouts
+                            .where((x) => x.userId != t.userId)
+                            .toList(),
+                      );
                     },
                   ),
                 ],

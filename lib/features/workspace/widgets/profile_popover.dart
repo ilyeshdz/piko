@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -404,7 +406,11 @@ class _ProfileLinkIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final uri = Uri.tryParse(url);
-    final favicon = uri == null
+    final isHttp =
+        uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.hasAuthority;
+    final favicon = !isHttp
         ? null
         : 'https://www.google.com/s2/favicons?domain_url=${Uri.encodeComponent(uri.origin)}&sz=64';
     if (favicon == null) {
@@ -416,6 +422,8 @@ class _ProfileLinkIcon extends StatelessWidget {
         favicon,
         width: 14,
         height: 14,
+        cacheWidth: 32,
+        cacheHeight: 32,
         errorBuilder: (_, _, _) =>
             Icon(LucideIcons.link, size: 13, color: color),
       ),
@@ -761,15 +769,12 @@ Future<void> showMemberProfilePopover({
     builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
       const width = 320.0;
+      final maxLeft = math.max(16.0, size.width - width - 16.0);
       final left = anchor != null
-          ? (anchor.dx - width - 16).clamp(16.0, size.width - width - 16.0)
-          : (size.width - width - 252.0).clamp(16.0, size.width - width - 16.0);
-      final top = anchor != null
-          ? anchor.dy.clamp(
-              44.0,
-              (size.height - 480.0).clamp(44.0, size.height),
-            )
-          : 72.0;
+          ? (anchor.dx - width - 16).clamp(16.0, maxLeft)
+          : (size.width - width - 252.0).clamp(16.0, maxLeft);
+      final maxTop = math.max(44.0, size.height - 480.0);
+      final top = anchor != null ? anchor.dy.clamp(44.0, maxTop) : 72.0;
 
       return Stack(
         children: <Widget>[

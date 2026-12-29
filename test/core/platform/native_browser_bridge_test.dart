@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -219,7 +220,7 @@ void main() {
     await pumpEventQueue();
 
     var completed = false;
-    future.then((_) => completed = true);
+    unawaited(future.then((_) => completed = true));
 
     final aal1Obf = _encodedSession(
       userId: 'u-mfa',

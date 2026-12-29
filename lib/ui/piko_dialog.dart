@@ -22,10 +22,7 @@ Future<T?> showPikoDialog<T>({
     barrierColor: barrierColor ?? Colors.black.withValues(alpha: 0.62),
     transitionDuration: transitionDuration,
     transitionBuilder: (_, animation, _, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-      );
+      final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(

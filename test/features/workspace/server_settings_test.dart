@@ -18,6 +18,8 @@ class _StubWorkspaceController extends WorkspaceController {
   String? sentInviteText;
   String? lastVanity;
   String? createdRoleName;
+  bool failNextUnban = false;
+  bool failNextDeleteInvite = false;
 
   @override
   WorkspaceState build() => _initial;
@@ -47,6 +49,18 @@ class _StubWorkspaceController extends WorkspaceController {
   @override
   Future<String?> setVanityInvite(String serverId, String code) async {
     lastVanity = code;
+    return null;
+  }
+
+  @override
+  Future<String?> deleteServerInvite(String code) async {
+    if (failNextDeleteInvite) return 'Cannot revoke invite';
+    return null;
+  }
+
+  @override
+  Future<String?> unbanMember(String serverId, String userId) async {
+    if (failNextUnban) return 'Cannot unban user';
     return null;
   }
 
@@ -224,5 +238,42 @@ void main() {
     expect(stub.sentInviteUser, 'u-2');
     expect(stub.sentInviteText, 'https://www.yapin.gg/invite/piko-main');
     expect(find.text('Sent'), findsOneWidget);
+  });
+
+  testWidgets('ServerSettingsDialog keeps rows and shows toast on failed revoke/unban',
+      (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'))
+      ..failNextDeleteInvite = true
+      ..failNextUnban = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workspaceControllerProvider.overrideWith(() => stub),
+        ],
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(
+            body: ServerSettingsDialog(server: ownerServer),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Invites'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Revoke'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Revoke'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Revoke'), findsOneWidget);
+    expect(find.text('Cannot revoke invite'), findsOneWidget);
+
+    await tester.tap(find.text('Bans & Timeouts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Spammer'), findsOneWidget);
+    await tester.tap(find.text('Unban'));
+    await tester.pumpAndSettle();
+    expect(find.text('Spammer'), findsOneWidget);
+    expect(find.text('Cannot unban user'), findsOneWidget);
   });
 }

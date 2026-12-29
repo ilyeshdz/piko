@@ -9,6 +9,8 @@ import 'package:piko/core/auth/session_models.dart';
 import 'package:piko/core/auth/session_storage.dart';
 import 'package:piko/core/auth/yapin_auth_client.dart';
 import 'package:piko/core/auth/yapper_storage_codec.dart';
+import 'package:piko/core/cache/piko_cache_store.dart';
+import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/platform/native_browser_bridge.dart';
 import 'package:piko/features/auth/auth_controller.dart';
 
@@ -154,9 +156,14 @@ void main() {
 
   test('imports obfuscated yp:1n00fw string and supports demo & sign-out', () async {
     final storage = InMemorySessionStorage();
+    final cache = PikoCacheStore.inMemory();
+    await cache.putProfiles(const <YapinProfile>[
+      YapinProfile(id: 'u-prev', username: 'prev'),
+    ]);
     final container = ProviderContainer(
       overrides: [
         sessionStorageProvider.overrideWithValue(storage),
+        pikoCacheStoreProvider.overrideWithValue(cache),
         authClockProvider.overrideWithValue(() => now),
       ],
     );
@@ -177,6 +184,7 @@ void main() {
     await container.read(authControllerProvider.notifier).signOut();
     expect(container.read(authControllerProvider).status, AuthStatus.unauthenticated);
     expect(await storage.readSession(), isNull);
+    expect((await cache.getStats()).profileCount, 0);
 
     container.read(authControllerProvider.notifier).enterDemoMode();
     expect(container.read(authControllerProvider).status, AuthStatus.demo);
@@ -252,6 +260,97 @@ void main() {
     expect(state.errorMessage, 'WebView2 is required.');
   });
 
+  test('refreshActiveSession is single-flight across concurrent callers', () async {
+    final session = YapinSession(
+      accessToken: _jwt('u-1'),
+      refreshToken: 'ref-initial',
+      expiresAt: now.add(const Duration(hours: 1)),
+      user: const YapinUser(id: 'u-1'),
+    );
+    final storage = InMemorySessionStorage(initialSession: session);
+    var refreshCalls = 0;
+    final gate = Completer<ResponseBody>();
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = _AsyncAuthAdapter((_) {
+        refreshCalls++;
+        return gate.future;
+      });
+    addTearDown(dio.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        sessionStorageProvider.overrideWithValue(storage),
+        yapinAuthClientProvider.overrideWithValue(
+          YapinAuthClient(dio: dio, clock: () => now),
+        ),
+        authClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(authControllerProvider.notifier).restoreSession();
+    final ctrl = container.read(authControllerProvider.notifier);
+    final f1 = ctrl.refreshActiveSession();
+    final f2 = ctrl.refreshActiveSession();
+    final f3 = ctrl.refreshActiveSession();
+
+    gate.complete(
+      _json(200, <String, dynamic>{
+        'access_token': _jwt('u-1'),
+        'refresh_token': 'ref-rotated',
+        'expires_at':
+            now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000,
+        'user': <String, dynamic>{'id': 'u-1'},
+      }),
+    );
+
+    final results = await Future.wait(<Future<String?>>[f1, f2, f3]);
+    expect(refreshCalls, 1);
+    expect(results.every((t) => t != null && t.isNotEmpty), isTrue);
+    expect((await storage.readSession())?.refreshToken, 'ref-rotated');
+  });
+
+  test('network_error never wipes stored session on restore or refresh', () async {
+    final expiring = YapinSession(
+      accessToken: _jwt('u-1'),
+      refreshToken: 'ref-keep',
+      expiresAt: now.add(const Duration(seconds: 30)),
+      user: const YapinUser(id: 'u-1'),
+    );
+    final storage = InMemorySessionStorage(initialSession: expiring);
+    final offlineDio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = _AsyncAuthAdapter((options) async {
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+          message: 'offline',
+        );
+      });
+    addTearDown(offlineDio.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        sessionStorageProvider.overrideWithValue(storage),
+        yapinAuthClientProvider.overrideWithValue(
+          YapinAuthClient(dio: offlineDio, clock: () => now),
+        ),
+        authClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(authControllerProvider.notifier).restoreSession();
+    expect(container.read(authControllerProvider).status, AuthStatus.authenticated);
+    expect((await storage.readSession())?.refreshToken, 'ref-keep');
+
+    final refreshed = await container
+        .read(authControllerProvider.notifier)
+        .refreshActiveSession();
+    expect(refreshed, isNull);
+    expect(container.read(authControllerProvider).status, AuthStatus.authenticated);
+    expect((await storage.readSession())?.refreshToken, 'ref-keep');
+  });
+
   test('cancelSignIn closes auth window and clears authenticating state', () async {
     final pending = Completer<YapinSession?>();
     final bridge = _FakeBrowserBridge(completer: pending);
@@ -281,11 +380,28 @@ void main() {
   });
 }
 
+class _AsyncAuthAdapter implements HttpClientAdapter {
+  _AsyncAuthAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
 class _FakeBrowserBridge extends NativeBrowserBridge {
   _FakeBrowserBridge({this.result, this.error, this.completer});
 
   final YapinSession? result;
-  final Object? error;
+  final Exception? error;
   final Completer<YapinSession?>? completer;
   int closeCalls = 0;
 

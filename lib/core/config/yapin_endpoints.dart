@@ -14,8 +14,6 @@ abstract final class YapinEndpoints {
       'eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRuZmt1cXpkZHd2dGRvanpnbWRtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE2Mzk0ODgsImV4cCI6MjEwNzIxNTQ4OH0.'
       'kMZcUf8DgMrYFNGtMPW9SGja2m1cRdMq5WJv5XBNgCU';
 
-  static const String storageKeyObfuscated = 'yp:1n00fw';
-  static const String storageKeyLegacy = 'sb-dnfkuqzddwvtdojzgmdm-auth-token';
   static const String xorKey = 'yapper·v1';
 
   static const String supabaseApiVersion = '2024-01-01';

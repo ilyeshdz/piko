@@ -19,7 +19,6 @@ class ComposerMediaPicker extends StatefulWidget {
     required this.userId,
     required this.initialTab,
     required this.emojis,
-    required this.stickers,
     required this.onLoadStickers,
     required this.onSearchGifs,
     required this.onInsertText,
@@ -30,7 +29,6 @@ class ComposerMediaPicker extends StatefulWidget {
   final String userId;
   final MediaPickerTab initialTab;
   final Map<String, YapinEmoji> emojis;
-  final Map<String, YapinSticker> stickers;
   final Future<List<YapinSticker>> Function() onLoadStickers;
   final Future<List<YapinGif>> Function(String query) onSearchGifs;
   final ValueChanged<String> onInsertText;

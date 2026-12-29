@@ -25,16 +25,17 @@ import 'widgets/rich_text_renderer.dart';
 import 'workspace_state.dart';
 
 final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
-  final auth = ref.watch(authControllerProvider);
-  if (auth.status == AuthStatus.demo) {
+  final (status, userId) = ref.watch(
+    authControllerProvider.select((a) => (a.status, a.session?.user.id)),
+  );
+  if (status == AuthStatus.demo) {
     final repo = DemoWorkspaceRepository();
     ref.onDispose(() {
       unawaited(repo.dispose());
     });
     return repo;
   }
-  if (auth.status == AuthStatus.authenticated && auth.session != null) {
-    final session = auth.session!;
+  if (status == AuthStatus.authenticated && userId != null) {
     final httpClient = YapinHttpClient(
       getAccessToken: () =>
           ref.read(authControllerProvider).session?.accessToken,
@@ -51,7 +52,7 @@ final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
     final repo = LiveYapinRepository(
       httpClient: httpClient,
       realtimeClient: realtimeClient,
-      currentUserId: session.user.id,
+      currentUserId: userId,
     );
     ref.onDispose(() {
       unawaited(repo.dispose());
@@ -78,6 +79,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final List<String> _recentChannelIds = <String>[];
+  final Set<String> _loadedHistoryChannels = <String>{};
   final Set<String> _hydratedMembersServers = <String>{};
   final Map<String, Future<void>> _memberLoads = <String, Future<void>>{};
   final Map<String, Future<YapinProfile?>> _profileLoads =
@@ -91,6 +93,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _repo = repo;
     if (!identical(previous, repo)) {
       _cancelSubscriptions();
+      _resetRuntimeCaches();
     }
 
     ref.listen<AuthState>(authControllerProvider, (prev, next) {
@@ -118,7 +121,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
   }
 
+  void _resetRuntimeCaches() {
+    _stickersHydrated = false;
+    _recentChannelIds.clear();
+    _loadedHistoryChannels.clear();
+    _hydratedMembersServers.clear();
+    _memberLoads.clear();
+    _profileLoads.clear();
+  }
+
   void _cancelSubscriptions() {
+    ++_generation;
     _eventSub?.cancel();
     _eventSub = null;
     _connSub?.cancel();
@@ -152,8 +165,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         );
       }
 
-      final mergedProfiles = Map<String, YapinProfile>.from(cachedProfiles)
-        ..addAll(payload.profiles);
+      final mergedProfiles = Map<String, YapinProfile>.from(cachedProfiles);
+      for (final entry in payload.profiles.entries) {
+        final existing = mergedProfiles[entry.key];
+        mergedProfiles[entry.key] = existing != null
+            ? existing.mergeWith(entry.value)
+            : entry.value;
+      }
       final mergedEmojis = <String, YapinEmoji>{};
       cachedEmojiMaps.forEach((id, map) {
         mergedEmojis[id] = YapinEmoji.fromJson(map);
@@ -207,13 +225,28 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       _eventSub = repo.liveEvents.listen((event) {
         if (gen == _generation) _handleRealtimeEvent(event);
       });
+      var initialPresenceSent = false;
       _connSub = repo.connectionStates.listen((connState) {
-        if (gen == _generation) {
+        if (gen == _generation && ref.mounted) {
+          final wasConnected =
+              state.connectionState == RealtimeConnectionState.connected;
           state = state.copyWith(connectionState: connState);
           if (connState == RealtimeConnectionState.connected) {
+            if (!repo.isDemo && initialPresenceSent && !wasConnected) {
+              final myStatus =
+                  ref.read(settingsControllerProvider).presenceStatus;
+              repo.sendPresence(myStatus);
+            }
             unawaited(
               _refreshPresence(serverId: state.activeServerId, gen: gen),
             );
+            final activeCid = state.activeChannelId;
+            if (initialPresenceSent &&
+                !wasConnected &&
+                activeCid != null &&
+                _loadedHistoryChannels.contains(activeCid)) {
+              unawaited(loadMessages(activeCid));
+            }
           }
         }
       });
@@ -242,6 +275,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(presenceByUser: initialPresence);
       if (!repo.isDemo) {
         repo.sendPresence(myStatus);
+        initialPresenceSent = true;
         unawaited(repo.sendHeartbeat(myStatus).catchError((_) {}));
         _heartbeatTimer?.cancel();
         _heartbeatTimer = Timer.periodic(const Duration(seconds: 45), (_) {
@@ -281,6 +315,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final repo = _repo;
     if (repo == null) return;
     _cancelSubscriptions();
+    _resetRuntimeCaches();
     final gen = ++_generation;
     state = state.copyWith(isBootstrapping: true, clearError: true);
     await _initialize(repo, gen);
@@ -487,15 +522,19 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   ) async {
     final repo = _repo;
     if (repo == null) return const <String>[];
+    final gen = _generation;
     final ids = await repo.searchServerMembers(serverId, query);
+    if (!ref.mounted || gen != _generation) return ids;
     final missing = ids.where((id) => !state.profiles.containsKey(id)).toList();
     if (missing.isNotEmpty) {
       final fetched = await _fetchProfilesDeduplicated(repo, missing);
+      if (!ref.mounted || gen != _generation) return ids;
       if (fetched.isNotEmpty) {
         unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
         final profiles = Map<String, YapinProfile>.from(state.profiles);
         for (final p in fetched) {
-          profiles[p.id] = p;
+          final existing = profiles[p.id];
+          profiles[p.id] = existing != null ? existing.mergeWith(p) : p;
         }
         state = state.copyWith(profiles: profiles);
       }
@@ -535,7 +574,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
         final profiles = Map<String, YapinProfile>.from(state.profiles);
         for (final profile in fetched) {
-          profiles[profile.id] = profile;
+          final existing = profiles[profile.id];
+          profiles[profile.id] =
+              existing != null ? existing.mergeWith(profile) : profile;
         }
         state = state.copyWith(profiles: profiles);
       }
@@ -548,6 +589,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     WorkspaceRepository repo,
     List<String> ids,
   ) async {
+    final gen = _generation;
     final uniqueIds = ids.toSet().toList();
     final toFetch = uniqueIds
         .where(
@@ -566,20 +608,24 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
       try {
         final fetched = await batch;
+        if (!ref.mounted || gen != _generation) return const <YapinProfile>[];
         if (fetched.isNotEmpty) {
           unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
           final profiles = Map<String, YapinProfile>.from(state.profiles);
           for (final profile in fetched) {
-            profiles[profile.id] = profile;
+            final existing = profiles[profile.id];
+            profiles[profile.id] =
+                existing != null ? existing.mergeWith(profile) : profile;
           }
           state = state.copyWith(profiles: profiles);
         }
       } finally {
         for (final id in toFetch) {
-          _profileLoads.remove(id);
+          unawaited(_profileLoads.remove(id));
         }
       }
     }
+    if (!ref.mounted || gen != _generation) return const <YapinProfile>[];
     final results = <YapinProfile>[];
     for (final id in uniqueIds) {
       final cached = state.profiles[id];
@@ -590,6 +636,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final pending = _profileLoads[id];
       if (pending == null) continue;
       final profile = await pending;
+      if (!ref.mounted || gen != _generation) return const <YapinProfile>[];
       if (profile != null) results.add(profile);
     }
     return results;
@@ -646,6 +693,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         args: args,
       );
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Command failed: $err');
     }
   }
@@ -663,7 +711,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   Future<void> toggleBlockUser(String userId) async {
     final repo = _repo;
     if (repo == null || userId == state.currentUserId) return;
-    final next = Set<String>.from(state.blockedUserIds);
+    final previous = state.blockedUserIds;
+    final next = Set<String>.from(previous);
     final block = !next.contains(userId);
     if (block) {
       next.add(userId);
@@ -674,8 +723,28 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       await repo.setUserBlocked(userId, blocked: block);
     } on Object catch (err) {
-      state = state.copyWith(noticeMessage: 'Could not update block: $err');
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        blockedUserIds: previous,
+        noticeMessage: 'Could not update block: $err',
+      );
     }
+  }
+
+  void markChannelRead(String channelId) {
+    final repo = _repo;
+    if (repo == null) return;
+    final unread = Map<String, int>.from(state.unreadByChannel);
+    final mentions = Map<String, int>.from(state.mentionsByChannel);
+    final removedUnread = unread.remove(channelId);
+    final removedMention = mentions.remove(channelId);
+    if (removedUnread != null || removedMention != null) {
+      state = state.copyWith(
+        unreadByChannel: unread,
+        mentionsByChannel: mentions,
+      );
+    }
+    unawaited(repo.markRead(channelId).catchError((_) {}));
   }
 
   Future<void> markServerRead(String serverId) async {
@@ -714,7 +783,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   Future<void> toggleChannelMuted(String channelId) async {
     final repo = _repo;
     if (repo == null) return;
-    final next = Set<String>.from(state.mutedChannelIds);
+    final previous = state.mutedChannelIds;
+    final next = Set<String>.from(previous);
     final mute = !next.contains(channelId);
     if (mute) {
       next.add(channelId);
@@ -725,14 +795,19 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       await repo.setChannelMuted(channelId, mute);
     } on Object catch (err) {
-      state = state.copyWith(noticeMessage: 'Could not update mute: $err');
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        mutedChannelIds: previous,
+        noticeMessage: 'Could not update mute: $err',
+      );
     }
   }
 
   Future<void> toggleServerMuted(String serverId) async {
     final repo = _repo;
     if (repo == null) return;
-    final next = Set<String>.from(state.mutedServerIds);
+    final previous = state.mutedServerIds;
+    final next = Set<String>.from(previous);
     final mute = !next.contains(serverId);
     if (mute) {
       next.add(serverId);
@@ -743,20 +818,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       await repo.setServerMuted(serverId, mute);
     } on Object catch (err) {
-      state = state.copyWith(noticeMessage: 'Could not mute server: $err');
-    }
-  }
-
-  Future<String?> createServerInvite(String serverId) async {
-    final repo = _repo;
-    if (repo == null) return null;
-    try {
-      final url = await repo.getOrCreateServerInvite(serverId);
-      state = state.copyWith(noticeMessage: 'Invite link ready: $url');
-      return url;
-    } on Object catch (err) {
-      state = state.copyWith(noticeMessage: 'Could not create invite: $err');
-      return null;
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        mutedServerIds: previous,
+        noticeMessage: 'Could not mute server: $err',
+      );
     }
   }
 
@@ -765,6 +831,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return;
     try {
       await repo.leaveServer(serverId);
+      if (!ref.mounted) return;
       final remaining = state.servers.where((s) => s.id != serverId).toList();
       final nextSid = state.activeServerId == serverId
           ? remaining.firstOrNull?.id
@@ -780,6 +847,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         await selectServer(null);
       }
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not leave server: $err');
     }
   }
@@ -801,6 +869,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         verificationLevel: verificationLevel,
         joinApply: joinApply,
       );
+      if (!ref.mounted) return null;
       final updated = state.servers.map((s) {
         return s.id == serverId
             ? s.copyWith(
@@ -825,6 +894,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.kickMember(serverId, userId);
+      if (!ref.mounted) return null;
       final nextMembers = Map<String, List<String>>.from(state.membersByServer);
       nextMembers[serverId] = (nextMembers[serverId] ?? const <String>[])
           .where((id) => id != userId)
@@ -835,6 +905,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Kick failed: $err');
       return err.toString();
     }
@@ -849,6 +920,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.banMember(serverId, userId, reason: reason);
+      if (!ref.mounted) return null;
       final nextMembers = Map<String, List<String>>.from(state.membersByServer);
       nextMembers[serverId] = (nextMembers[serverId] ?? const <String>[])
           .where((id) => id != userId)
@@ -859,6 +931,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Ban failed: $err');
       return err.toString();
     }
@@ -869,9 +942,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.unbanMember(serverId, userId);
+      if (!ref.mounted) return null;
       state = state.copyWith(noticeMessage: 'Member unbanned.');
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Unban failed: $err');
       return err.toString();
     }
@@ -892,6 +967,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         minutes: minutes,
         reason: reason,
       );
+      if (!ref.mounted) return null;
       state = state.copyWith(
         noticeMessage: minutes <= 0
             ? 'Timeout cleared.'
@@ -899,6 +975,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Timeout failed: $err');
       return err.toString();
     }
@@ -927,11 +1004,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         await repo.assignMemberRole(serverId, userId, roleId);
         current.add(roleId);
       }
+      if (!ref.mounted) return null;
       byUser[userId] = current;
       byServer[serverId] = byUser;
       state = state.copyWith(memberRolesByServer: byServer);
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Role update failed: $err');
       return err.toString();
     }
@@ -946,6 +1025,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.setMemberNickname(serverId, userId, nickname);
+      if (!ref.mounted) return null;
       final byServer = Map<String, Map<String, String>>.from(
         state.memberNicknames,
       );
@@ -962,6 +1042,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Nickname update failed: $err');
       return err.toString();
     }
@@ -984,6 +1065,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         position: position,
         perms: perms,
       );
+      if (!ref.mounted) return created;
       final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
       final list =
           List<YapinRole>.from(byServer[serverId] ?? const <YapinRole>[])
@@ -993,6 +1075,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(rolesByServer: byServer);
       return created;
     } on Object catch (err) {
+      if (!ref.mounted) return null;
       state = state.copyWith(noticeMessage: 'Could not create role: $err');
       return null;
     }
@@ -1003,6 +1086,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.updateRole(role);
+      if (!ref.mounted) return null;
       final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
       final list =
           (byServer[role.serverId] ?? const <YapinRole>[])
@@ -1013,6 +1097,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(rolesByServer: byServer);
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Could not update role: $err');
       return err.toString();
     }
@@ -1023,6 +1108,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.deleteRole(roleId);
+      if (!ref.mounted) return null;
       final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
       byServer[serverId] = (byServer[serverId] ?? const <YapinRole>[])
           .where((r) => r.id != roleId)
@@ -1040,6 +1126,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(rolesByServer: byServer, memberRolesByServer: mr);
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Could not delete role: $err');
       return err.toString();
     }
@@ -1050,6 +1137,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.reorderRoles(serverId, roleIds);
+      if (!ref.mounted) return null;
       final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
       final map = <String, YapinRole>{
         for (final r in byServer[serverId] ?? const <YapinRole>[]) r.id: r,
@@ -1065,6 +1153,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(rolesByServer: byServer);
       return null;
     } on Object catch (err) {
+      if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Could not reorder roles: $err');
       return err.toString();
     }
@@ -1078,6 +1167,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return 'Not connected.';
     try {
       await repo.setEveryonePerms(serverId, perms);
+      if (!ref.mounted) return null;
       final updated = state.servers.map((s) {
         return s.id == serverId ? s.copyWith(everyonePerms: perms) : s;
       }).toList();
@@ -1093,6 +1183,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return const <YapinServerBan>[];
     try {
       final list = await repo.fetchServerBans(serverId);
+      if (!ref.mounted) return list;
       final missing = list
           .map((b) => b.userId)
           .where((id) => id.isNotEmpty && !state.profiles.containsKey(id))
@@ -1100,10 +1191,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           .toList();
       if (missing.isNotEmpty) {
         final fetched = await repo.fetchProfiles(missing);
+        if (!ref.mounted) return list;
         if (fetched.isNotEmpty) {
           final profiles = Map<String, YapinProfile>.from(state.profiles);
           for (final p in fetched) {
-            profiles[p.id] = p;
+            final existing = profiles[p.id];
+            profiles[p.id] = existing != null ? existing.mergeWith(p) : p;
           }
           state = state.copyWith(profiles: profiles);
         }
@@ -1150,6 +1243,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       return await repo.createServerInviteLink(serverId);
     } on Object catch (err) {
+      if (!ref.mounted) return null;
       state = state.copyWith(noticeMessage: 'Could not create invite: $err');
       return null;
     }
@@ -1161,6 +1255,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       return await repo.createSkipApplyInvite(serverId);
     } on Object catch (err) {
+      if (!ref.mounted) return null;
       state = state.copyWith(noticeMessage: 'Could not create invite: $err');
       return null;
     }
@@ -1195,8 +1290,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   }) async {
     final repo = _repo;
     if (repo == null) return;
+    final previous = state.serverFolders;
     // Remove server from any existing folder first.
-    final next = state.serverFolders
+    final next = previous
         .map(
           (f) => f.copyWith(
             serverIds: f.serverIds.where((id) => id != serverId).toList(),
@@ -1227,14 +1323,19 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       await repo.saveServerFolders(next);
     } on Object catch (err) {
-      state = state.copyWith(noticeMessage: 'Could not save folders: $err');
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        serverFolders: previous,
+        noticeMessage: 'Could not save folders: $err',
+      );
     }
   }
 
   Future<void> removeServerFromFolder(String serverId) async {
     final repo = _repo;
     if (repo == null) return;
-    final next = state.serverFolders
+    final previous = state.serverFolders;
+    final next = previous
         .map(
           (f) => f.copyWith(
             serverIds: f.serverIds.where((id) => id != serverId).toList(),
@@ -1246,7 +1347,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       await repo.saveServerFolders(next);
     } on Object catch (err) {
-      state = state.copyWith(noticeMessage: 'Could not update folders: $err');
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        serverFolders: previous,
+        noticeMessage: 'Could not update folders: $err',
+      );
     }
   }
 
@@ -1255,8 +1360,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return;
     try {
       await repo.saveServerOrder(const <String>[]);
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Server order reset.');
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not reset order: $err');
     }
   }
@@ -1266,6 +1373,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null || otherUserId == state.currentUserId) return;
     try {
       final cid = await repo.openOrCreateDm(otherUserId);
+      if (!ref.mounted) return;
       final exists = state.dmChannels.any((c) => c.id == cid);
       final updatedDms = exists
           ? state.dmChannels
@@ -1289,6 +1397,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       _syncTopics();
       await _openAndMarkRead(cid);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not open DM: $err');
     }
   }
@@ -1320,6 +1429,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         customStatus: customStatus,
         accentColor: accentColor,
       );
+      if (!ref.mounted) return null;
       final profiles = Map<String, YapinProfile>.from(state.profiles)
         ..[state.currentUserId] = updated;
       state = state.copyWith(profiles: profiles);
@@ -1396,7 +1506,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
 
-    if (!state.messagesByChannel.containsKey(channelId)) {
+    if (!_loadedHistoryChannels.contains(channelId)) {
       await loadMessages(channelId);
     } else {
       _touchAndPruneChannelCache(channelId);
@@ -1416,6 +1526,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     while (_recentChannelIds.length > maxCachedChannels) {
       final oldest = _recentChannelIds.removeAt(0);
       if (oldest != activeChannelId && nextMessages.remove(oldest) != null) {
+        _loadedHistoryChannels.remove(oldest);
         changed = true;
       }
     }
@@ -1442,10 +1553,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final nextReactions = Map<String, List<YapinReaction>>.from(
       state.reactionsByMessage,
     )..removeWhere((mid, _) => !aliveMessageIds.contains(mid));
+    final nextPolls = Map<String, YapinPoll>.from(state.pollsByMessageId)
+      ..removeWhere((mid, _) => !aliveMessageIds.contains(mid));
+    final nextEphemeral = Map<String, List<YapinInteractionReply>>.from(
+      state.ephemeralRepliesByMessage,
+    )..removeWhere((mid, _) => !aliveMessageIds.contains(mid));
 
     state = state.copyWith(
       messagesByChannel: nextMessages,
       reactionsByMessage: nextReactions,
+      pollsByMessageId: nextPolls,
+      ephemeralRepliesByMessage: nextEphemeral,
     );
   }
 
@@ -1458,97 +1576,97 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return;
     if (state.loadingChannels.contains(channelId)) return;
 
+    final gen = _generation;
     final existing =
         state.messagesByChannel[channelId] ?? const <YapinMessage>[];
-    var before = older && existing.isNotEmpty ? existing.first.createdAt : null;
+    final before = older && existing.isNotEmpty
+        ? existing.first.createdAt
+        : null;
 
     final loading = Set<String>.from(state.loadingChannels)..add(channelId);
     state = state.copyWith(loadingChannels: loading);
 
     try {
-      while (true) {
-        final page = await repo.fetchChannelMessages(
-          channelId,
-          before: before,
-          limit: limit,
-        );
-        if (!ref.mounted) return;
+      final page = await repo.fetchChannelMessages(
+        channelId,
+        before: before,
+        limit: limit,
+      );
+      if (!ref.mounted || gen != _generation) return;
 
-        final profiles = Map<String, YapinProfile>.from(state.profiles);
-        for (final p in page.profiles) {
-          profiles[p.id] = p;
-        }
+      _loadedHistoryChannels.add(channelId);
 
-        final currentList =
-            state.messagesByChannel[channelId] ?? const <YapinMessage>[];
-        final merged = _mergeMessages(currentList, page.messages);
-
-        final reactions = Map<String, List<YapinReaction>>.from(
-          state.reactionsByMessage,
-        );
-        final pageIds = page.messages.map((m) => m.id).toSet();
-        for (final id in pageIds) {
-          reactions.remove(id);
-        }
-        for (final r in page.reactions) {
-          reactions.putIfAbsent(r.messageId, () => <YapinReaction>[]).add(r);
-        }
-
-        final oldest = page.messages.isEmpty
-            ? null
-            : page.messages
-                  .map((message) => message.createdAt)
-                  .reduce((a, b) => a.isBefore(b) ? a : b);
-        final cursorMoved =
-            before == null || (oldest != null && oldest.isBefore(before));
-        final hasMore = page.messages.length >= limit && cursorMoved;
-        final nextMessages = Map<String, List<YapinMessage>>.from(
-          state.messagesByChannel,
-        )..[channelId] = merged;
-        final nextHasMore = Map<String, bool>.from(state.hasMoreByChannel)
-          ..[channelId] = hasMore;
-
-        state = state.copyWith(
-          profiles: profiles,
-          messagesByChannel: nextMessages,
-          reactionsByMessage: reactions,
-          hasMoreByChannel: nextHasMore,
-        );
-        _touchAndPruneChannelCache(state.activeChannelId ?? channelId);
-
-        final texts = <String>[
-          for (final m in page.messages) ...<String>[
-            m.content,
-            for (final e in m.embeds) ...<String>[
-              if (e.description != null) e.description!,
-              for (final f in e.fields) f.value,
-            ],
-          ],
-          for (final p in page.profiles) ...<String>[
-            if (p.customStatus != null) p.customStatus!,
-            p.bio,
-          ],
-        ];
-        unawaited(
-          _hydrateReferencedEntities(
-            texts,
-            _generation,
-            referencedUserIds: page.messages.map((message) => message.authorId),
-          ),
-        );
-
-        // Fetch every page for the active channel so its full history is
-        // available without requiring the user to discover a load button.
-        if (!hasMore) break;
-        before = oldest;
+      final profiles = Map<String, YapinProfile>.from(state.profiles);
+      for (final p in page.profiles) {
+        final prevProfile = profiles[p.id];
+        profiles[p.id] = prevProfile != null ? prevProfile.mergeWith(p) : p;
       }
 
+      final currentList =
+          state.messagesByChannel[channelId] ?? const <YapinMessage>[];
+      final merged = _mergeMessages(currentList, page.messages);
+
+      final reactions = Map<String, List<YapinReaction>>.from(
+        state.reactionsByMessage,
+      );
+      final pageIds = page.messages.map((m) => m.id).toSet();
+      for (final id in pageIds) {
+        reactions.remove(id);
+      }
+      for (final r in page.reactions) {
+        reactions.putIfAbsent(r.messageId, () => <YapinReaction>[]).add(r);
+      }
+
+      final oldest = page.messages.isEmpty
+          ? null
+          : page.messages
+                .map((message) => message.createdAt)
+                .reduce((a, b) => a.isBefore(b) ? a : b);
+      final cursorMoved =
+          before == null || (oldest != null && oldest.isBefore(before));
+      final hasMore = page.messages.length >= limit && cursorMoved;
+      final nextMessages = Map<String, List<YapinMessage>>.from(
+        state.messagesByChannel,
+      )..[channelId] = merged;
+      final nextHasMore = Map<String, bool>.from(state.hasMoreByChannel)
+        ..[channelId] = hasMore;
       final nextLoading = Set<String>.from(state.loadingChannels)
         ..remove(channelId);
-      state = state.copyWith(loadingChannels: nextLoading);
-      unawaited(_hydrateChannelPolls(channelId, _generation));
+
+      state = state.copyWith(
+        profiles: profiles,
+        messagesByChannel: nextMessages,
+        reactionsByMessage: reactions,
+        hasMoreByChannel: nextHasMore,
+        loadingChannels: nextLoading,
+      );
+      _touchAndPruneChannelCache(state.activeChannelId ?? channelId);
+
+      final texts = <String>[
+        for (final m in page.messages) ...<String>[
+          m.content,
+          for (final e in m.embeds) ...<String>[
+            if (e.description != null) e.description!,
+            for (final f in e.fields) f.value,
+          ],
+        ],
+        for (final p in page.profiles) ...<String>[
+          if (p.customStatus != null) p.customStatus!,
+          p.bio,
+        ],
+      ];
+      unawaited(
+        _hydrateReferencedEntities(
+          texts,
+          gen,
+          referencedUserIds: page.messages.map((message) => message.authorId),
+        ),
+      );
+      if (!older) {
+        unawaited(_hydrateChannelPolls(channelId, gen));
+      }
     } on Object catch (err) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || gen != _generation) return;
       final nextLoading = Set<String>.from(state.loadingChannels)
         ..remove(channelId);
       state = state.copyWith(
@@ -1602,11 +1720,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (missingUsers.isNotEmpty) {
       try {
         final fetched = await repo.fetchProfiles(missingUsers);
-        if (gen == _generation && fetched.isNotEmpty) {
+        if (ref.mounted && gen == _generation && fetched.isNotEmpty) {
           unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
           final profiles = Map<String, YapinProfile>.from(state.profiles);
           for (final p in fetched) {
-            profiles[p.id] = p;
+            final existing = profiles[p.id];
+            profiles[p.id] = existing != null ? existing.mergeWith(p) : p;
           }
           state = state.copyWith(profiles: profiles);
         }
@@ -1663,6 +1782,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (_stickersHydrated) return state.stickersById.values.toList();
     try {
       final fetched = await repo.fetchStickers();
+      if (!ref.mounted) return const <YapinSticker>[];
       final stickers = Map<String, YapinSticker>.from(state.stickersById);
       for (final sticker in fetched) {
         stickers[sticker.id] = sticker;
@@ -1671,7 +1791,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       _stickersHydrated = true;
       return state.stickersById.values.toList();
     } on Object {
-      return state.stickersById.values.toList();
+      return ref.mounted ? state.stickersById.values.toList() : const [];
     }
   }
 
@@ -1686,6 +1806,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return;
     try {
       final serverId = await repo.joinServerByInvite(code);
+      if (!ref.mounted) return;
       final existingCard = state.inviteCardsByCode[code];
       if (existingCard != null) {
         final cards = Map<String, YapinInviteCard>.from(state.inviteCardsByCode)
@@ -1693,8 +1814,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         state = state.copyWith(inviteCardsByCode: cards);
       }
       await reload();
+      if (!ref.mounted) return;
       await selectServer(serverId);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not join server: $err');
     }
   }
@@ -1708,9 +1831,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return null;
     try {
       final server = await repo.fetchPublicServerById(serverId);
+      if (!ref.mounted) return null;
       if (server == null || !server.discoverable) return null;
       return server;
     } on Object catch (err) {
+      if (!ref.mounted) return null;
       state = state.copyWith(noticeMessage: 'Could not load server: $err');
       return null;
     }
@@ -1728,6 +1853,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
     try {
       final publicServer = await repo.fetchPublicServerById(serverId);
+      if (!ref.mounted) return;
       if (publicServer == null || !publicServer.discoverable) {
         state = state.copyWith(
           noticeMessage: 'This server is invite only or no longer available.',
@@ -1735,9 +1861,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         return;
       }
       await repo.joinPublicServer(serverId);
+      if (!ref.mounted) return;
       await reload();
+      if (!ref.mounted) return;
       await selectServer(serverId);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not join server: $err');
     }
   }
@@ -1747,7 +1876,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null || gen != _generation) return;
     try {
       final polls = await repo.fetchChannelPolls(channelId);
-      if (gen != _generation || polls.isEmpty) return;
+      if (!ref.mounted || gen != _generation || polls.isEmpty) return;
       final next = Map<String, YapinPoll>.from(state.pollsByMessageId);
       for (final p in polls) {
         if (p.messageId.isNotEmpty) {
@@ -1786,6 +1915,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
     try {
       final serverPoll = await repo.votePoll(pollId, optionIds);
+      if (!ref.mounted) return;
       if (serverPoll != null && serverPoll.options.isNotEmpty) {
         state = state.copyWith(
           pollsByMessageId: Map<String, YapinPoll>.from(state.pollsByMessageId)
@@ -1793,6 +1923,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         );
       }
     } on Object catch (err) {
+      if (!ref.mounted) return;
       if (previous != null) {
         state = state.copyWith(
           pollsByMessageId: Map<String, YapinPoll>.from(state.pollsByMessageId)
@@ -1934,8 +2065,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         content: content,
         replyToId: replyToId,
       );
+      if (!ref.mounted) return;
       _upsertMessage(confirmed);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       _upsertMessage(
         optimistic.copyWith(
           sendStatus: MessageSendStatus.failed,
@@ -1964,8 +2097,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         content: target.content,
         replyToId: target.replyToId,
       );
+      if (!ref.mounted) return;
       _upsertMessage(confirmed);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       _upsertMessage(
         target.copyWith(
           sendStatus: MessageSendStatus.failed,
@@ -1999,8 +2134,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         channelId: channelId,
         content: trimmed,
       );
+      if (!ref.mounted) return;
       _upsertMessage(updated);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not edit message: $err');
     }
   }
@@ -2013,8 +2150,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (repo == null) return;
     try {
       await repo.deleteMessage(messageId: messageId);
+      if (!ref.mounted) return;
       _removeMessage(messageId, channelId);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not delete message: $err');
     }
   }
@@ -2037,26 +2176,35 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
     try {
       await repo.setMessagePinned(messageId, pinned: pin);
+      if (!ref.mounted) return;
       state = state.copyWith(
         noticeMessage: pin ? 'Message pinned.' : 'Message unpinned.',
       );
     } on Object catch (err) {
+      if (!ref.mounted) return;
       _upsertMessage(target);
       state = state.copyWith(noticeMessage: 'Could not update pin: $err');
     }
   }
 
   Future<void> saveRemoteImage(String url, {String? suggestedName}) async {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 30),
+      ),
+    );
     try {
       final uri = Uri.parse(url);
       final rawName = (suggestedName != null && suggestedName.trim().isNotEmpty)
           ? suggestedName.trim()
           : (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : 'image.png');
       final safeName = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final resp = await Dio().get<List<int>>(
+      final resp = await dio.get<List<int>>(
         url,
         options: Options(responseType: ResponseType.bytes),
       );
+      if (!ref.mounted) return;
       final bytes = resp.data;
       if (bytes == null || bytes.isEmpty) {
         throw Exception('Empty response');
@@ -2064,20 +2212,29 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final savedPath = await ref
           .read(nativeMediaBridgeProvider)
           .saveFile(suggestedName: safeName, bytes: Uint8List.fromList(bytes));
+      if (!ref.mounted) return;
       if (savedPath != null && savedPath.isNotEmpty) {
         state = state.copyWith(noticeMessage: 'Saved $safeName.');
         return;
       }
-      final home = Platform.environment['HOME'] ?? '';
+      final home = Platform.isWindows
+          ? (Platform.environment['USERPROFILE'] ?? '')
+          : (Platform.environment['HOME'] ?? '');
       final dir = Directory(
-        home.isNotEmpty ? '$home/Downloads' : Directory.systemTemp.path,
+        home.isNotEmpty
+            ? '$home${Platform.pathSeparator}Downloads'
+            : Directory.systemTemp.path,
       );
       if (!await dir.exists()) await dir.create(recursive: true);
       final file = File('${dir.path}${Platform.pathSeparator}$safeName');
       await file.writeAsBytes(bytes);
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Saved $safeName to Downloads.');
     } on Object catch (err) {
+      if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not save image: $err');
+    } finally {
+      dio.close(force: false);
     }
   }
 
@@ -2121,10 +2278,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         mime: file.mime,
         serverId: serverId,
         onProgress: (progress) {
+          if (!ref.mounted) return;
           _upsertMessage(optimistic.copyWith(uploadProgress: progress));
           onProgress?.call(progress);
         },
       );
+      if (!ref.mounted) return;
       final confirmed = await repo.sendMessage(
         id: tempId,
         channelId: channelId,
@@ -2133,8 +2292,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         replyToId: replyToId,
         attachment: uploaded,
       );
+      if (!ref.mounted) return;
       _upsertMessage(confirmed);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       _removeMessage(tempId, channelId);
       state = state.copyWith(noticeMessage: 'Upload failed: $err');
     }
@@ -2182,10 +2343,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         serverId: serverId,
         voiceMessage: true,
         onProgress: (progress) {
+          if (!ref.mounted) return;
           _upsertMessage(optimistic.copyWith(uploadProgress: progress));
           onProgress?.call(progress);
         },
       );
+      if (!ref.mounted) return;
       final confirmed = await repo.sendMessage(
         id: tempId,
         channelId: channelId,
@@ -2196,15 +2359,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         voiceSecs: clip.durationSecs.clamp(0.2, 305.0),
         voiceWave: clip.waveform,
       );
+      if (!ref.mounted) return;
       _upsertMessage(confirmed);
     } on Object catch (err) {
+      if (!ref.mounted) return;
       _removeMessage(tempId, channelId);
       state = state.copyWith(noticeMessage: 'Voice message failed: $err');
     }
-  }
-
-  void showNotice(String message) {
-    state = state.copyWith(noticeMessage: message);
   }
 
   Future<void> toggleReaction({
@@ -2258,6 +2419,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         userId: userId,
       );
     } on Object catch (err) {
+      if (!ref.mounted) return;
       // Revert optimistic reaction on error.
       final reverted = Map<String, List<YapinReaction>>.from(
         state.reactionsByMessage,
@@ -2359,6 +2521,16 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             final unread = Map<String, int>.from(state.unreadByChannel);
             unread[cid] = (unread[cid] ?? 0) + 1;
             state = state.copyWith(unreadByChannel: unread);
+          }
+        } else if (event.eventType == 'profiles_changed' &&
+            event.record != null) {
+          final incoming = YapinProfile.fromJson(event.record!);
+          if (incoming.id.isNotEmpty) {
+            final profiles = Map<String, YapinProfile>.from(state.profiles);
+            final existing = profiles[incoming.id];
+            profiles[incoming.id] =
+                existing != null ? existing.mergeWith(incoming) : incoming;
+            state = state.copyWith(profiles: profiles);
           }
         }
       case RtAuthAck():

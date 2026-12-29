@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,11 +23,10 @@ Future<void> showChannelInfoPopover({
     builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
       const width = 276.0;
-      final left = anchor.dx.clamp(16.0, size.width - width - 16.0);
-      final top = anchor.dy.clamp(
-        48.0,
-        (size.height - 230.0).clamp(48.0, size.height),
-      );
+      final maxLeft = math.max(16.0, size.width - width - 16.0);
+      final left = anchor.dx.clamp(16.0, maxLeft);
+      final maxTop = math.max(48.0, size.height - 230.0);
+      final top = anchor.dy.clamp(48.0, maxTop);
       final colors = dialogContext.pikoColors;
 
       return Stack(
@@ -155,11 +156,10 @@ Future<void> showRoleInfoPopover({
     builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
       const width = 276.0;
-      final left = anchor.dx.clamp(16.0, size.width - width - 16.0);
-      final top = anchor.dy.clamp(
-        48.0,
-        (size.height - 280.0).clamp(48.0, size.height),
-      );
+      final maxLeft = math.max(16.0, size.width - width - 16.0);
+      final left = anchor.dx.clamp(16.0, maxLeft);
+      final maxTop = math.max(48.0, size.height - 280.0);
+      final top = anchor.dy.clamp(48.0, maxTop);
       final colors = dialogContext.pikoColors;
       final roleColor = parseHexColor(role.color) ?? colors.accent;
 
@@ -263,13 +263,14 @@ Future<void> showServerInfoPopover({
     barrierLabel: 'Dismiss server preview',
     builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
-      final width = (size.width - 32).clamp(280.0, 430.0);
-      final height = (size.height - 32).clamp(240.0, 760.0);
-      final left = (anchor.dx - width * 0.25).clamp(
-        16.0,
-        size.width - width - 16.0,
-      );
-      final top = (anchor.dy + 10).clamp(16.0, size.height - height - 16.0);
+      final maxWidth = math.max(280.0, size.width - 32.0);
+      final width = math.min(430.0, maxWidth);
+      final maxHeight = math.max(240.0, size.height - 32.0);
+      final height = math.min(760.0, maxHeight);
+      final maxLeft = math.max(16.0, size.width - width - 16.0);
+      final maxTop = math.max(16.0, size.height - height - 16.0);
+      final left = (anchor.dx - width * 0.25).clamp(16.0, maxLeft);
+      final top = (anchor.dy + 10).clamp(16.0, maxTop);
       final colors = dialogContext.pikoColors;
       final current = server;
       final iconUrl = current == null

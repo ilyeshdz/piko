@@ -179,6 +179,7 @@ void main() {
       'FilterChip': RegExp(r'(?<![A-Za-z0-9_])FilterChip\s*\('),
       'InputChip': RegExp(r'(?<![A-Za-z0-9_])InputChip\s*\('),
       'ChoiceChip': RegExp(r'(?<![A-Za-z0-9_])ChoiceChip\s*\('),
+      'ListTile': RegExp(r'(?<![A-Za-z0-9_])ListTile\s*\('),
       'BoxShadow': RegExp(r'(?<![A-Za-z0-9_])BoxShadow\s*\('),
     };
 
@@ -224,5 +225,49 @@ void main() {
       File('lib/ui/piko_dropdown.dart').readAsStringSync(),
     );
     expect(stripped.contains('PopupMenuButton'), isFalse);
+  });
+
+  test('lib/core/ never imports lib/ui/ or lib/features/', () {
+    final violations = <String>[];
+    final importPattern = RegExp(
+      r'''import\s+['"](?:package:piko/)?(?:\.\./)*(?:ui|features)/''',
+    );
+    for (final file in _dartFilesIn('lib/core')) {
+      final stripped = _stripCommentsAndStrings(file.readAsStringSync());
+      if (importPattern.hasMatch(file.readAsStringSync()) &&
+          stripped.isNotEmpty) {
+        final rawLines = file.readAsLinesSync();
+        for (final line in rawLines) {
+          if (importPattern.hasMatch(line)) {
+            violations.add('${file.path}: ${line.trim()}');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: 'lib/core/ must not import lib/ui/ or lib/features/: $violations',
+    );
+  });
+
+  test('lib/ui/ never imports lib/features/ or flutter_riverpod', () {
+    final violations = <String>[];
+    final forbidden = RegExp(
+      r'''import\s+['"](?:package:flutter_riverpod/|(?:package:piko/)?(?:\.\./)*features/)''',
+    );
+    for (final file in _dartFilesIn('lib/ui')) {
+      for (final line in file.readAsLinesSync()) {
+        if (forbidden.hasMatch(line)) {
+          violations.add('${file.path}: ${line.trim()}');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason:
+          'lib/ui/ must not import lib/features/ or flutter_riverpod: $violations',
+    );
   });
 }

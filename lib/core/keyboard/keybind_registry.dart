@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-enum KeybindCategory { navigation, composer, media, voice, application }
+enum KeybindCategory { navigation, voice, application }
 
 class PikoKeybind {
   const PikoKeybind({

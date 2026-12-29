@@ -259,6 +259,10 @@ bool hasServerPermission(
     }
   }
 
+  if (server.everyonePerms[perm] == true) {
+    return true;
+  }
+
   if (basicPerms.contains(perm) && server.everyonePerms[perm] != false) {
     return true;
   }

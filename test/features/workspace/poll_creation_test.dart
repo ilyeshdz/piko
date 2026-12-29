@@ -78,7 +78,6 @@ void main() {
               required String commandName,
               required String args,
             }) async {},
-            onOpenQuickSwitcher: () {},
             onTyping: () {},
             onDismissNotice: () {},
             onLoadStickers: () async => const [],

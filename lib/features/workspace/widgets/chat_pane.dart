@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -62,7 +63,6 @@ class ChatPane extends StatefulWidget {
     this.onDismissEphemeral,
     required this.onJoinInvite,
     required this.onRunCommand,
-    required this.onOpenQuickSwitcher,
     required this.onTyping,
     required this.onDismissNotice,
     this.canManageMessages = false,
@@ -153,7 +153,6 @@ class ChatPane extends StatefulWidget {
     required String args,
   })
   onRunCommand;
-  final VoidCallback onOpenQuickSwitcher;
   final VoidCallback onTyping;
   final VoidCallback onDismissNotice;
 
@@ -460,6 +459,15 @@ class _ChatPaneState extends State<ChatPane> {
     if (shouldShow != _showJumpToLatest && mounted) {
       setState(() => _showJumpToLatest = shouldShow);
     }
+    final channel = widget.state.activeChannel;
+    if (channel != null &&
+        pos.maxScrollExtent > 0 &&
+        pos.pixels >= pos.maxScrollExtent - 280 &&
+        (widget.state.hasMoreByChannel[channel.id] ?? false) &&
+        !widget.state.loadingChannels.contains(channel.id) &&
+        widget.state.messageSearchQuery.trim().isEmpty) {
+      widget.onLoadOlder();
+    }
   }
 
   void _jumpToLatest() {
@@ -671,13 +679,14 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   bool _handleMediaShortcut(KeyEvent event) {
+    if (!mounted) return false;
     if (event is! KeyDownEvent) return false;
     if (_mediaPickerOpen && event.logicalKey == LogicalKeyboardKey.escape) {
       Navigator.of(context, rootNavigator: true).maybePop();
       return true;
     }
     if (!_mediaPickerOpen && !_composerFocus.hasFocus) return false;
-    final primary = Platform.isMacOS
+    final primary = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
         ? HardwareKeyboard.instance.isMetaPressed
         : HardwareKeyboard.instance.isControlPressed;
     if (!primary || HardwareKeyboard.instance.isAltPressed) return false;
@@ -735,7 +744,6 @@ class _ChatPaneState extends State<ChatPane> {
                   userId: widget.state.currentUserId,
                   initialTab: tab,
                   emojis: widget.state.emojisById,
-                  stickers: widget.state.stickersById,
                   onLoadStickers: widget.onLoadStickers,
                   onSearchGifs: widget.onSearchGifs,
                   onInsertText: _insertPickerText,
@@ -935,7 +943,7 @@ class _ChatPaneState extends State<ChatPane> {
     if (!mounted) return;
     final isJoined = widget.state.servers.any((item) => item.id == serverId);
     final onlineCount =
-        (widget.state.memberNicknames[serverId]?.keys ?? const <String>{})
+        (widget.state.membersByServer[serverId] ?? const <String>[])
             .where((userId) {
               final status = widget.state.presenceByUser[userId];
               return status == 'online' || status == 'idle' || status == 'dnd';
@@ -963,10 +971,11 @@ class _ChatPaneState extends State<ChatPane> {
       barrierLabel: 'Dismiss pins',
       builder: (dialogContext) {
         final size = MediaQuery.of(dialogContext).size;
+        final maxLeft = math.max(16.0, size.width - 340.0);
         return Stack(
           children: <Widget>[
             Positioned(
-              left: (position.dx - 320).clamp(16.0, size.width - 340),
+              left: (position.dx - 320).clamp(16.0, maxLeft),
               top: 82,
               child: PikoPopoverSurface(
                 width: 320,
@@ -1548,7 +1557,6 @@ class _ChatHeader extends StatelessWidget {
         ? 'Piko'
         : channel.resolveTitle(state.currentUserId, state.profiles);
     final topic = channel?.topic;
-    final updateVersion = state.availableUpdateVersion;
 
     return Container(
       height: 48,
@@ -1613,7 +1621,7 @@ class _ChatHeader extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           PikoIconButton(
-            icon: isFavorite ? LucideIcons.star : LucideIcons.star,
+            icon: LucideIcons.star,
             tooltip: isFavorite ? 'Remove favorite' : 'Add to favorites',
             active: isFavorite,
             color: isFavorite ? colors.idle : null,
@@ -1660,18 +1668,6 @@ class _ChatHeader extends StatelessWidget {
                   : null,
             ),
           ),
-          if (updateVersion != null) ...<Widget>[
-            const SizedBox(width: 6),
-            PikoIconButton(
-              icon: LucideIcons.download,
-              tooltip: 'Update available (v$updateVersion)',
-              color: colors.online,
-              tooltipDirection: PikoTooltipDirection.bottom,
-              size: 30,
-              iconSize: 18,
-              onPressed: () {},
-            ),
-          ],
         ],
       ),
     );
@@ -2829,9 +2825,7 @@ class _EmojiAutocompleteMenu extends StatelessWidget {
                         : _emojiImage(emoji.custom!, colors),
                     const SizedBox(width: 9),
                     Text(
-                      emoji.custom == null
-                          ? ':${emoji.name}:'
-                          : ':${emoji.name}:',
+                      ':${emoji.name}:',
                       style: TextStyle(color: colors.textPrimary, fontSize: 13),
                     ),
                   ],
