@@ -394,6 +394,33 @@ void main() {
     expect(find.text('Me'), findsNothing);
   });
 
+  testWidgets('members can be filtered by role and sorted by name', (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+      child: MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(body: ServerSettingsDialog(server: ownerServer)),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Members'));
+    await tester.pumpAndSettle();
+    final sort = find.byType(PikoDropdown<bool>);
+    tester.widget<PikoDropdown<bool>>(sort).onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Alex')).dy,
+        lessThan(tester.getTopLeft(find.text('Me')).dy));
+    final filter = find.byType(PikoDropdown<String>);
+    tester.widget<PikoDropdown<String>>(filter).onChanged!('r-mod');
+    await tester.pumpAndSettle();
+    expect(find.text('Alex'), findsOneWidget);
+    expect(find.text('Me'), findsNothing);
+    tester.widget<PikoDropdown<String>>(filter).onChanged!('');
+    await tester.pumpAndSettle();
+    expect(find.text('Me'), findsOneWidget);
+  });
+
   testWidgets('InviteServerDialog lists DM contacts, sends invite, and shows vanity badge',
       (tester) async {
     final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));

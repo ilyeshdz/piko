@@ -78,6 +78,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
 
   String _navQuery = '';
   String _memberQuery = '';
+  String _memberRoleFilter = '';
+  bool _sortMembersByName = false;
   String _permissionQuery = '';
   ServerSettingsTab? _activeTab;
   late int _verificationLevel;
@@ -929,7 +931,15 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     final canBan = state.hasPermission(server.id, 'ban_members');
     final canTimeout = state.hasPermission(server.id, 'timeout_members');
 
+    final selectedRole = roles.any((role) => role.id == _memberRoleFilter)
+        ? _memberRoleFilter
+        : '';
     final filtered = memberIds.where((uid) {
+      if (selectedRole.isNotEmpty &&
+          !(state.memberRolesByServer[server.id]?[uid] ?? const <String>[])
+              .contains(selectedRole)) {
+        return false;
+      }
       if (_memberQuery.isEmpty) return true;
       final p = state.profiles[uid];
       final nick = state.memberNicknames[server.id]?[uid] ?? '';
@@ -938,6 +948,16 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           (p?.effectiveName.toLowerCase().contains(_memberQuery) ?? false) ||
           (p?.username.toLowerCase().contains(_memberQuery) ?? false);
     }).toList();
+    if (_sortMembersByName) {
+      String memberName(String id) =>
+          (state.memberNicknames[server.id]?[id] ??
+                  state.profiles[id]?.effectiveName ?? id)
+              .toLowerCase();
+      filtered.sort((a, b) {
+        final order = memberName(a).compareTo(memberName(b));
+        return order == 0 ? a.compareTo(b) : order;
+      });
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -949,6 +969,29 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           prefixIcon: LucideIcons.search,
           onChanged: (v) =>
               setState(() => _memberQuery = v.trim().toLowerCase()),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: <Widget>[
+            PikoDropdown<String>(
+              value: selectedRole,
+              items: <String>['', ...roles.map((role) => role.id)],
+              labelBuilder: (id) => id.isEmpty
+                  ? 'All roles'
+                  : roles.firstWhere((role) => role.id == id).name,
+              onChanged: (id) => setState(() => _memberRoleFilter = id),
+              width: 180,
+            ),
+            PikoDropdown<bool>(
+              value: _sortMembersByName,
+              items: const <bool>[false, true],
+              labelBuilder: (byName) => byName ? 'Name A–Z' : 'Default order',
+              onChanged: (value) => setState(() => _sortMembersByName = value),
+              width: 160,
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         Expanded(
