@@ -156,7 +156,10 @@ List<double> decodeWaveform(String? raw, {int targetBars = 36}) {
       return List<double>.filled(targetBars, 0.25);
     }
     return List<double>.generate(targetBars, (i) {
-      final idx = ((i * bytes.length) / targetBars).floor().clamp(0, bytes.length - 1);
+      final idx = ((i * bytes.length) / targetBars).floor().clamp(
+        0,
+        bytes.length - 1,
+      );
       final value = bytes[idx] / 255.0;
       return value.clamp(0.08, 1.0);
     });
@@ -169,7 +172,7 @@ List<double> decodeWaveform(String? raw, {int targetBars = 36}) {
 /// voice recording, and audio playback (`dev.piko/media`).
 class NativeMediaBridge {
   NativeMediaBridge({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('dev.piko/media') {
+    : _channel = channel ?? const MethodChannel('dev.piko/media') {
     _channel.setMethodCallHandler(_handleCallback);
   }
 
@@ -209,9 +212,9 @@ class NativeMediaBridge {
           final rawBars = args['bars'];
           final bars = rawBars is List
               ? rawBars
-                  .whereType<num>()
-                  .map((v) => v.toDouble().clamp(0.0, 1.0))
-                  .toList()
+                    .whereType<num>()
+                    .map((v) => v.toDouble().clamp(0.0, 1.0))
+                    .toList()
               : const <double>[];
           _recordingTickCtrl.add(
             VoiceRecordingTick(
@@ -257,12 +260,25 @@ class NativeMediaBridge {
     required Uint8List bytes,
   }) async {
     try {
+      return await _channel.invokeMethod<String>('saveFile', <String, dynamic>{
+        'suggestedName': suggestedName,
+        'bytes': bytes,
+      });
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Copies a file already streamed to disk without loading it into Dart.
+  /// Returns `null` when the native bridge or platform does not support it.
+  Future<String?> saveFileFromPath({
+    required String suggestedName,
+    required String path,
+  }) async {
+    try {
       return await _channel.invokeMethod<String>(
-        'saveFile',
-        <String, dynamic>{
-          'suggestedName': suggestedName,
-          'bytes': bytes,
-        },
+        'saveFileFromPath',
+        <String, dynamic>{'suggestedName': suggestedName, 'path': path},
       );
     } on MissingPluginException {
       return null;
@@ -300,10 +316,10 @@ class NativeMediaBridge {
 
   Future<void> playAudio({required String key, required String url}) async {
     try {
-      await _channel.invokeMethod<void>(
-        'playAudio',
-        <String, dynamic>{'key': key, 'url': url},
-      );
+      await _channel.invokeMethod<void>('playAudio', <String, dynamic>{
+        'key': key,
+        'url': url,
+      });
     } on MissingPluginException {
       // No-op on unsupported platforms.
     }
@@ -319,10 +335,9 @@ class NativeMediaBridge {
 
   Future<void> seekAudio(double seconds) async {
     try {
-      await _channel.invokeMethod<void>(
-        'seekAudio',
-        <String, dynamic>{'seconds': seconds},
-      );
+      await _channel.invokeMethod<void>('seekAudio', <String, dynamic>{
+        'seconds': seconds,
+      });
     } on MissingPluginException {
       // No-op on unsupported platforms.
     }

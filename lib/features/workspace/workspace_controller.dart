@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,6 +71,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   static const Uuid _uuid = Uuid();
   static const int maxCachedChannels = 12;
   static const int maxMessagesPerInactiveChannel = 120;
+  static const int maxMessagesPerActiveChannel = 400;
 
   WorkspaceRepository? _repo;
   StreamSubscription<RealtimeEvent>? _eventSub;
@@ -496,17 +496,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final repo = _repo;
     if (repo == null || gen != _generation) return;
     if (!force && _hydratedMembersServers.contains(serverId)) {
-      state = state.copyWith(
-        loadingMembersServers: Set<String>.from(state.loadingMembersServers)
-          ..add(serverId),
-      );
-      await _hydrateServerProfiles(serverId, gen);
-      if (gen == _generation) {
-        state = state.copyWith(
-          loadingMembersServers: Set<String>.from(state.loadingMembersServers)
-            ..remove(serverId),
-        );
-      }
+      // Member profiles are hydrated lazily by the visible rows that need them.
       return;
     }
 
@@ -572,7 +562,6 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           ..remove(serverId),
       );
       _ensureActiveChannelVisible();
-      await _hydrateServerProfiles(serverId, gen);
       if (gen != _generation) return;
       _hydratedMembersServers.add(serverId);
       state = state.copyWith(
@@ -618,48 +607,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     return ids;
   }
 
-  Future<void> _hydrateServerProfiles(String serverId, int gen) async {
+  /// Lazily fetches profiles for the given user ids (e.g. rows that just
+  /// scrolled into view) without hydrating an entire server upfront.
+  Future<void> ensureProfiles(Iterable<String> ids) async {
     final repo = _repo;
     if (repo == null) return;
-    final members = state.membersByServer[serverId] ?? const <String>[];
-    final missing = members
-        .where((id) => !state.profiles.containsKey(id))
+    final missing = ids
+        .where((id) => id.isNotEmpty && !state.profiles.containsKey(id))
+        .toSet()
         .toList();
     if (missing.isEmpty) return;
-    try {
-      for (var i = 0; i < missing.length; i += 80) {
-        final chunk = missing.sublist(
-          i,
-          i + 80 > missing.length ? missing.length : i + 80,
-        );
-        var fetched = await _fetchProfilesDeduplicated(repo, chunk);
-        if (gen != _generation) return;
-        final fetchedIds = fetched.map((profile) => profile.id).toSet();
-        final stillMissing = chunk.where((id) => !fetchedIds.contains(id));
-        if (stillMissing.isNotEmpty) {
-          await Future<void>.delayed(const Duration(milliseconds: 350));
-          if (gen != _generation) return;
-          final retry = await _fetchProfilesDeduplicated(
-            repo,
-            stillMissing.toList(),
-          );
-          if (retry.isNotEmpty) fetched = <YapinProfile>[...fetched, ...retry];
-        }
-        if (gen != _generation) return;
-        if (fetched.isEmpty) continue;
-        unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
-        final profiles = Map<String, YapinProfile>.from(state.profiles);
-        for (final profile in fetched) {
-          final existing = profiles[profile.id];
-          profiles[profile.id] = existing != null
-              ? existing.mergeWith(profile)
-              : profile;
-        }
-        state = state.copyWith(profiles: profiles);
-      }
-    } on Object {
-      // Non-fatal background hydration.
-    }
+    await _fetchProfilesDeduplicated(repo, missing);
   }
 
   Future<List<YapinProfile>> _fetchProfilesDeduplicated(
@@ -2022,13 +1980,22 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
 
-    // Trim long scrollbacks on inactive channels to keep RAM flat.
+    // Trim long scrollbacks to keep RAM flat, including the active channel.
     for (final entry in nextMessages.entries.toList()) {
-      if (entry.key != activeChannelId &&
-          entry.value.length > maxMessagesPerInactiveChannel) {
+      final limit = entry.key == activeChannelId
+          ? maxMessagesPerActiveChannel
+          : maxMessagesPerInactiveChannel;
+      if (entry.value.length > limit) {
         nextMessages[entry.key] = entry.value.sublist(
-          entry.value.length - maxMessagesPerInactiveChannel,
+          entry.value.length - limit,
         );
+        if (entry.key == activeChannelId) {
+          // Dropped older rows can be fetched again via "Load older".
+          state = state.copyWith(
+            hasMoreByChannel: Map<String, bool>.from(state.hasMoreByChannel)
+              ..[activeChannelId] = true,
+          );
+        }
         changed = true;
       }
     }
@@ -2730,24 +2697,25 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         receiveTimeout: const Duration(seconds: 30),
       ),
     );
+    Directory? tempDir;
     try {
       final uri = Uri.parse(url);
       final rawName = (suggestedName != null && suggestedName.trim().isNotEmpty)
           ? suggestedName.trim()
           : (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : 'image.png');
       final safeName = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final resp = await dio.get<List<int>>(
-        url,
-        options: Options(responseType: ResponseType.bytes),
-      );
+      // Stream to disk instead of buffering the whole file (plus copies) in RAM.
+      tempDir = await Directory.systemTemp.createTemp('piko_save_');
+      final tempPath = '${tempDir.path}${Platform.pathSeparator}$safeName';
+      await dio.download(url, tempPath);
       if (!ref.mounted) return;
-      final bytes = resp.data;
-      if (bytes == null || bytes.isEmpty) {
+      final tempFile = File(tempPath);
+      if (!await tempFile.exists() || await tempFile.length() == 0) {
         throw Exception('Empty response');
       }
       final savedPath = await ref
           .read(nativeMediaBridgeProvider)
-          .saveFile(suggestedName: safeName, bytes: Uint8List.fromList(bytes));
+          .saveFileFromPath(suggestedName: safeName, path: tempPath);
       if (!ref.mounted) return;
       if (savedPath != null && savedPath.isNotEmpty) {
         state = state.copyWith(noticeMessage: 'Saved $safeName.');
@@ -2763,7 +2731,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
       if (!await dir.exists()) await dir.create(recursive: true);
       final file = File('${dir.path}${Platform.pathSeparator}$safeName');
-      await file.writeAsBytes(bytes);
+      try {
+        await tempFile.rename(file.path);
+      } on FileSystemException {
+        await tempFile.copy(file.path);
+      }
       if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Saved $safeName to Downloads.');
     } on Object catch (err) {
@@ -2771,6 +2743,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(noticeMessage: 'Could not save image: $err');
     } finally {
       dio.close(force: false);
+      if (tempDir != null) {
+        try {
+          if (await tempDir.exists()) await tempDir.delete(recursive: true);
+        } on Object {
+          // Ignore temp cleanup failures.
+        }
+      }
     }
   }
 
@@ -2920,9 +2899,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         .firstOrNull;
     final channel = message == null
         ? null
-        : state.allChannels
-              .where((c) => c.id == message.channelId)
-              .firstOrNull;
+        : state.allChannels.where((c) => c.id == message.channelId).firstOrNull;
     if (message == null ||
         channel == null ||
         !state.canReactInChannel(channel)) {
@@ -3181,12 +3158,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
                   .firstOrNull;
               final parsed = YapinChannel.fromJson(
                 data,
-                allowedRoles: existing != null &&
+                allowedRoles:
+                    existing != null &&
                         !data.containsKey('allowed_roles') &&
                         !data.containsKey('allowedRoles')
                     ? existing.allowedRoles
                     : null,
-                postRoles: existing != null &&
+                postRoles:
+                    existing != null &&
                         !data.containsKey('post_roles') &&
                         !data.containsKey('postRoles')
                     ? existing.postRoles

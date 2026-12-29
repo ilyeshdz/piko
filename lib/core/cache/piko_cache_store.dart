@@ -37,12 +37,10 @@ class PikoCacheStore {
   static const int maxCachedEmojis = 1000;
 
   PikoCacheStore({Directory? directory})
-      : _directory = directory ?? _defaultCacheDirectory(),
-        _inMemoryOnly = false;
+    : _directory = directory ?? _defaultCacheDirectory(),
+      _inMemoryOnly = false;
 
-  PikoCacheStore.inMemory()
-      : _directory = null,
-        _inMemoryOnly = true;
+  PikoCacheStore.inMemory() : _directory = null, _inMemoryOnly = true;
 
   final Directory? _directory;
   final bool _inMemoryOnly;
@@ -52,6 +50,7 @@ class PikoCacheStore {
   Future<Map<String, Map<String, dynamic>>>? _profilesLoadFuture;
   Future<Map<String, Map<String, dynamic>>>? _emojisLoadFuture;
   Future<void> _writeChain = Future<void>.value();
+  final Map<String, _CacheWriteJob> _writeJobs = <String, _CacheWriteJob>{};
   int _tmpCounter = 0;
   final Map<String, Map<String, dynamic>> _bootstraps =
       <String, Map<String, dynamic>>{};
@@ -289,29 +288,50 @@ class PikoCacheStore {
 
   Future<void> _writeJsonFile(String name, Object data) {
     if (_inMemoryOnly || _directory == null) return Future<void>.value();
-    final encoded = jsonEncode(data);
-    return _enqueueWrite(() async {
+    // Coalesce rapid updates (e.g. profile hydration chunks) into one in-flight
+    // write loop that always serializes the latest snapshot once per burst.
+    final existing = _writeJobs[name];
+    if (existing != null) {
+      existing.data = data;
+      existing.dirty = true;
+      return existing.done;
+    }
+    final job = _CacheWriteJob(data);
+    _writeJobs[name] = job;
+    job.done = _enqueueWrite(() async {
       try {
-        if (!await _directory.exists()) {
-          await _directory.create(recursive: true);
-        }
-        final target = File('${_directory.path}${Platform.pathSeparator}$name');
-        final tmp = File(
-          '${_directory.path}${Platform.pathSeparator}$name.tmp.${++_tmpCounter}',
-        );
-        await tmp.writeAsString(encoded, flush: true);
-        try {
-          await tmp.rename(target.path);
-        } on FileSystemException {
-          if (await tmp.exists()) {
-            await tmp.copy(target.path);
-            await tmp.delete();
+        while (true) {
+          job.dirty = false;
+          final encoded = jsonEncode(job.data);
+          try {
+            if (!await _directory.exists()) {
+              await _directory.create(recursive: true);
+            }
+            final target = File(
+              '${_directory.path}${Platform.pathSeparator}$name',
+            );
+            final tmp = File(
+              '${_directory.path}${Platform.pathSeparator}$name.tmp.${++_tmpCounter}',
+            );
+            await tmp.writeAsString(encoded, flush: true);
+            try {
+              await tmp.rename(target.path);
+            } on FileSystemException {
+              if (await tmp.exists()) {
+                await tmp.copy(target.path);
+                await tmp.delete();
+              }
+            }
+          } on Object {
+            // Ignore write failures so UX is never disrupted.
           }
+          if (!job.dirty) break;
         }
-      } on Object {
-        // Ignore write failures so UX is never disrupted.
+      } finally {
+        _writeJobs.remove(name);
       }
     });
+    return job.done;
   }
 
   Future<void> _enqueueWrite(Future<void> Function() task) {
@@ -323,6 +343,14 @@ class PikoCacheStore {
   String _safeName(String raw) {
     return raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
   }
+}
+
+class _CacheWriteJob {
+  _CacheWriteJob(this.data);
+
+  Object data;
+  bool dirty = false;
+  Future<void> done = Future<void>.value();
 }
 
 final pikoCacheStoreProvider = Provider<PikoCacheStore>(

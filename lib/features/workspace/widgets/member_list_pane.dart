@@ -21,6 +21,7 @@ class MemberListPane extends StatefulWidget {
     required this.onMemberTap,
     this.onMemberSecondaryTap,
     this.onSearchMembers,
+    this.onRequestProfiles,
   });
 
   final WorkspaceState state;
@@ -29,6 +30,7 @@ class MemberListPane extends StatefulWidget {
   onMemberSecondaryTap;
   final Future<List<String>> Function(String serverId, String query)?
   onSearchMembers;
+  final ValueChanged<List<String>>? onRequestProfiles;
 
   @override
   State<MemberListPane> createState() => _MemberListPaneState();
@@ -56,6 +58,25 @@ class _MemberListPaneState extends State<MemberListPane> {
   bool _cachedIsLoading = false;
   List<_MemberListEntry> _cachedEntries = const <_MemberListEntry>[];
   int _cachedFilteredCount = 0;
+  final Set<String> _profileRequests = <String>{};
+  bool _profileFlushScheduled = false;
+
+  void _scheduleProfileRequest(String uid) {
+    final onRequest = widget.onRequestProfiles;
+    if (onRequest == null || widget.state.profiles.containsKey(uid)) return;
+    _profileRequests.add(uid);
+    if (_profileFlushScheduled) return;
+    _profileFlushScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _profileFlushScheduled = false;
+      if (!mounted) return;
+      final ids = _profileRequests
+          .where((id) => !widget.state.profiles.containsKey(id))
+          .toList();
+      _profileRequests.clear();
+      if (ids.isNotEmpty) onRequest(ids);
+    });
+  }
 
   @override
   void didUpdateWidget(covariant MemberListPane oldWidget) {
@@ -403,6 +424,7 @@ class _MemberListPaneState extends State<MemberListPane> {
   }) {
     final state = widget.state;
     final profile = state.profiles[uid];
+    if (profile == null) _scheduleProfileRequest(uid);
     return _MemberRow(
       name: name,
       initials: profile?.initials ?? '?',

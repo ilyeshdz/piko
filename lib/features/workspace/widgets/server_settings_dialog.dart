@@ -102,6 +102,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   bool _loadingInvites = false;
   bool _loadingBans = false;
   bool _loadingAudit = false;
+  final Set<String> _requestedProfileIds = <String>{};
 
   @override
   void initState() {
@@ -696,7 +697,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                   swatches: _roleColorSwatches,
                   onChanged: (hex) => setState(() {
                     _roleColorController.text = hex;
-                    _draftRole = (_draftRole ?? activeRole).copyWith(color: hex);
+                    _draftRole = (_draftRole ?? activeRole).copyWith(
+                      color: hex,
+                    );
                     _roleNotice = null;
                   }),
                 ),
@@ -851,6 +854,15 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
                     final uid = filtered[index];
+                    if (state.profiles[uid] == null &&
+                        _requestedProfileIds.add(uid)) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        ref
+                            .read(workspaceControllerProvider.notifier)
+                            .ensureProfiles(<String>[uid]);
+                      });
+                    }
                     return Builder(
                       builder: (rowCtx) {
                         final profile = state.profiles[uid];

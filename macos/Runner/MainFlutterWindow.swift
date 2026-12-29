@@ -301,14 +301,21 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
     if let popup = popupWindow {
       popupWindow = nil
       popup.delegate = nil
+      popup.contentView = nil
       popup.close()
     }
 
     if let window = authWindow {
       authWindow = nil
-      authWebView?.navigationDelegate = nil
-      authWebView?.uiDelegate = nil
-      authWebView = nil
+      if let webView = authWebView {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        window.contentView = nil
+        authWebView = nil
+      } else {
+        window.contentView = nil
+      }
       isClosingProgrammatically = true
       window.delegate = nil
       window.close()
@@ -335,11 +342,18 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
       if let popup = popupWindow {
         popupWindow = nil
         popup.delegate = nil
+        popup.contentView = nil
         popup.close()
       }
-      authWebView?.navigationDelegate = nil
-      authWebView?.uiDelegate = nil
-      authWebView = nil
+      if let webView = authWebView {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        closing.contentView = nil
+        authWebView = nil
+      } else {
+        closing.contentView = nil
+      }
       authWindow = nil
       channel.invokeMethod("onAuthWindowClosed", arguments: nil)
     }
@@ -480,6 +494,15 @@ private final class PikoNativeMediaBridge: NSObject, AVAudioPlayerDelegate {
       }
       saveFile(suggestedName: name, data: typed.data, result: result)
 
+    case "saveFileFromPath":
+      let args = call.arguments as? [String: Any]
+      let name = args?["suggestedName"] as? String ?? "download"
+      guard let path = args?["path"] as? String else {
+        result(nil)
+        return
+      }
+      saveFileFromPath(suggestedName: name, sourcePath: path, result: result)
+
     case "startVoiceRecording":
       startVoiceRecording(result: result)
 
@@ -539,6 +562,41 @@ private final class PikoNativeMediaBridge: NSObject, AVAudioPlayerDelegate {
 
     if let host = hostWindow {
       panel.beginSheetModal(for: host, completionHandler: handle)
+    } else {
+      handle(panel.runModal())
+    }
+  }
+
+  private func saveFileFromPath(
+    suggestedName: String,
+    sourcePath: String,
+    result: @escaping FlutterResult
+  ) {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = suggestedName
+    panel.canCreateDirectories = true
+
+    let handle: (NSApplication.ModalResponse) -> Void = { response in
+      guard response == .OK, let dest = panel.url else {
+        result(nil)
+        return
+      }
+      do {
+        if FileManager.default.fileExists(atPath: dest.path) {
+          try FileManager.default.removeItem(at: dest)
+        }
+        try FileManager.default.copyItem(
+          at: URL(fileURLWithPath: sourcePath),
+          to: dest
+        )
+        result(dest.path)
+      } catch {
+        result(nil)
+      }
+    }
+
+    if let window = hostWindow {
+      panel.beginSheetModal(for: window, completionHandler: handle)
     } else {
       handle(panel.runModal())
     }
@@ -838,6 +896,23 @@ private final class PikoNativeMediaBridge: NSObject, AVAudioPlayerDelegate {
   func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
     playbackTimer?.invalidate()
     playbackTimer = nil
-    emitPlaybackState()
+    let duration = player.duration
+    let key = playbackKey
+    if audioPlayer === player {
+      audioPlayer?.stop()
+      audioPlayer = nil
+    }
+    if let key = key {
+      playbackKey = nil
+      channel.invokeMethod(
+        "onPlaybackState",
+        arguments: [
+          "key": key,
+          "playing": false,
+          "positionSecs": 0.0,
+          "durationSecs": duration
+        ]
+      )
+    }
   }
 }

@@ -976,6 +976,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                   );
                 },
                 onSearchMembers: controller.searchServerMembers,
+                onRequestProfiles: controller.ensureProfiles,
               ),
             ),
         ],
