@@ -19,6 +19,27 @@
   Unlike browser tabs, web wrappers, or client-side modification software that injects patches into a web client, Piko is its own app with its own look, feel, and desktop experience.
 </p>
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/workspace-oled.png" alt="Piko workspace in OLED Black theme" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="screenshots/workspace-light.png" alt="Piko workspace in Light theme" width="100%" />
+      <br />
+      <sub>Light theme</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="screenshots/settings-profile.png" alt="Piko profile customization and live preview" width="100%" />
+      <br />
+      <sub>Profile customization</sub>
+    </td>
+  </tr>
+</table>
+
 > [!WARNING]
 > **Early alpha.** Piko is still very early in development and is not yet ready as a polished daily driver. Expect bugs, missing features, and rough edges, the project is actively worked on every day to improve and become the best experience possible.
 
