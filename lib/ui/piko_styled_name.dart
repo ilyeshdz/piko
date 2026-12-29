@@ -53,7 +53,7 @@ class PikoStyledName extends StatefulWidget {
 }
 
 class _PikoStyledNameState extends State<PikoStyledName>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   bool _hovered = false;
   AnimationController? _animController;
   String? _activeAnim;
