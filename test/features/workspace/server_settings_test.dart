@@ -296,6 +296,104 @@ void main() {
     expect(stub.deletedRoleId, 'r-mod');
   });
 
+  testWidgets('role search and switching preserve unsaved changes', (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+      child: MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(body: ServerSettingsDialog(server: ownerServer)),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Roles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Moderator'));
+    await tester.pumpAndSettle();
+    final search = find.byWidgetPredicate(
+      (widget) => widget is PikoInput && widget.hintText == 'Search permissions',
+    );
+    await tester.enterText(search, 'administrator');
+    await tester.pumpAndSettle();
+    expect(find.text('Administrator'), findsOneWidget);
+    expect(find.text('Manage Channels'), findsNothing);
+    final tile = find.ancestor(
+      of: find.text('Administrator'), matching: find.byType(PikoSettingTile),
+    );
+    final toggle = find.descendant(of: tile, matching: find.byType(PikoSwitch));
+    tester.widget<PikoSwitch>(toggle).onChanged!(true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('@everyone'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard unsaved changes?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PikoSwitch>(toggle).value, isTrue);
+    await tester.tap(find.text('@everyone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Moderator'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PikoSwitch>(toggle).value, isFalse);
+    await tester.enterText(search, 'no permission matches this');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching permissions'), findsOneWidget);
+  });
+
+  testWidgets('manager cannot edit roles at or above their own role', (tester) async {
+    final base = makeState(ownerId: 'someone-else');
+    final state = base.copyWith(
+      rolesByServer: const {'s-1': [
+        YapinRole(id: 'r-manager', serverId: 's-1', name: 'Manager', position: 10,
+            perms: {'manage_roles': true}),
+        YapinRole(id: 'r-above', serverId: 's-1', name: 'Senior', position: 20),
+        YapinRole(id: 'r-below', serverId: 's-1', name: 'Junior', position: 1),
+      ]},
+      memberRolesByServer: const {'s-1': {'u-me': ['r-manager']}},
+    );
+    expect(state.canManageRole('s-1', state.rolesByServer['s-1']![0]), isFalse);
+    expect(state.canManageRole('s-1', state.rolesByServer['s-1']![1]), isFalse);
+    expect(state.canManageRole('s-1', state.rolesByServer['s-1']![2]), isTrue);
+    final stub = _StubWorkspaceController(state);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+      child: MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(body: ServerSettingsDialog(server: state.servers.first)),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Senior'));
+    await tester.pumpAndSettle();
+    expect(find.text('You can only manage roles below your highest role.'), findsOneWidget);
+    expect(find.text('Delete role'), findsNothing);
+    await tester.tap(find.text('Junior'));
+    await tester.pumpAndSettle();
+    expect(find.text('Role name'), findsOneWidget);
+  });
+
+  testWidgets('member search matches user identifiers', (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+      child: MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(body: ServerSettingsDialog(server: ownerServer)),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Members'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byWidgetPredicate((w) => w is PikoInput && w.hintText == 'Search members'),
+      'u-2',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Alex'), findsOneWidget);
+    expect(find.text('Me'), findsNothing);
+  });
+
   testWidgets('InviteServerDialog lists DM contacts, sends invite, and shows vanity badge',
       (tester) async {
     final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));

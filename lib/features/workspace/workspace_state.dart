@@ -507,6 +507,22 @@ class WorkspaceState {
     );
   }
 
+  /// Role management is limited to roles below the actor's highest manual role.
+  bool canManageRole(String serverId, YapinRole role) {
+    final server = _serverById(serverId);
+    if (server == null ||
+        role.serverId != serverId ||
+        !hasPermission(serverId, 'manage_roles')) {
+      return false;
+    }
+    if (server.ownerId == currentUserId) return true;
+    return perms.topRolePosition(
+          rolesForMember(serverId, currentUserId),
+          manualOnly: true,
+        ) >
+        role.position;
+  }
+
   bool outranksMember(String serverId, String targetUserId) {
     final server = _serverById(serverId);
     if (server == null) return false;

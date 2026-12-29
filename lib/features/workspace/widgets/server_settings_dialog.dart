@@ -73,10 +73,12 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   final _memberSearchController = TextEditingController();
   final _vanityController = TextEditingController();
   final _roleNameController = TextEditingController();
+  final _permissionSearchController = TextEditingController();
   final _roleColorController = TextEditingController();
 
   String _navQuery = '';
   String _memberQuery = '';
+  String _permissionQuery = '';
   ServerSettingsTab? _activeTab;
   late int _verificationLevel;
   late bool _joinApply;
@@ -138,6 +140,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     _memberSearchController.dispose();
     _vanityController.dispose();
     _roleNameController.dispose();
+    _permissionSearchController.dispose();
     _roleColorController.dispose();
     super.dispose();
   }
@@ -223,6 +226,41 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     });
   }
 
+  Future<bool> _confirmDiscardRoleChanges() async {
+    if (_savingRole) return false;
+    if (!_hasRoleChanges(_selectedRoleOriginal)) return true;
+    final discard = await showPikoDialog<bool>(
+      context: context,
+      barrierLabel: 'Discard role changes',
+      builder: (dialogContext) => PikoDialog(
+        title: 'Discard unsaved changes?',
+        content: const Text('Your changes to this role have not been saved.'),
+        actions: <Widget>[
+          PikoButton(
+            label: 'Cancel',
+            variant: PikoButtonVariant.secondary,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          PikoButton(
+            label: 'Discard',
+            variant: PikoButtonVariant.danger,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || discard != true) return false;
+    _resetRoleDraft();
+    return true;
+  }
+
+  Future<void> _requestSelectRole(YapinRole? role) async {
+    if (role?.id == _selectedRoleId) return;
+    if (!await _confirmDiscardRoleChanges()) return;
+    if (!mounted) return;
+    _selectRole(role);
+  }
+
   Future<void> _saveOverview() async {
     if (_savingOverview) return;
     setState(() {
@@ -268,6 +306,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   }
 
   Future<void> _createRole() async {
+    if (!await _confirmDiscardRoleChanges()) return;
+    if (!mounted) return;
     final created = await ref
         .read(workspaceControllerProvider.notifier)
         .createRole(
@@ -646,6 +686,12 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     );
   }
 
+  bool _matchesPermission(PermissionMeta permission) =>
+      _permissionQuery.isEmpty ||
+      permission.label.toLowerCase().contains(_permissionQuery) ||
+      permission.description.toLowerCase().contains(_permissionQuery) ||
+      permission.key.toLowerCase().contains(_permissionQuery);
+
   Widget _buildRoles(
     PikoColors colors,
     WorkspaceState state,
@@ -659,6 +705,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         ? null
         : (roles.where((r) => r.id == _selectedRoleId).firstOrNull ??
               _draftRole);
+    final canEditRole =
+        isEveryone ||
+        (activeRole != null && state.canManageRole(server.id, activeRole));
     final activePerms = isEveryone
         ? _draftEveryonePerms
         : (_draftRole?.perms ?? activeRole?.perms ?? const <String, dynamic>{});
@@ -683,7 +732,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                 label: '@everyone',
                 color: colors.textMuted,
                 selected: isEveryone,
-                onTap: () => _selectRole(null),
+                onTap: () => _requestSelectRole(null),
               ),
               const SizedBox(height: 4),
               for (var i = 0; i < roles.length; i++)
@@ -691,9 +740,17 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                   label: roles[i].name,
                   color: parseHexColor(roles[i].color) ?? colors.accent,
                   selected: _selectedRoleId == roles[i].id,
-                  onTap: () => _selectRole(roles[i]),
-                  onMoveUp: i > 0 ? () => _moveRole(roles, i, -1) : null,
-                  onMoveDown: i < roles.length - 1
+                  onTap: () => _requestSelectRole(roles[i]),
+                  onMoveUp:
+                      i > 0 &&
+                          state.canManageRole(server.id, roles[i]) &&
+                          state.canManageRole(server.id, roles[i - 1])
+                      ? () => _moveRole(roles, i, -1)
+                      : null,
+                  onMoveDown:
+                      i < roles.length - 1 &&
+                          state.canManageRole(server.id, roles[i]) &&
+                          state.canManageRole(server.id, roles[i + 1])
                       ? () => _moveRole(roles, i, 1)
                       : null,
                 ),
@@ -705,121 +762,152 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              if (!isEveryone && activeRole != null) ...<Widget>[
-                PikoInput(
-                  label: 'Role name',
-                  controller: _roleNameController,
-                  onChanged: (_) => setState(() => _roleNotice = null),
-                ),
-                const SizedBox(height: 12),
-                PikoColorField(
-                  label: 'Role color',
-                  value: _roleColorController.text,
-                  swatches: _roleColorSwatches,
-                  onChanged: (hex) => setState(() {
-                    _roleColorController.text = hex;
-                    _draftRole = (_draftRole ?? activeRole).copyWith(
-                      color: hex,
-                    );
-                    _roleNotice = null;
-                  }),
-                ),
-                const SizedBox(height: 8),
-                PikoSettingTile(
-                  compact: true,
-                  title: 'Allow anyone to @mention this role',
-                  trailing: PikoSwitch(
-                    value: (_draftRole ?? activeRole).mentionable,
-                    onChanged: (v) => setState(
-                      () => _draftRole = (_draftRole ?? activeRole).copyWith(
-                        mentionable: v,
-                      ),
-                    ),
+              if (!canEditRole)
+                const PikoBanner(
+                  message: 'You can only manage roles below your highest role.',
+                  variant: PikoBannerVariant.info,
+                )
+              else ...<Widget>[
+                if (!isEveryone && activeRole != null) ...<Widget>[
+                  PikoInput(
+                    label: 'Role name',
+                    controller: _roleNameController,
+                    onChanged: (_) => setState(() => _roleNotice = null),
                   ),
-                ),
-                PikoSettingTile(
-                  compact: true,
-                  title: 'Assign automatically to new members',
-                  trailing: PikoSwitch(
-                    value: (_draftRole ?? activeRole).auto,
-                    onChanged: (v) => setState(
-                      () => _draftRole = (_draftRole ?? activeRole).copyWith(
-                        auto: v,
-                      ),
-                    ),
+                  const SizedBox(height: 12),
+                  PikoColorField(
+                    label: 'Role color',
+                    value: _roleColorController.text,
+                    swatches: _roleColorSwatches,
+                    onChanged: (hex) => setState(() {
+                      _roleColorController.text = hex;
+                      _draftRole = (_draftRole ?? activeRole).copyWith(
+                        color: hex,
+                      );
+                      _roleNotice = null;
+                    }),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Divider(height: 1, color: colors.border),
-                const SizedBox(height: 14),
-              ],
-              for (final group in kPermissionGroups) ...<Widget>[
-                Text(
-                  group.title.toUpperCase(),
-                  style: TextStyle(
-                    color: colors.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                for (final perm in group.permissions)
+                  const SizedBox(height: 8),
                   PikoSettingTile(
                     compact: true,
-                    danger: perm.dangerous,
-                    title: perm.label,
-                    description: perm.description,
+                    title: 'Allow anyone to @mention this role',
                     trailing: PikoSwitch(
-                      value: isEveryone
-                          ? (basicPerms.contains(perm.key)
-                                ? activePerms[perm.key] != false
-                                : activePerms[perm.key] == true)
-                          : activePerms[perm.key] == true,
-                      onChanged: (v) {
-                        setState(() {
-                          if (isEveryone) {
-                            _draftEveryonePerms = Map<String, dynamic>.from(
-                              _draftEveryonePerms,
-                            )..[perm.key] = v;
-                          } else if (_draftRole != null || activeRole != null) {
-                            final base = _draftRole ?? activeRole!;
-                            final nextPerms = Map<String, dynamic>.from(
-                              base.perms,
-                            )..[perm.key] = v;
-                            _draftRole = base.copyWith(perms: nextPerms);
-                          }
-                        });
-                      },
+                      value: (_draftRole ?? activeRole).mentionable,
+                      onChanged: (v) => setState(
+                        () => _draftRole = (_draftRole ?? activeRole).copyWith(
+                          mentionable: v,
+                        ),
+                      ),
                     ),
                   ),
-                const SizedBox(height: 8),
-              ],
-              if (_roleNotice != null) ...<Widget>[
-                Text(
-                  _roleNotice!,
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  PikoSettingTile(
+                    compact: true,
+                    title: 'Assign automatically to new members',
+                    trailing: PikoSwitch(
+                      value: (_draftRole ?? activeRole).auto,
+                      onChanged: (v) => setState(
+                        () => _draftRole = (_draftRole ?? activeRole).copyWith(
+                          auto: v,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Divider(height: 1, color: colors.border),
+                  const SizedBox(height: 14),
+                ],
+                PikoInput(
+                  controller: _permissionSearchController,
+                  hintText: 'Search permissions',
+                  prefixIcon: LucideIcons.search,
+                  isDense: true,
+                  onChanged: (value) => setState(
+                    () => _permissionQuery = value.trim().toLowerCase(),
+                  ),
                 ),
-                const SizedBox(height: 8),
-              ],
-              if (!isEveryone && activeRole != null)
-                PikoButton(
-                  label: 'Delete role',
-                  variant: PikoButtonVariant.danger,
-                  size: PikoButtonSize.sm,
-                  onPressed: _deleteSelectedRole,
-                ),
-              if (_hasRoleChanges(activeRole)) ...<Widget>[
-                const SizedBox(height: 12),
-                PikoUnsavedChangesBar(
-                  onReset: _resetRoleDraft,
-                  onSave: _saveRoleOrEveryone,
-                  loading: _savingRole,
-                  message: isEveryone
-                      ? '@everyone permissions are not saved'
-                      : 'Role changes are not saved',
-                  saveLabel: 'Save',
-                ),
+                const SizedBox(height: 14),
+                if (_permissionQuery.isNotEmpty &&
+                    !kPermissionGroups.any(
+                      (group) => group.permissions.any(
+                        (permission) => _matchesPermission(permission),
+                      ),
+                    ))
+                  Text(
+                    'No matching permissions',
+                    style: TextStyle(color: colors.textMuted),
+                  ),
+                for (final group in kPermissionGroups)
+                  if (group.permissions.any(_matchesPermission)) ...<Widget>[
+                    Text(
+                      group.title.toUpperCase(),
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final perm in group.permissions.where(
+                      _matchesPermission,
+                    ))
+                      PikoSettingTile(
+                        compact: true,
+                        danger: perm.dangerous,
+                        title: perm.label,
+                        description: perm.description,
+                        trailing: PikoSwitch(
+                          value: isEveryone
+                              ? (basicPerms.contains(perm.key)
+                                    ? activePerms[perm.key] != false
+                                    : activePerms[perm.key] == true)
+                              : activePerms[perm.key] == true,
+                          onChanged: (v) {
+                            setState(() {
+                              if (isEveryone) {
+                                _draftEveryonePerms = Map<String, dynamic>.from(
+                                  _draftEveryonePerms,
+                                )..[perm.key] = v;
+                              } else if (_draftRole != null ||
+                                  activeRole != null) {
+                                final base = _draftRole ?? activeRole!;
+                                final nextPerms = Map<String, dynamic>.from(
+                                  base.perms,
+                                )..[perm.key] = v;
+                                _draftRole = base.copyWith(perms: nextPerms);
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                  ],
+                if (_roleNotice != null) ...<Widget>[
+                  Text(
+                    _roleNotice!,
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (!isEveryone && activeRole != null)
+                  PikoButton(
+                    label: 'Delete role',
+                    variant: PikoButtonVariant.danger,
+                    size: PikoButtonSize.sm,
+                    onPressed: _deleteSelectedRole,
+                  ),
+                if (_hasRoleChanges(activeRole)) ...<Widget>[
+                  const SizedBox(height: 12),
+                  PikoUnsavedChangesBar(
+                    onReset: _resetRoleDraft,
+                    onSave: _saveRoleOrEveryone,
+                    loading: _savingRole,
+                    message: isEveryone
+                        ? '@everyone permissions are not saved'
+                        : 'Role changes are not saved',
+                    saveLabel: 'Save',
+                  ),
+                ],
               ],
             ],
           ),
@@ -845,7 +933,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
       if (_memberQuery.isEmpty) return true;
       final p = state.profiles[uid];
       final nick = state.memberNicknames[server.id]?[uid] ?? '';
-      return nick.toLowerCase().contains(_memberQuery) ||
+      return uid.toLowerCase().contains(_memberQuery) ||
+          nick.toLowerCase().contains(_memberQuery) ||
           (p?.effectiveName.toLowerCase().contains(_memberQuery) ?? false) ||
           (p?.username.toLowerCase().contains(_memberQuery) ?? false);
     }).toList();
@@ -941,7 +1030,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                           ),
                                         if (canRoles &&
                                             outranks &&
-                                            roles.isNotEmpty)
+                                            roles.any((role) =>
+                                                state.canManageRole(server.id, role)))
                                           InkWell(
                                             borderRadius: BorderRadius.circular(
                                               4,
@@ -966,7 +1056,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                                 position: pos,
                                                 width: 200,
                                                 entries: <PikoMenuEntry>[
-                                                  for (final role in roles)
+                                                  for (final role in roles.where(
+                                                    (role) => state.canManageRole(server.id, role),
+                                                  ))
                                                     PikoMenuEntry(
                                                       label: role.name,
                                                       checked: assignedIds
