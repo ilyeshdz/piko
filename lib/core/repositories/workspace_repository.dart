@@ -94,7 +94,52 @@ abstract class WorkspaceRepository {
     String serverId, {
     String? name,
     String? description,
+    int? verificationLevel,
+    bool? joinApply,
   });
+  Future<void> kickMember(String serverId, String userId);
+  Future<void> banMember(String serverId, String userId, {String? reason});
+  Future<void> unbanMember(String serverId, String userId);
+  Future<void> timeoutMember(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String? reason,
+  });
+  Future<void> assignMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  );
+  Future<void> removeMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  );
+  Future<void> setMemberNickname(
+    String serverId,
+    String userId,
+    String nickname,
+  );
+  Future<YapinRole> createRole(
+    String serverId, {
+    required String name,
+    String? color,
+    int position = 1,
+    Map<String, dynamic> perms = const <String, dynamic>{},
+  });
+  Future<void> updateRole(YapinRole role);
+  Future<void> deleteRole(String roleId);
+  Future<void> reorderRoles(String serverId, List<String> roleIds);
+  Future<void> setEveryonePerms(String serverId, Map<String, dynamic> perms);
+  Future<List<YapinServerBan>> fetchServerBans(String serverId);
+  Future<List<YapinServerTimeout>> fetchServerTimeouts(String serverId);
+  Future<List<YapinAuditEntry>> fetchAuditLog(String serverId);
+  Future<List<YapinServerInvite>> fetchServerInvites(String serverId);
+  Future<YapinServerInvite> createServerInviteLink(String serverId);
+  Future<YapinServerInvite> createSkipApplyInvite(String serverId);
+  Future<void> setVanityInvite(String serverId, String code);
+  Future<void> deleteServerInvite(String code);
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids);
   Future<YapinInviteCard?> fetchInviteCard(String code);
   Future<String> joinServerByInvite(String code);
@@ -576,10 +621,14 @@ class LiveYapinRepository implements WorkspaceRepository {
     String serverId, {
     String? name,
     String? description,
+    int? verificationLevel,
+    bool? joinApply,
   }) async {
     final body = <String, dynamic>{
       if (name != null) 'name': name.trim(),
       if (description != null) 'description': description.trim(),
+      'verification_level': ?verificationLevel,
+      'join_apply': ?joinApply,
     };
     if (body.isEmpty) return;
     await httpClient.restPatch(
@@ -587,6 +636,283 @@ class LiveYapinRepository implements WorkspaceRepository {
       body: body,
       queryParameters: <String, dynamic>{'id': 'eq.$serverId'},
       headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+  }
+
+  @override
+  Future<void> kickMember(String serverId, String userId) async {
+    await httpClient.rpc(
+      'kick_member',
+      params: <String, dynamic>{'sid': serverId, 'target': userId},
+    );
+  }
+
+  @override
+  Future<void> banMember(
+    String serverId,
+    String userId, {
+    String? reason,
+  }) async {
+    await httpClient.rpc(
+      'ban_member',
+      params: <String, dynamic>{'sid': serverId, 'target': userId},
+    );
+  }
+
+  @override
+  Future<void> unbanMember(String serverId, String userId) async {
+    await httpClient.rpc(
+      'unban_member',
+      params: <String, dynamic>{'sid': serverId, 'target': userId},
+    );
+  }
+
+  @override
+  Future<void> timeoutMember(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String? reason,
+  }) async {
+    await httpClient.rpc(
+      'server_timeout',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'target': userId,
+        'minutes': minutes.clamp(0, 10080),
+        if (reason != null && reason.trim().isNotEmpty) 'why': reason.trim(),
+      },
+    );
+  }
+
+  @override
+  Future<void> assignMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  ) async {
+    await httpClient.restPost(
+      'role_assignments',
+      body: <String, dynamic>{
+        'server_id': serverId,
+        'user_id': userId,
+        'role_id': roleId,
+      },
+      headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+  }
+
+  @override
+  Future<void> removeMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  ) async {
+    await httpClient.rpc(
+      'drop_member_role',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'uid': userId,
+        'rid': roleId,
+      },
+    );
+  }
+
+  @override
+  Future<void> setMemberNickname(
+    String serverId,
+    String userId,
+    String nickname,
+  ) async {
+    final trimmed = nickname.trim();
+    await httpClient.restPatch(
+      'server_members',
+      queryParameters: <String, dynamic>{
+        'server_id': 'eq.$serverId',
+        'user_id': 'eq.$userId',
+      },
+      body: <String, dynamic>{'nickname': trimmed.isEmpty ? null : trimmed},
+      headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+  }
+
+  @override
+  Future<YapinRole> createRole(
+    String serverId, {
+    required String name,
+    String? color,
+    int position = 1,
+    Map<String, dynamic> perms = const <String, dynamic>{},
+  }) async {
+    final result = await httpClient.restPost(
+      'roles',
+      body: <String, dynamic>{
+        'server_id': serverId,
+        'name': name.trim(),
+        'color': color,
+        'position': position,
+        'perms': perms,
+      },
+      headers: const <String, String>{'Prefer': 'return=representation'},
+    );
+    if (result is List && result.isNotEmpty && result.first is Map) {
+      return YapinRole.fromJson(Map<String, dynamic>.from(result.first as Map));
+    }
+    if (result is Map) {
+      return YapinRole.fromJson(Map<String, dynamic>.from(result));
+    }
+    throw const YapinApiException('Unexpected createRole response.');
+  }
+
+  @override
+  Future<void> updateRole(YapinRole role) async {
+    await httpClient.restPatch(
+      'roles',
+      queryParameters: <String, dynamic>{'id': 'eq.${role.id}'},
+      body: role.toJson(),
+      headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+  }
+
+  @override
+  Future<void> deleteRole(String roleId) async {
+    await httpClient.restDelete(
+      'roles',
+      queryParameters: <String, dynamic>{'id': 'eq.$roleId'},
+    );
+  }
+
+  @override
+  Future<void> reorderRoles(String serverId, List<String> roleIds) async {
+    await httpClient.rpc(
+      'reorder_roles',
+      params: <String, dynamic>{'sid': serverId, 'ids': roleIds},
+    );
+  }
+
+  @override
+  Future<void> setEveryonePerms(
+    String serverId,
+    Map<String, dynamic> perms,
+  ) async {
+    await httpClient.rpc(
+      'set_everyone_perms',
+      params: <String, dynamic>{'sid': serverId, 'p': perms},
+    );
+  }
+
+  @override
+  Future<List<YapinServerBan>> fetchServerBans(String serverId) async {
+    final raw = await httpClient.restGet(
+      'server_bans',
+      queryParameters: <String, dynamic>{
+        'server_id': 'eq.$serverId',
+        'order': 'created_at.desc',
+      },
+    );
+    if (raw is! List) return const <YapinServerBan>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => YapinServerBan.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  Future<List<YapinServerTimeout>> fetchServerTimeouts(String serverId) async {
+    final raw = await httpClient.restGet(
+      'server_timeouts',
+      queryParameters: <String, dynamic>{
+        'server_id': 'eq.$serverId',
+        'order': 'until.desc',
+      },
+    );
+    if (raw is! List) return const <YapinServerTimeout>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => YapinServerTimeout.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  Future<List<YapinAuditEntry>> fetchAuditLog(String serverId) async {
+    final raw = await httpClient.restGet(
+      'audit_log',
+      queryParameters: <String, dynamic>{
+        'server_id': 'eq.$serverId',
+        'order': 'created_at.desc',
+        'limit': '80',
+      },
+    );
+    if (raw is! List) return const <YapinAuditEntry>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => YapinAuditEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  Future<List<YapinServerInvite>> fetchServerInvites(String serverId) async {
+    final raw = await httpClient.restGet(
+      'invites',
+      queryParameters: <String, dynamic>{
+        'server_id': 'eq.$serverId',
+        'order': 'created_at.desc',
+      },
+    );
+    if (raw is! List) return const <YapinServerInvite>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => YapinServerInvite.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  Future<YapinServerInvite> createServerInviteLink(String serverId) async {
+    final code = await getOrCreateServerInvite(serverId);
+    final rawCode = code.contains('/') ? code.split('/').last : code;
+    return YapinServerInvite(
+      code: rawCode,
+      serverId: serverId,
+      createdBy: currentUserId,
+      createdAt: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<YapinServerInvite> createSkipApplyInvite(String serverId) async {
+    final raw = await httpClient.rpc(
+      'skip_apply_invite',
+      params: <String, dynamic>{'sid': serverId},
+    );
+    if (raw is Map) {
+      return YapinServerInvite.fromJson(Map<String, dynamic>.from(raw));
+    }
+    final code = raw is String ? raw : '';
+    if (code.isNotEmpty) {
+      return YapinServerInvite(
+        code: code,
+        serverId: serverId,
+        createdBy: currentUserId,
+        createdAt: DateTime.now().toUtc(),
+        skipApply: true,
+      );
+    }
+    throw const YapinApiException('Could not create skip-apply invite.');
+  }
+
+  @override
+  Future<void> setVanityInvite(String serverId, String code) async {
+    await httpClient.rpc(
+      'set_vanity_invite',
+      params: <String, dynamic>{'sid': serverId, 'p_code': code.trim()},
+    );
+  }
+
+  @override
+  Future<void> deleteServerInvite(String code) async {
+    await httpClient.restDelete(
+      'invites',
+      queryParameters: <String, dynamic>{'code': 'eq.$code'},
     );
   }
 
@@ -943,7 +1269,9 @@ class LiveYapinRepository implements WorkspaceRepository {
         'roles',
         queryParameters: <String, dynamic>{
           'server_id': 'eq.$serverId',
-          'select': '*',
+          'select':
+              'id,server_id,name,color,color2,position,manage_server,'
+              'manage_messages,mentionable,auto,perms',
         },
       );
       if (rawRoles is List) {
@@ -1146,6 +1474,14 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   final Map<String, YapinPoll> _polls = <String, YapinPoll>{};
   final Map<String, List<YapinInteractionReply>> _interactionReplies =
       <String, List<YapinInteractionReply>>{};
+  final Map<String, List<YapinServerBan>> _bans =
+      <String, List<YapinServerBan>>{};
+  final Map<String, List<YapinServerTimeout>> _timeouts =
+      <String, List<YapinServerTimeout>>{};
+  final Map<String, List<YapinAuditEntry>> _auditLog =
+      <String, List<YapinAuditEntry>>{};
+  final Map<String, List<YapinServerInvite>> _invites =
+      <String, List<YapinServerInvite>>{};
   bool _disposed = false;
 
   @override
@@ -1314,7 +1650,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       YapinServer(
         id: s2,
         name: 'Flutter Builders',
-        ownerId: mayaId,
+        ownerId: demoUserId,
         description: 'Native desktop performance, layout polish, and testing.',
         memberCount: 5,
         createdAt: now.subtract(const Duration(days: 90)),
@@ -1794,13 +2130,44 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       },
       rolesByServer: const <String, List<YapinRole>>{
         s1: <YapinRole>[
-          YapinRole(id: 'role-owner', serverId: s1, name: 'Owner', color: '#F472B6', position: 40),
-          YapinRole(id: 'role-staff', serverId: s1, name: 'Piko Staff', color: '#60A5FA', position: 30),
-          YapinRole(id: 'role-mod', serverId: s1, name: 'Moderator', color: '#34D399', position: 20),
+          YapinRole(
+            id: 'role-owner',
+            serverId: s1,
+            name: 'Owner',
+            color: '#F472B6',
+            position: 40,
+            manageServer: true,
+            manageMessages: true,
+          ),
+          YapinRole(
+            id: 'role-staff',
+            serverId: s1,
+            name: 'Piko Staff',
+            color: '#60A5FA',
+            position: 30,
+            manageServer: true,
+            manageMessages: true,
+          ),
+          YapinRole(
+            id: 'role-mod',
+            serverId: s1,
+            name: 'Moderator',
+            color: '#34D399',
+            position: 20,
+            manageMessages: true,
+          ),
           YapinRole(id: 'role-bot', serverId: s1, name: 'Bots', color: '#A78BFA', position: 10),
         ],
         s2: <YapinRole>[
-          YapinRole(id: 'role-f-lead', serverId: s2, name: 'Maintainers', color: '#60A5FA', position: 30),
+          YapinRole(
+            id: 'role-f-lead',
+            serverId: s2,
+            name: 'Maintainers',
+            color: '#60A5FA',
+            position: 30,
+            manageServer: true,
+            manageMessages: true,
+          ),
         ],
         s3: <YapinRole>[
           YapinRole(id: 'role-y-dev', serverId: s3, name: 'Core Devs', color: '#34D399', position: 25),
@@ -2131,7 +2498,235 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String serverId, {
     String? name,
     String? description,
+    int? verificationLevel,
+    bool? joinApply,
   }) async {}
+
+  void _recordAudit(String serverId, String action, {String? targetId, String? details}) {
+    _auditLog.putIfAbsent(serverId, () => <YapinAuditEntry>[]).insert(
+          0,
+          YapinAuditEntry(
+            id: _uuid.v4(),
+            serverId: serverId,
+            actorId: demoUserId,
+            action: action,
+            targetId: targetId,
+            details: details,
+            createdAt: DateTime.now().toUtc(),
+          ),
+        );
+  }
+
+  @override
+  Future<void> kickMember(String serverId, String userId) async {
+    _recordAudit(serverId, 'member_kick', targetId: userId);
+  }
+
+  @override
+  Future<void> banMember(
+    String serverId,
+    String userId, {
+    String? reason,
+  }) async {
+    _bans.putIfAbsent(serverId, () => <YapinServerBan>[]).removeWhere((b) => b.userId == userId);
+    _bans[serverId]!.insert(
+      0,
+      YapinServerBan(
+        serverId: serverId,
+        userId: userId,
+        reason: reason,
+        bannedBy: demoUserId,
+        createdAt: DateTime.now().toUtc(),
+      ),
+    );
+    _recordAudit(serverId, 'member_ban', targetId: userId, details: reason);
+  }
+
+  @override
+  Future<void> unbanMember(String serverId, String userId) async {
+    _bans[serverId]?.removeWhere((b) => b.userId == userId);
+    _recordAudit(serverId, 'member_unban', targetId: userId);
+  }
+
+  @override
+  Future<void> timeoutMember(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String? reason,
+  }) async {
+    final list = _timeouts.putIfAbsent(serverId, () => <YapinServerTimeout>[]);
+    list.removeWhere((t) => t.userId == userId);
+    if (minutes > 0) {
+      list.insert(
+        0,
+        YapinServerTimeout(
+          serverId: serverId,
+          userId: userId,
+          until: DateTime.now().toUtc().add(Duration(minutes: minutes)),
+          reason: reason,
+          by: demoUserId,
+          createdAt: DateTime.now().toUtc(),
+        ),
+      );
+      _recordAudit(serverId, 'member_timeout', targetId: userId, details: '${minutes}m');
+    } else {
+      _recordAudit(serverId, 'member_timeout_clear', targetId: userId);
+    }
+  }
+
+  @override
+  Future<void> assignMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  ) async {
+    _recordAudit(serverId, 'role_assign', targetId: userId, details: roleId);
+  }
+
+  @override
+  Future<void> removeMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  ) async {
+    _recordAudit(serverId, 'role_remove', targetId: userId, details: roleId);
+  }
+
+  @override
+  Future<void> setMemberNickname(
+    String serverId,
+    String userId,
+    String nickname,
+  ) async {
+    _recordAudit(serverId, 'nickname_change', targetId: userId, details: nickname);
+  }
+
+  @override
+  Future<YapinRole> createRole(
+    String serverId, {
+    required String name,
+    String? color,
+    int position = 1,
+    Map<String, dynamic> perms = const <String, dynamic>{},
+  }) async {
+    final role = YapinRole(
+      id: 'role-${_uuid.v4().substring(0, 8)}',
+      serverId: serverId,
+      name: name,
+      color: color,
+      position: position,
+      perms: perms,
+    );
+    _recordAudit(serverId, 'role_create', targetId: role.id, details: name);
+    return role;
+  }
+
+  @override
+  Future<void> updateRole(YapinRole role) async {
+    _recordAudit(role.serverId, 'role_update', targetId: role.id, details: role.name);
+  }
+
+  @override
+  Future<void> deleteRole(String roleId) async {}
+
+  @override
+  Future<void> reorderRoles(String serverId, List<String> roleIds) async {
+    _recordAudit(serverId, 'role_reorder');
+  }
+
+  @override
+  Future<void> setEveryonePerms(
+    String serverId,
+    Map<String, dynamic> perms,
+  ) async {
+    _recordAudit(serverId, 'everyone_perms_update');
+  }
+
+  @override
+  Future<List<YapinServerBan>> fetchServerBans(String serverId) async {
+    return List<YapinServerBan>.from(_bans[serverId] ?? const <YapinServerBan>[]);
+  }
+
+  @override
+  Future<List<YapinServerTimeout>> fetchServerTimeouts(String serverId) async {
+    return (_timeouts[serverId] ?? const <YapinServerTimeout>[])
+        .where((t) => t.isActive)
+        .toList();
+  }
+
+  @override
+  Future<List<YapinAuditEntry>> fetchAuditLog(String serverId) async {
+    return List<YapinAuditEntry>.from(
+      _auditLog[serverId] ?? const <YapinAuditEntry>[],
+    );
+  }
+
+  @override
+  Future<List<YapinServerInvite>> fetchServerInvites(String serverId) async {
+    return List<YapinServerInvite>.from(
+      _invites.putIfAbsent(
+        serverId,
+        () => <YapinServerInvite>[
+          YapinServerInvite(
+            code: 'piko-demo',
+            serverId: serverId,
+            createdBy: demoUserId,
+            createdAt: DateTime.now().toUtc().subtract(const Duration(days: 2)),
+            uses: 12,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<YapinServerInvite> createServerInviteLink(String serverId) async {
+    final inv = YapinServerInvite(
+      code: 'piko-${_uuid.v4().substring(0, 6)}',
+      serverId: serverId,
+      createdBy: demoUserId,
+      createdAt: DateTime.now().toUtc(),
+    );
+    _invites.putIfAbsent(serverId, () => <YapinServerInvite>[]).insert(0, inv);
+    return inv;
+  }
+
+  @override
+  Future<YapinServerInvite> createSkipApplyInvite(String serverId) async {
+    final inv = YapinServerInvite(
+      code: 'skip-${_uuid.v4().substring(0, 6)}',
+      serverId: serverId,
+      createdBy: demoUserId,
+      createdAt: DateTime.now().toUtc(),
+      skipApply: true,
+    );
+    _invites.putIfAbsent(serverId, () => <YapinServerInvite>[]).insert(0, inv);
+    return inv;
+  }
+
+  @override
+  Future<void> setVanityInvite(String serverId, String code) async {
+    final list = _invites.putIfAbsent(serverId, () => <YapinServerInvite>[]);
+    list.removeWhere((i) => i.vanity);
+    list.insert(
+      0,
+      YapinServerInvite(
+        code: code.trim(),
+        serverId: serverId,
+        createdBy: demoUserId,
+        createdAt: DateTime.now().toUtc(),
+        vanity: true,
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteServerInvite(String code) async {
+    for (final list in _invites.values) {
+      list.removeWhere((i) => i.code == code);
+    }
+  }
 
   @override
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async =>

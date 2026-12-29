@@ -4,6 +4,7 @@ import '../../core/models/emoji.dart';
 import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
+import '../../core/permissions/yapin_permissions.dart' as perms;
 import '../../core/realtime/realtime_models.dart';
 
 /// Top-level rail navigation mode.
@@ -236,20 +237,47 @@ class WorkspaceState {
     return total;
   }
 
-  bool isOwnerOrAdmin(String serverId) {
+  YapinServer? _serverById(String serverId) {
     for (final s in servers) {
-      if (s.id == serverId && s.ownerId == currentUserId) return true;
+      if (s.id == serverId) return s;
     }
-    for (final r in rolesForMember(serverId, currentUserId)) {
-      final lower = r.name.toLowerCase();
-      if (lower.contains('owner') ||
-          lower.contains('admin') ||
-          lower.contains('staff')) {
-        return true;
-      }
-    }
-    return false;
+    return null;
   }
+
+  bool hasPermission(String serverId, String perm) {
+    final server = _serverById(serverId);
+    if (server == null) return false;
+    return perms.hasServerPermission(
+      server,
+      rolesForMember(serverId, currentUserId),
+      currentUserId,
+      perm,
+    );
+  }
+
+  bool canOpenServerSettings(String serverId) {
+    final server = _serverById(serverId);
+    if (server == null) return false;
+    return perms.canOpenServerSettings(
+      server,
+      rolesForMember(serverId, currentUserId),
+      currentUserId,
+    );
+  }
+
+  bool outranksMember(String serverId, String targetUserId) {
+    final server = _serverById(serverId);
+    if (server == null) return false;
+    return perms.outranksMember(
+      server,
+      currentUserId,
+      rolesForMember(serverId, currentUserId),
+      targetUserId,
+      rolesForMember(serverId, targetUserId),
+    );
+  }
+
+  bool isOwnerOrAdmin(String serverId) => canOpenServerSettings(serverId);
 
   int get unreadCountForDms {
     var total = 0;

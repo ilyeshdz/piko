@@ -657,6 +657,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     String serverId, {
     required String name,
     required String description,
+    int? verificationLevel,
+    bool? joinApply,
   }) async {
     final repo = _repo;
     if (repo == null) return 'Not connected.';
@@ -665,14 +667,385 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         serverId,
         name: name,
         description: description,
+        verificationLevel: verificationLevel,
+        joinApply: joinApply,
       );
       final updated = state.servers.map((s) {
-        return s.id == serverId ? s.copyWith(name: name, description: description) : s;
+        return s.id == serverId
+            ? s.copyWith(
+                name: name,
+                description: description,
+                verificationLevel: verificationLevel,
+                joinApply: joinApply,
+              )
+            : s;
       }).toList();
       state = state.copyWith(servers: updated);
       return null;
     } on YapinApiException catch (err) {
       return err.message;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<String?> kickMember(String serverId, String userId) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.kickMember(serverId, userId);
+      final nextMembers =
+          Map<String, List<String>>.from(state.membersByServer);
+      nextMembers[serverId] = (nextMembers[serverId] ?? const <String>[])
+          .where((id) => id != userId)
+          .toList();
+      state = state.copyWith(
+        membersByServer: nextMembers,
+        noticeMessage: 'Member kicked.',
+      );
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Kick failed: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> banMember(
+    String serverId,
+    String userId, {
+    String? reason,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.banMember(serverId, userId, reason: reason);
+      final nextMembers =
+          Map<String, List<String>>.from(state.membersByServer);
+      nextMembers[serverId] = (nextMembers[serverId] ?? const <String>[])
+          .where((id) => id != userId)
+          .toList();
+      state = state.copyWith(
+        membersByServer: nextMembers,
+        noticeMessage: 'Member banned.',
+      );
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Ban failed: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> unbanMember(String serverId, String userId) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.unbanMember(serverId, userId);
+      state = state.copyWith(noticeMessage: 'Member unbanned.');
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Unban failed: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> timeoutMember(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String? reason,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.timeoutMember(
+        serverId,
+        userId,
+        minutes: minutes,
+        reason: reason,
+      );
+      state = state.copyWith(
+        noticeMessage: minutes <= 0
+            ? 'Timeout cleared.'
+            : 'Member timed out for ${minutes}m.',
+      );
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Timeout failed: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> toggleMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    final byServer =
+        Map<String, Map<String, List<String>>>.from(state.memberRolesByServer);
+    final byUser = Map<String, List<String>>.from(byServer[serverId] ?? const {});
+    final current = List<String>.from(byUser[userId] ?? const <String>[]);
+    final removing = current.contains(roleId);
+    try {
+      if (removing) {
+        await repo.removeMemberRole(serverId, userId, roleId);
+        current.remove(roleId);
+      } else {
+        await repo.assignMemberRole(serverId, userId, roleId);
+        current.add(roleId);
+      }
+      byUser[userId] = current;
+      byServer[serverId] = byUser;
+      state = state.copyWith(memberRolesByServer: byServer);
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Role update failed: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> setMemberNickname(
+    String serverId,
+    String userId,
+    String nickname,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.setMemberNickname(serverId, userId, nickname);
+      final byServer =
+          Map<String, Map<String, String>>.from(state.memberNicknames);
+      final byUser = Map<String, String>.from(byServer[serverId] ?? const {});
+      if (nickname.trim().isEmpty) {
+        byUser.remove(userId);
+      } else {
+        byUser[userId] = nickname.trim();
+      }
+      byServer[serverId] = byUser;
+      state = state.copyWith(
+        memberNicknames: byServer,
+        noticeMessage: 'Nickname updated.',
+      );
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Nickname update failed: $err');
+      return err.toString();
+    }
+  }
+
+  Future<YapinRole?> createRole(
+    String serverId, {
+    required String name,
+    String? color,
+    int position = 1,
+    Map<String, dynamic> perms = const <String, dynamic>{},
+  }) async {
+    final repo = _repo;
+    if (repo == null) return null;
+    try {
+      final created = await repo.createRole(
+        serverId,
+        name: name,
+        color: color,
+        position: position,
+        perms: perms,
+      );
+      final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
+      final list = List<YapinRole>.from(byServer[serverId] ?? const <YapinRole>[])
+        ..add(created)
+        ..sort((a, b) => b.position.compareTo(a.position));
+      byServer[serverId] = list;
+      state = state.copyWith(rolesByServer: byServer);
+      return created;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not create role: $err');
+      return null;
+    }
+  }
+
+  Future<String?> updateRole(YapinRole role) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.updateRole(role);
+      final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
+      final list = (byServer[role.serverId] ?? const <YapinRole>[])
+          .map((r) => r.id == role.id ? role : r)
+          .toList()
+        ..sort((a, b) => b.position.compareTo(a.position));
+      byServer[role.serverId] = list;
+      state = state.copyWith(rolesByServer: byServer);
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not update role: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> deleteRole(String serverId, String roleId) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.deleteRole(roleId);
+      final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
+      byServer[serverId] = (byServer[serverId] ?? const <YapinRole>[])
+          .where((r) => r.id != roleId)
+          .toList();
+      final mr = Map<String, Map<String, List<String>>>.from(
+        state.memberRolesByServer,
+      );
+      if (mr[serverId] != null) {
+        final inner = Map<String, List<String>>.from(mr[serverId]!);
+        inner.updateAll((_, roles) => roles.where((id) => id != roleId).toList());
+        mr[serverId] = inner;
+      }
+      state = state.copyWith(rolesByServer: byServer, memberRolesByServer: mr);
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not delete role: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> reorderRoles(String serverId, List<String> roleIds) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.reorderRoles(serverId, roleIds);
+      final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
+      final map = <String, YapinRole>{
+        for (final r in byServer[serverId] ?? const <YapinRole>[]) r.id: r,
+      };
+      final next = <YapinRole>[];
+      for (var i = 0; i < roleIds.length; i++) {
+        final r = map[roleIds[i]];
+        if (r != null) {
+          next.add(r.copyWith(position: roleIds.length - i));
+        }
+      }
+      byServer[serverId] = next;
+      state = state.copyWith(rolesByServer: byServer);
+      return null;
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not reorder roles: $err');
+      return err.toString();
+    }
+  }
+
+  Future<String?> setEveryonePerms(
+    String serverId,
+    Map<String, dynamic> perms,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.setEveryonePerms(serverId, perms);
+      final updated = state.servers.map((s) {
+        return s.id == serverId ? s.copyWith(everyonePerms: perms) : s;
+      }).toList();
+      state = state.copyWith(servers: updated);
+      return null;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<List<YapinServerBan>> fetchServerBans(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return const <YapinServerBan>[];
+    try {
+      final list = await repo.fetchServerBans(serverId);
+      final missing = list
+          .map((b) => b.userId)
+          .where((id) => id.isNotEmpty && !state.profiles.containsKey(id))
+          .toSet()
+          .toList();
+      if (missing.isNotEmpty) {
+        final fetched = await repo.fetchProfiles(missing);
+        if (fetched.isNotEmpty) {
+          final profiles = Map<String, YapinProfile>.from(state.profiles);
+          for (final p in fetched) {
+            profiles[p.id] = p;
+          }
+          state = state.copyWith(profiles: profiles);
+        }
+      }
+      return list;
+    } on Object {
+      return const <YapinServerBan>[];
+    }
+  }
+
+  Future<List<YapinServerTimeout>> fetchServerTimeouts(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return const <YapinServerTimeout>[];
+    try {
+      return await repo.fetchServerTimeouts(serverId);
+    } on Object {
+      return const <YapinServerTimeout>[];
+    }
+  }
+
+  Future<List<YapinAuditEntry>> fetchAuditLog(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return const <YapinAuditEntry>[];
+    try {
+      return await repo.fetchAuditLog(serverId);
+    } on Object {
+      return const <YapinAuditEntry>[];
+    }
+  }
+
+  Future<List<YapinServerInvite>> fetchServerInvites(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return const <YapinServerInvite>[];
+    try {
+      return await repo.fetchServerInvites(serverId);
+    } on Object {
+      return const <YapinServerInvite>[];
+    }
+  }
+
+  Future<YapinServerInvite?> createServerInviteLink(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return null;
+    try {
+      return await repo.createServerInviteLink(serverId);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not create invite: $err');
+      return null;
+    }
+  }
+
+  Future<YapinServerInvite?> createSkipApplyInvite(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return null;
+    try {
+      return await repo.createSkipApplyInvite(serverId);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not create invite: $err');
+      return null;
+    }
+  }
+
+  Future<String?> setVanityInvite(String serverId, String code) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.setVanityInvite(serverId, code);
+      return null;
+    } on Object catch (err) {
+      return err.toString();
+    }
+  }
+
+  Future<String?> deleteServerInvite(String code) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    try {
+      await repo.deleteServerInvite(code);
+      return null;
     } on Object catch (err) {
       return err.toString();
     }

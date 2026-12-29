@@ -244,7 +244,115 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String serverId, {
     String? name,
     String? description,
+    int? verificationLevel,
+    bool? joinApply,
   }) async {}
+
+  @override
+  Future<void> kickMember(String serverId, String userId) async {}
+
+  @override
+  Future<void> banMember(
+    String serverId,
+    String userId, {
+    String? reason,
+  }) async {}
+
+  @override
+  Future<void> unbanMember(String serverId, String userId) async {}
+
+  @override
+  Future<void> timeoutMember(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String? reason,
+  }) async {}
+
+  @override
+  Future<void> assignMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  ) async {}
+
+  @override
+  Future<void> removeMemberRole(
+    String serverId,
+    String userId,
+    String roleId,
+  ) async {}
+
+  @override
+  Future<void> setMemberNickname(
+    String serverId,
+    String userId,
+    String nickname,
+  ) async {}
+
+  @override
+  Future<YapinRole> createRole(
+    String serverId, {
+    required String name,
+    String? color,
+    int position = 1,
+    Map<String, dynamic> perms = const <String, dynamic>{},
+  }) async =>
+      YapinRole(
+        id: 'r-new',
+        serverId: serverId,
+        name: name,
+        color: color,
+        position: position,
+        perms: perms,
+      );
+
+  @override
+  Future<void> updateRole(YapinRole role) async {}
+
+  @override
+  Future<void> deleteRole(String roleId) async {}
+
+  @override
+  Future<void> reorderRoles(String serverId, List<String> roleIds) async {}
+
+  @override
+  Future<void> setEveryonePerms(
+    String serverId,
+    Map<String, dynamic> perms,
+  ) async {}
+
+  @override
+  Future<List<YapinServerBan>> fetchServerBans(String serverId) async =>
+      const <YapinServerBan>[];
+
+  @override
+  Future<List<YapinServerTimeout>> fetchServerTimeouts(
+    String serverId,
+  ) async =>
+      const <YapinServerTimeout>[];
+
+  @override
+  Future<List<YapinAuditEntry>> fetchAuditLog(String serverId) async =>
+      const <YapinAuditEntry>[];
+
+  @override
+  Future<List<YapinServerInvite>> fetchServerInvites(String serverId) async =>
+      const <YapinServerInvite>[];
+
+  @override
+  Future<YapinServerInvite> createServerInviteLink(String serverId) async =>
+      YapinServerInvite(code: 'abc', serverId: serverId);
+
+  @override
+  Future<YapinServerInvite> createSkipApplyInvite(String serverId) async =>
+      YapinServerInvite(code: 'skip', serverId: serverId, skipApply: true);
+
+  @override
+  Future<void> setVanityInvite(String serverId, String code) async {}
+
+  @override
+  Future<void> deleteServerInvite(String code) async {}
 
   @override
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async =>

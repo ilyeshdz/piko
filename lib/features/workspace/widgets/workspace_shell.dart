@@ -183,6 +183,151 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final windowBridge = ref.read(windowBridgeProvider);
     final colors = context.pikoColors;
 
+    List<PikoMenuEntry> buildMemberModerationEntries(
+      String? serverId,
+      String targetUserId,
+    ) {
+      if (serverId == null) return const <PikoMenuEntry>[];
+      final entries = <PikoMenuEntry>[];
+      final isSelf = targetUserId == state.currentUserId;
+      final outranks = state.outranksMember(serverId, targetUserId);
+      final serverRoles = state.rolesByServer[serverId] ?? const [];
+      final assignedIds =
+          state.memberRolesByServer[serverId]?[targetUserId] ?? const <String>[];
+
+      if (!isSelf &&
+          outranks &&
+          state.hasPermission(serverId, 'manage_roles') &&
+          serverRoles.isNotEmpty) {
+        entries.add(
+          PikoMenuEntry(
+            label: 'Roles',
+            icon: Icons.shield_outlined,
+            hasSubmenu: true,
+            submenuEntries: <PikoMenuEntry>[
+              for (final role in serverRoles)
+                PikoMenuEntry(
+                  label: role.name,
+                  checked: assignedIds.contains(role.id),
+                  onTap: () => controller.toggleMemberRole(
+                    serverId,
+                    targetUserId,
+                    role.id,
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+
+      if ((isSelf && state.hasPermission(serverId, 'change_nickname')) ||
+          (outranks && state.hasPermission(serverId, 'manage_nicknames'))) {
+        entries.add(
+          PikoMenuEntry(
+            label: 'Change nickname',
+            icon: Icons.edit_outlined,
+            onTap: () => _showNicknameDialog(
+              context: context,
+              initial: state.memberNicknames[serverId]?[targetUserId] ?? '',
+              onSave: (nick) =>
+                  controller.setMemberNickname(serverId, targetUserId, nick),
+            ),
+          ),
+        );
+      }
+
+      if (!isSelf &&
+          outranks &&
+          state.hasPermission(serverId, 'timeout_members')) {
+        entries.add(
+          PikoMenuEntry(
+            label: 'Timeout',
+            icon: Icons.timer_outlined,
+            hasSubmenu: true,
+            submenuEntries: <PikoMenuEntry>[
+              PikoMenuEntry(
+                label: '5 minutes',
+                onTap: () => controller.timeoutMember(
+                  serverId,
+                  targetUserId,
+                  minutes: 5,
+                ),
+              ),
+              PikoMenuEntry(
+                label: '10 minutes',
+                onTap: () => controller.timeoutMember(
+                  serverId,
+                  targetUserId,
+                  minutes: 10,
+                ),
+              ),
+              PikoMenuEntry(
+                label: '1 hour',
+                onTap: () => controller.timeoutMember(
+                  serverId,
+                  targetUserId,
+                  minutes: 60,
+                ),
+              ),
+              PikoMenuEntry(
+                label: '1 day',
+                onTap: () => controller.timeoutMember(
+                  serverId,
+                  targetUserId,
+                  minutes: 1440,
+                ),
+              ),
+              PikoMenuEntry(
+                label: '7 days',
+                onTap: () => controller.timeoutMember(
+                  serverId,
+                  targetUserId,
+                  minutes: 10080,
+                ),
+              ),
+              const PikoMenuEntry.divider(),
+              PikoMenuEntry(
+                label: 'Clear timeout',
+                onTap: () => controller.timeoutMember(
+                  serverId,
+                  targetUserId,
+                  minutes: 0,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      if (!isSelf &&
+          outranks &&
+          state.hasPermission(serverId, 'kick_members')) {
+        entries.add(
+          PikoMenuEntry(
+            label: 'Kick member',
+            icon: Icons.person_remove_outlined,
+            isDanger: true,
+            onTap: () => controller.kickMember(serverId, targetUserId),
+          ),
+        );
+      }
+
+      if (!isSelf &&
+          outranks &&
+          state.hasPermission(serverId, 'ban_members')) {
+        entries.add(
+          PikoMenuEntry(
+            label: 'Ban member',
+            icon: Icons.gavel_rounded,
+            isDanger: true,
+            onTap: () => controller.banMember(serverId, targetUserId),
+          ),
+        );
+      }
+
+      return entries;
+    }
+
     void openMemberCard(String userId, Offset anchor) {
       final profile = state.profiles[userId];
       if (profile == null) return;
@@ -226,6 +371,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           onOpenDm: controller.openDmWithUser,
           onLinkTap: (url) =>
               ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+          extraMenuEntries: buildMemberModerationEntries(serverId, userId),
         );
       }
 
@@ -490,9 +636,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                 channelId: channelId,
               ),
               onSaveImage: controller.saveRemoteImage,
-              canManageMessages: state.activeServer?.ownerId ==
-                      state.currentUserId ||
-                  state.activeChannel?.isDm == true,
+              canManageMessages: state.activeChannel?.isDm == true ||
+                  (() {
+                    final sid =
+                        state.activeServerId ?? state.activeChannel?.serverId;
+                    return sid != null &&
+                        state.hasPermission(sid, 'manage_messages');
+                  })(),
               onRetryMessage: controller.retryMessage,
               onDiscardMessage: controller.discardFailedMessage,
               onToggleReaction: (messageId, emoji) =>
@@ -583,6 +733,41 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               child: MemberListPane(
                 state: state,
                 onMemberTap: openMemberCard,
+                onMemberSecondaryTap: (userId, anchor) {
+                  final sid =
+                      state.activeServerId ?? state.activeChannel?.serverId;
+                  final isSelf = userId == state.currentUserId;
+                  final modEntries = buildMemberModerationEntries(sid, userId);
+                  showPikoPopoverMenu(
+                    context: context,
+                    position: anchor,
+                    width: 224,
+                    entries: <PikoMenuEntry>[
+                      PikoMenuEntry(
+                        label: 'View profile',
+                        icon: Icons.person_outline_rounded,
+                        onTap: () => openMemberCard(userId, anchor),
+                      ),
+                      if (!isSelf)
+                        PikoMenuEntry(
+                          label: 'Message',
+                          icon: Icons.chat_bubble_outline_rounded,
+                          onTap: () => controller.openDmWithUser(userId),
+                        ),
+                      if (modEntries.isNotEmpty) ...<PikoMenuEntry>[
+                        const PikoMenuEntry.divider(),
+                        ...modEntries,
+                      ],
+                      const PikoMenuEntry.divider(),
+                      PikoMenuEntry(
+                        label: 'Copy user ID',
+                        icon: Icons.badge_outlined,
+                        onTap: () =>
+                            Clipboard.setData(ClipboardData(text: userId)),
+                      ),
+                    ],
+                  );
+                },
                 onSearchMembers: controller.searchServerMembers,
               ),
             ),
@@ -756,4 +941,69 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
       ),
     );
   }
+}
+
+Future<void> _showNicknameDialog({
+  required BuildContext context,
+  required String initial,
+  required Future<String?> Function(String nickname) onSave,
+}) async {
+  final controller = TextEditingController(text: initial);
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.55),
+    builder: (dialogCtx) {
+      final colors = dialogCtx.pikoColors;
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        child: PikoPopoverSurface(
+          width: 360,
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'Change nickname',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              PikoInput(
+                controller: controller,
+                hintText: 'Leave empty to reset nickname',
+                autofocus: true,
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: <Widget>[
+                  PikoButton(
+                    label: 'Cancel',
+                    variant: PikoButtonVariant.ghost,
+                    size: PikoButtonSize.sm,
+                    onPressed: () => Navigator.of(dialogCtx).pop(),
+                  ),
+                  const SizedBox(width: 8),
+                  PikoButton(
+                    label: 'Save',
+                    size: PikoButtonSize.sm,
+                    onPressed: () async {
+                      final text = controller.text;
+                      Navigator.of(dialogCtx).pop();
+                      await onSave(text);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  controller.dispose();
 }

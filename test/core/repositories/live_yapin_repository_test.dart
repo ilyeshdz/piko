@@ -550,4 +550,58 @@ void main() {
     final found = await repo.searchServerMembers('s-1', 'le');
     expect(found, <String>['u-2']);
   });
+
+  test('moderation, role, and invite RPCs call expected endpoints and params',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      return _jsonBody(<String, dynamic>{});
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    await repo.kickMember('s-1', 'u-2');
+    await repo.banMember('s-1', 'u-2');
+    await repo.timeoutMember('s-1', 'u-2', minutes: 10, reason: 'spam');
+    await repo.removeMemberRole('s-1', 'u-2', 'r-1');
+    await repo.reorderRoles('s-1', <String>['r-2', 'r-1']);
+    await repo.setEveryonePerms('s-1', <String, dynamic>{'send_messages': true});
+    await repo.setVanityInvite('s-1', 'piko');
+
+    expect(adapter.requests[0].uri.path, '/rest/v1/rpc/kick_member');
+    expect(adapter.requests[0].body, <String, dynamic>{'sid': 's-1', 'target': 'u-2'});
+    expect(adapter.requests[1].uri.path, '/rest/v1/rpc/ban_member');
+    expect(adapter.requests[2].uri.path, '/rest/v1/rpc/server_timeout');
+    expect(adapter.requests[2].body, <String, dynamic>{
+      'sid': 's-1',
+      'target': 'u-2',
+      'minutes': 10,
+      'why': 'spam',
+    });
+    expect(adapter.requests[3].uri.path, '/rest/v1/rpc/drop_member_role');
+    expect(adapter.requests[3].body, <String, dynamic>{
+      'sid': 's-1',
+      'uid': 'u-2',
+      'rid': 'r-1',
+    });
+    expect(adapter.requests[4].uri.path, '/rest/v1/rpc/reorder_roles');
+    expect(adapter.requests[4].body, <String, dynamic>{
+      'sid': 's-1',
+      'ids': <String>['r-2', 'r-1'],
+    });
+    expect(adapter.requests[5].uri.path, '/rest/v1/rpc/set_everyone_perms');
+    expect(adapter.requests[6].uri.path, '/rest/v1/rpc/set_vanity_invite');
+    expect(adapter.requests[6].body, <String, dynamic>{'sid': 's-1', 'p_code': 'piko'});
+  });
 }

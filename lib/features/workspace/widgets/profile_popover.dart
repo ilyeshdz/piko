@@ -948,6 +948,7 @@ Future<void> showFullProfileModal({
   required ValueChanged<String> onSelectServer,
   required ValueChanged<String> onOpenDm,
   ValueChanged<String>? onLinkTap,
+  List<PikoMenuEntry> extraMenuEntries = const <PikoMenuEntry>[],
 }) {
   return showGeneralDialog<void>(
     context: context,
@@ -984,6 +985,7 @@ Future<void> showFullProfileModal({
               onOpenDm(uid);
             },
             onLinkTap: onLinkTap,
+            extraMenuEntries: extraMenuEntries,
             onClose: () => Navigator.of(dialogContext).pop(),
           ),
         ),
@@ -1013,6 +1015,7 @@ class FullProfileModal extends StatefulWidget {
     required this.onOpenDm,
     required this.onClose,
     this.onLinkTap,
+    this.extraMenuEntries = const <PikoMenuEntry>[],
   });
 
   final YapinProfile profile;
@@ -1031,6 +1034,7 @@ class FullProfileModal extends StatefulWidget {
   final ValueChanged<String> onOpenDm;
   final VoidCallback onClose;
   final ValueChanged<String>? onLinkTap;
+  final List<PikoMenuEntry> extraMenuEntries;
 
   @override
   State<FullProfileModal> createState() => _FullProfileModalState();
@@ -1103,6 +1107,10 @@ class _FullProfileModalState extends State<FullProfileModal> {
               icon: Icons.open_in_new_rounded,
               onTap: () => widget.onLinkTap!(avatarUrl),
             ),
+        ],
+        if (widget.extraMenuEntries.isNotEmpty) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          ...widget.extraMenuEntries,
         ],
         if (!widget.isSelf) ...<PikoMenuEntry>[
           const PikoMenuEntry.divider(),
