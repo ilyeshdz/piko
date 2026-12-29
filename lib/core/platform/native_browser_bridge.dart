@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -27,8 +28,10 @@ class NativeBrowserBridge {
   NativeBrowserBridge({
     MethodChannel? channel,
     Future<bool> Function(Uri uri)? externalUrlLauncher,
+    bool? isLinux,
   }) : _channel = channel ?? const MethodChannel(channelName),
-       _externalUrlLauncher = externalUrlLauncher ?? _launchExternalUrl;
+       _externalUrlLauncher = externalUrlLauncher ?? _launchExternalUrl,
+       _isLinux = isLinux ?? Platform.isLinux;
 
   static const String channelName = 'dev.piko/native_browser';
 
@@ -41,6 +44,7 @@ class NativeBrowserBridge {
 
   final MethodChannel _channel;
   final Future<bool> Function(Uri uri) _externalUrlLauncher;
+  final bool _isLinux;
   Completer<YapinSession?>? _pendingAuth;
   DateTime Function() _clock = DateTime.now;
 
@@ -69,7 +73,7 @@ class NativeBrowserBridge {
   /// captured [YapinSession] once authentication (including 2FA `aal2`, if
   /// enabled) finishes, or `null` if the user closes the window.
   Future<YapinSession?> signInWithAuthWindow({
-    String url = '${YapinEndpoints.webBaseUrl}/?auth=in',
+    String url = '',
     String title = "Sign in to Yapin' — Piko",
     DateTime Function()? clock,
   }) async {
@@ -86,7 +90,12 @@ class NativeBrowserBridge {
     try {
       final opened = await _channel.invokeMethod<bool>(
         'openAuthWindow',
-        <String, dynamic>{'url': url, 'title': title},
+        <String, dynamic>{
+          'url': url.isNotEmpty
+              ? url
+              : '${_isLinux ? 'https://www.yapper.website' : YapinEndpoints.webBaseUrl}/?auth=in',
+          'title': title,
+        },
       );
       if (opened == false && !completer.isCompleted) {
         _pendingAuth = null;

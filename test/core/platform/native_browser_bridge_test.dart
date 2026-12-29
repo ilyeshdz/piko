@@ -90,6 +90,35 @@ void main() {
     expect(await bridge.openExternalUrl('not a URL'), isFalse);
   });
 
+  test(
+    'Linux sign-in uses the alternate origin and accepts its session',
+    () async {
+      MethodCall? openCall;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'openAuthWindow') openCall = call;
+            return call.method == 'openAuthWindow' ? true : null;
+          });
+
+      final bridge = NativeBrowserBridge(channel: channel, isLinux: true);
+      final future = bridge.signInWithAuthWindow(clock: () => now);
+      await pumpEventQueue();
+      expect(
+        (openCall!.arguments as Map)['url'],
+        'https://www.yapper.website/?auth=in',
+      );
+
+      await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
+        'obf': _encodedSession(
+          userId: 'linux-user',
+          expiresAt: now.add(const Duration(hours: 1)),
+        ),
+        'origin': 'https://www.yapper.website',
+      });
+      expect((await future)?.user.id, 'linux-user');
+    },
+  );
+
   test('captures session from direct map payload with allowed origin', () async {
     final calls = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

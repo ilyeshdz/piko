@@ -334,7 +334,7 @@ static void method_call_cb(FlMethodChannel* /*channel*/,
 
   if (std::strcmp(method, "openAuthWindow") == 0) {
 #if PIKO_HAVE_WEBKITGTK
-    const gchar* url = "https://www.yapin.gg/?auth=in";
+    const gchar* url = "https://www.yapper.website/?auth=in";
     const gchar* title = "Sign in to Yapin' — Piko";
     if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
       FlValue* url_val = fl_value_lookup_string(args, "url");
