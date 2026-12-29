@@ -738,25 +738,28 @@ Future<T?> _showProfileEditor<T>({
                 ),
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      PikoButton(
-                        label: 'Cancel',
-                        variant: PikoButtonVariant.ghost,
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                      PikoButton(
-                        label: 'Apply',
-                        onPressed:
-                            selected == initial ||
-                                valid?.call(selected) == false
-                            ? null
-                            : () => Navigator.pop(context, selected),
-                      ),
-                    ],
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        PikoButton(
+                          label: 'Cancel',
+                          variant: PikoButtonVariant.ghost,
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                        PikoButton(
+                          label: 'Apply',
+                          onPressed:
+                              selected == initial ||
+                                  valid?.call(selected) == false
+                              ? null
+                              : () => Navigator.pop(context, selected),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],

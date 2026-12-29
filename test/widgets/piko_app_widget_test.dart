@@ -226,6 +226,28 @@ void main() {
         find.descendant(of: nameplateRow, matching: find.text('Edit')),
       );
       await tester.pumpAndSettle();
+      final picker = find
+          .ancestor(
+            of: find.widgetWithText(PikoButton, 'Apply'),
+            matching: find.byType(PikoModalFrame),
+          )
+          .first;
+      final applyRect = tester.getRect(
+        find.widgetWithText(PikoButton, 'Apply'),
+      );
+      final cancelRect = tester.getRect(
+        find.widgetWithText(PikoButton, 'Cancel'),
+      );
+      final closeRect = tester.getRect(
+        find.descendant(
+          of: picker,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is PikoIconButton && widget.tooltip == 'Close',
+          ),
+        ),
+      );
+      expect(applyRect.right, closeTo(closeRect.right, 1));
+      expect(cancelRect.right, closeTo(applyRect.left - 8, 1));
       final cosmeticSearch = find.descendant(
         of: find.widgetWithText(PikoInput, 'Search nameplate options'),
         matching: find.byType(TextField),
