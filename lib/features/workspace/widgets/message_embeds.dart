@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
@@ -23,6 +24,9 @@ class PikoEmbedCard extends StatelessWidget {
     this.onLinkTap,
     this.onUserMentionTap,
     this.onChannelMentionTap,
+    this.onChannelMentionInfoTap,
+    this.onRoleMentionTap,
+    this.onSaveImage,
   });
 
   final YapinEmbed embed;
@@ -33,6 +37,9 @@ class PikoEmbedCard extends StatelessWidget {
   final ValueChanged<String>? onLinkTap;
   final void Function(String userId, Offset position)? onUserMentionTap;
   final ValueChanged<String>? onChannelMentionTap;
+  final void Function(String channelId, Offset position)? onChannelMentionInfoTap;
+  final void Function(String roleId, Offset position)? onRoleMentionTap;
+  final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
 
   @override
   Widget build(BuildContext context) {
@@ -163,6 +170,9 @@ class PikoEmbedCard extends StatelessWidget {
                                     onLinkTap: onLinkTap,
                                     onUserMentionTap: onUserMentionTap,
                                     onChannelMentionTap: onChannelMentionTap,
+                                    onChannelMentionInfoTap:
+                                        onChannelMentionInfoTap,
+                                    onRoleMentionTap: onRoleMentionTap,
                                   ),
                                 if (fieldRows.isNotEmpty) ...<Widget>[
                                   const SizedBox(height: 8),
@@ -210,6 +220,10 @@ class PikoEmbedCard extends StatelessWidget {
                                                         onUserMentionTap,
                                                     onChannelMentionTap:
                                                         onChannelMentionTap,
+                                                    onChannelMentionInfoTap:
+                                                        onChannelMentionInfoTap,
+                                                    onRoleMentionTap:
+                                                        onRoleMentionTap,
                                                   ),
                                                 ],
                                               ),
@@ -242,7 +256,11 @@ class PikoEmbedCard extends StatelessWidget {
                       ),
                       if (embed.imageUrl != null) ...<Widget>[
                         const SizedBox(height: 8),
-                        PikoImagePreview(imageUrl: embed.imageUrl!),
+                        PikoImagePreview(
+                          imageUrl: embed.imageUrl!,
+                          onSaveImage: onSaveImage,
+                          onOpenLink: onLinkTap,
+                        ),
                       ],
                       if (embed.footerText != null ||
                           embed.timestamp != null) ...<Widget>[
@@ -548,18 +566,83 @@ class PikoInviteCardView extends StatelessWidget {
   }
 }
 
-/// Inline image preview with click-to-zoom lightbox dialog.
+/// Inline image preview with click-to-zoom lightbox dialog and right-click
+/// actions (`View full size`, `Save image…`, `Open in browser`, `Copy image URL`).
 class PikoImagePreview extends StatelessWidget {
   const PikoImagePreview({
     super.key,
     required this.imageUrl,
+    this.suggestedName,
+    this.onSaveImage,
+    this.onOpenLink,
     this.maxWidth = 440,
     this.maxHeight = 320,
   });
 
   final String imageUrl;
+  final String? suggestedName;
+  final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
+  final ValueChanged<String>? onOpenLink;
   final double maxWidth;
   final double maxHeight;
+
+  void _openLightbox(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.85),
+      builder: (dlgCtx) => GestureDetector(
+        onTap: () => Navigator.of(dlgCtx).pop(),
+        onSecondaryTapDown: (d) =>
+            _openImageMenu(dlgCtx, d.globalPosition, inLightbox: true),
+        child: InteractiveViewer(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Image.network(imageUrl, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openImageMenu(
+    BuildContext context,
+    Offset pos, {
+    bool inLightbox = false,
+  }) {
+    showPikoPopoverMenu(
+      context: context,
+      position: pos,
+      width: 210,
+      entries: <PikoMenuEntry>[
+        if (!inLightbox)
+          PikoMenuEntry(
+            label: 'View full size',
+            icon: Icons.zoom_in_rounded,
+            onTap: () => _openLightbox(context),
+          ),
+        if (onSaveImage != null)
+          PikoMenuEntry(
+            label: 'Save image…',
+            icon: Icons.download_rounded,
+            onTap: () => onSaveImage!(imageUrl, suggestedName: suggestedName),
+          ),
+        if (onOpenLink != null)
+          PikoMenuEntry(
+            label: 'Open in browser',
+            icon: Icons.open_in_new_rounded,
+            onTap: () => onOpenLink!(imageUrl),
+          ),
+        const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Copy image URL',
+          icon: Icons.link_rounded,
+          onTap: () => Clipboard.setData(ClipboardData(text: imageUrl)),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -567,21 +650,8 @@ class PikoImagePreview extends StatelessWidget {
     return MouseRegion(
       cursor: SystemMouseCursors.zoomIn,
       child: GestureDetector(
-        onTap: () => showDialog<void>(
-          context: context,
-          barrierColor: Colors.black.withValues(alpha: 0.85),
-          builder: (dlgCtx) => GestureDetector(
-            onTap: () => Navigator.of(dlgCtx).pop(),
-            child: InteractiveViewer(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Image.network(imageUrl, fit: BoxFit.contain),
-                ),
-              ),
-            ),
-          ),
-        ),
+        onTap: () => _openLightbox(context),
+        onSecondaryTapDown: (d) => _openImageMenu(context, d.globalPosition),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
           child: ClipRRect(

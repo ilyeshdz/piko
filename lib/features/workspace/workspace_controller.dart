@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -1236,6 +1238,65 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     } on Object catch (err) {
       state = state.copyWith(noticeMessage: 'Could not delete message: $err');
     }
+  }
+
+  Future<void> togglePinMessage({
+    required String messageId,
+    required String channelId,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final list = state.messagesByChannel[channelId];
+    final target = list?.where((m) => m.id == messageId).firstOrNull;
+    if (target == null) return;
+    final pin = target.pinnedAt == null;
+    _upsertMessage(
+      target.copyWith(
+        pinnedAt: pin ? DateTime.now().toUtc() : null,
+        clearPinned: !pin,
+      ),
+    );
+    try {
+      await repo.setMessagePinned(messageId, pinned: pin);
+      state = state.copyWith(
+        noticeMessage: pin ? 'Message pinned.' : 'Message unpinned.',
+      );
+    } on Object catch (err) {
+      _upsertMessage(target);
+      state = state.copyWith(noticeMessage: 'Could not update pin: $err');
+    }
+  }
+
+  Future<void> saveRemoteImage(String url, {String? suggestedName}) async {
+    try {
+      final uri = Uri.parse(url);
+      final rawName = (suggestedName != null && suggestedName.trim().isNotEmpty)
+          ? suggestedName.trim()
+          : (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : 'image.png');
+      final safeName = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final resp = await Dio().get<List<int>>(
+        url,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = resp.data;
+      if (bytes == null || bytes.isEmpty) {
+        throw Exception('Empty response');
+      }
+      final home = Platform.environment['HOME'] ?? '';
+      final dir = Directory(
+        home.isNotEmpty ? '$home/Downloads' : Directory.systemTemp.path,
+      );
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final file = File('${dir.path}${Platform.pathSeparator}$safeName');
+      await file.writeAsBytes(bytes);
+      state = state.copyWith(noticeMessage: 'Saved $safeName to Downloads.');
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not save image: $err');
+    }
+  }
+
+  void showNotice(String message) {
+    state = state.copyWith(noticeMessage: message);
   }
 
   Future<void> toggleReaction({

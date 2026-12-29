@@ -143,6 +143,12 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<void> deleteMessage({required String messageId}) async {}
 
   @override
+  Future<void> setMessagePinned(
+    String messageId, {
+    required bool pinned,
+  }) async {}
+
+  @override
   Future<void> toggleReaction({
     required String messageId,
     required String emoji,

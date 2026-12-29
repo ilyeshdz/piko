@@ -312,6 +312,8 @@ class YapinMessage {
   YapinMessage copyWith({
     String? content,
     DateTime? editedAt,
+    DateTime? pinnedAt,
+    bool clearPinned = false,
     MessageSendStatus? sendStatus,
     String? errorMessage,
     bool clearError = false,
@@ -329,7 +331,7 @@ class YapinMessage {
       attachmentWidth: attachmentWidth,
       attachmentHeight: attachmentHeight,
       replyToId: replyToId,
-      pinnedAt: pinnedAt,
+      pinnedAt: clearPinned ? null : (pinnedAt ?? this.pinnedAt),
       webhook: webhook,
       embeds: embeds,
       components: components,

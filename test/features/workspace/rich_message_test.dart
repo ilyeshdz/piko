@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
@@ -77,6 +78,8 @@ void main() {
 
     var tappedUser = '';
     var tappedChannel = '';
+    var tappedChannelInfo = '';
+    var tappedRole = '';
 
     await tester.pumpWidget(
       MaterialApp(
@@ -99,6 +102,8 @@ void main() {
                 emojisById: const <String, YapinEmoji>{},
                 onUserMentionTap: (id, _) => tappedUser = id,
                 onChannelMentionTap: (id) => tappedChannel = id,
+                onChannelMentionInfoTap: (id, _) => tappedChannelInfo = id,
+                onRoleMentionTap: (id, _) => tappedRole = id,
               ),
               PikoInviteCardView(
                 card: const YapinInviteCard(
@@ -127,6 +132,39 @@ void main() {
     await tester.tap(find.text('@Alex'));
     expect(tappedUser, uid);
     await tester.tap(find.text('#general'));
-    expect(tappedChannel, cid);
+    expect(tappedChannelInfo, cid);
+    expect(tappedChannel, isEmpty);
+    await tester.tap(find.text('@Staff'));
+    expect(tappedRole, rid);
+  });
+
+  testWidgets('PikoImagePreview opens right-click context menu', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: Center(
+            child: PikoImagePreview(
+              imageUrl: 'https://example.com/pic.png',
+              suggestedName: 'pic.png',
+              onSaveImage: (_, {suggestedName}) async {},
+              onOpenLink: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byType(PikoImagePreview),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('View full size'), findsOneWidget);
+    expect(find.text('Save image…'), findsOneWidget);
+    expect(find.text('Open in browser'), findsOneWidget);
+    expect(find.text('Copy image URL'), findsOneWidget);
   });
 }

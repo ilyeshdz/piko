@@ -49,6 +49,8 @@ class PikoRichText extends StatelessWidget {
     this.selectable = false,
     this.onUserMentionTap,
     this.onChannelMentionTap,
+    this.onChannelMentionInfoTap,
+    this.onRoleMentionTap,
     this.onLinkTap,
   });
 
@@ -63,6 +65,8 @@ class PikoRichText extends StatelessWidget {
   final bool selectable;
   final void Function(String userId, Offset position)? onUserMentionTap;
   final ValueChanged<String>? onChannelMentionTap;
+  final void Function(String channelId, Offset position)? onChannelMentionInfoTap;
+  final void Function(String roleId, Offset position)? onRoleMentionTap;
   final ValueChanged<String>? onLinkTap;
 
   @override
@@ -203,6 +207,8 @@ class PikoRichText extends StatelessWidget {
               selectable: selectable,
               onUserMentionTap: onUserMentionTap,
               onChannelMentionTap: onChannelMentionTap,
+              onChannelMentionInfoTap: onChannelMentionInfoTap,
+              onRoleMentionTap: onRoleMentionTap,
               onLinkTap: onLinkTap,
             ),
           );
@@ -303,9 +309,11 @@ class PikoRichText extends StatelessWidget {
             child: _MentionPill(
               label: label,
               color: colors.accent,
-              onTapDown: onChannelMentionTap != null
-                  ? (_) => onChannelMentionTap!(cid)
-                  : null,
+              onTapDown: onChannelMentionInfoTap != null
+                  ? (pos) => onChannelMentionInfoTap!(cid, pos)
+                  : (onChannelMentionTap != null
+                      ? (_) => onChannelMentionTap!(cid)
+                      : null),
             ),
           ),
         );
@@ -320,6 +328,9 @@ class PikoRichText extends StatelessWidget {
             child: _MentionPill(
               label: '@${role?.name ?? 'role'}',
               color: roleColor,
+              onTapDown: onRoleMentionTap != null
+                  ? (pos) => onRoleMentionTap!(rid, pos)
+                  : null,
             ),
           ),
         );
@@ -454,7 +465,7 @@ class PikoRichText extends StatelessWidget {
   }
 }
 
-class _MentionPill extends StatelessWidget {
+class _MentionPill extends StatefulWidget {
   const _MentionPill({
     required this.label,
     required this.color,
@@ -466,29 +477,41 @@ class _MentionPill extends StatelessWidget {
   final ValueChanged<Offset>? onTapDown;
 
   @override
+  State<_MentionPill> createState() => _MentionPillState();
+}
+
+class _MentionPillState extends State<_MentionPill> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final pill = Container(
       margin: const EdgeInsets.symmetric(horizontal: 1),
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.2),
+        color: widget.color.withValues(alpha: _hovered ? 0.34 : 0.2),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        label,
+        widget.label,
         style: TextStyle(
-          color: color.withValues(alpha: 0.96),
+          color: widget.color.withValues(alpha: 0.96),
           fontSize: 13,
           fontWeight: FontWeight.w600,
           height: 1.25,
+          decoration:
+              widget.onTapDown != null && _hovered ? TextDecoration.underline : null,
+          decorationColor: widget.color,
         ),
       ),
     );
-    if (onTapDown == null) return pill;
+    if (widget.onTapDown == null) return pill;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
-        onTapDown: (d) => onTapDown!(d.globalPosition),
+        onTapDown: (d) => widget.onTapDown!(d.globalPosition),
         child: pill,
       ),
     );

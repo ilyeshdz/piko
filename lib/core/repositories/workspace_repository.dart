@@ -60,6 +60,8 @@ abstract class WorkspaceRepository {
 
   Future<void> deleteMessage({required String messageId});
 
+  Future<void> setMessagePinned(String messageId, {required bool pinned});
+
   Future<void> toggleReaction({
     required String messageId,
     required String emoji,
@@ -294,6 +296,20 @@ class LiveYapinRepository implements WorkspaceRepository {
     await httpClient.restDelete(
       'messages',
       queryParameters: <String, dynamic>{'id': 'eq.$messageId'},
+    );
+  }
+
+  @override
+  Future<void> setMessagePinned(
+    String messageId, {
+    required bool pinned,
+  }) async {
+    await httpClient.rpc(
+      'pin_message',
+      params: <String, dynamic>{
+        'mid': messageId,
+        'pinned': pinned,
+      },
     );
   }
 
@@ -1845,6 +1861,24 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       list.removeWhere((m) => m.id == messageId);
     }
     _reactions.remove(messageId);
+  }
+
+  @override
+  Future<void> setMessagePinned(
+    String messageId, {
+    required bool pinned,
+  }) async {
+    final now = DateTime.now().toUtc();
+    for (final list in _messages.values) {
+      final idx = list.indexWhere((m) => m.id == messageId);
+      if (idx != -1) {
+        list[idx] = list[idx].copyWith(
+          pinnedAt: pinned ? now : null,
+          clearPinned: !pinned,
+        );
+        return;
+      }
+    }
   }
 
   @override

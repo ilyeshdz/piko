@@ -16,6 +16,7 @@ import '../workspace_state.dart';
 import 'channel_sidebar.dart';
 import 'chat_pane.dart';
 import 'member_list_pane.dart';
+import 'mention_popovers.dart';
 import 'message_formatters.dart';
 import 'profile_popover.dart';
 import 'quick_switcher_dialog.dart';
@@ -484,6 +485,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                 messageId: messageId,
                 channelId: channelId,
               ),
+              onTogglePin: (messageId, channelId) => controller.togglePinMessage(
+                messageId: messageId,
+                channelId: channelId,
+              ),
+              onSaveImage: controller.saveRemoteImage,
+              canManageMessages: state.activeServer?.ownerId ==
+                      state.currentUserId ||
+                  state.activeChannel?.isDm == true,
               onRetryMessage: controller.retryMessage,
               onDiscardMessage: controller.discardFailedMessage,
               onToggleReaction: (messageId, emoji) =>
@@ -507,6 +516,56 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               onDismissUnreadBanner: controller.dismissUnreadBanner,
               onAuthorTap: openMemberCard,
               onChannelMentionTap: (cid) => controller.selectChannel(cid),
+              onChannelMentionInfoTap: (cid, pos) {
+                final target =
+                    state.allChannels.where((c) => c.id == cid).firstOrNull;
+                if (target == null) return;
+                final srv = state.servers
+                    .where((s) => s.id == target.serverId)
+                    .firstOrNull;
+                showChannelInfoPopover(
+                  context: context,
+                  channel: target,
+                  isRules: srv?.rulesChannelId == target.id,
+                  anchor: pos,
+                  onJumpToChannel: () => controller.selectChannel(target.id),
+                );
+              },
+              onRoleMentionTap: (rid, pos) {
+                final sid =
+                    state.activeServerId ?? state.activeChannel?.serverId;
+                if (sid == null) return;
+                final role = (state.rolesByServer[sid] ?? const [])
+                    .where((r) => r.id == rid)
+                    .firstOrNull;
+                if (role == null) return;
+                final roleMap = state.memberRolesByServer[sid] ?? const {};
+                final members = <({
+                  String id,
+                  String name,
+                  String initials,
+                  String? avatarUrl,
+                  String? deco,
+                })>[];
+                for (final entry in roleMap.entries) {
+                  if (!entry.value.contains(rid)) continue;
+                  final profile = state.profiles[entry.key];
+                  members.add((
+                    id: entry.key,
+                    name: profile?.effectiveName ?? 'Unknown',
+                    initials: profile?.initials ?? '?',
+                    avatarUrl: profile?.avatarPath,
+                    deco: profile?.avatarDeco,
+                  ));
+                }
+                showRoleInfoPopover(
+                  context: context,
+                  role: role,
+                  members: members,
+                  anchor: pos,
+                  onTapMember: openMemberCard,
+                );
+              },
               onLinkTap: (url) =>
                   ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
               onPressButton: controller.pressMessageButton,
