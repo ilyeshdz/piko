@@ -51,14 +51,10 @@ enum UpdateInstallEligibility {
     UpdateInstallEligibility.supported => null,
     UpdateInstallEligibility.devBuild =>
       'Automatic in-place updates are disabled in development builds.',
-    UpdateInstallEligibility.translocated =>
-      'Move Piko.app into Applications and reopen it to enable automatic updates.',
-    UpdateInstallEligibility.readOnlyVolume =>
-      'Piko is running from a read-only volume. Copy it to Applications to update automatically.',
-    UpdateInstallEligibility.notWritable =>
-      'Piko does not have write permission to its install folder. Download the update manually.',
-    UpdateInstallEligibility.unsupportedPlatform =>
-      'In-place auto-updates are available on macOS, Windows, and Linux AppImage builds.',
+    UpdateInstallEligibility.translocated => 'Move Piko.app into Applications and reopen it to enable automatic updates.',
+    UpdateInstallEligibility.readOnlyVolume => 'Piko is running from a read-only volume. Copy it to Applications to update automatically.',
+    UpdateInstallEligibility.notWritable => 'Piko does not have write permission to its install folder. Download the update manually.',
+    UpdateInstallEligibility.unsupportedPlatform => 'In-place auto-updates are available on macOS, Windows, and Linux AppImage builds.',
   };
 }
 
@@ -310,7 +306,8 @@ class PikoUpdateRelease {
         if (key == null) continue;
 
         final shaFromDigest = _parseDigestSha256(map['digest']);
-        final sha = (checksumsByFile[name] ?? shaFromDigest ?? '').toLowerCase();
+        final sha = (checksumsByFile[name] ?? shaFromDigest ?? '')
+            .toLowerCase();
         final size = map['size'] is num ? (map['size'] as num).toInt() : 0;
         platforms[key] = PikoUpdateAsset(
           fileName: name,
@@ -387,11 +384,7 @@ class StagedUpdate {
 /// Result of checking GitHub Releases for an update.
 @immutable
 class UpdateFetchResult {
-  const UpdateFetchResult({
-    this.release,
-    this.etag,
-    this.notModified = false,
-  });
+  const UpdateFetchResult({this.release, this.etag, this.notModified = false});
 
   final PikoUpdateRelease? release;
   final String? etag;

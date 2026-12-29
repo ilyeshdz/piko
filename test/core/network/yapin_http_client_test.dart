@@ -61,10 +61,7 @@ void main() {
         adapter.requests[0].path,
         startsWith(YapinEndpoints.hetznerApiUrl),
       );
-      expect(
-        adapter.requests[1].path,
-        startsWith(YapinEndpoints.supabaseUrl),
-      );
+      expect(adapter.requests[1].path, startsWith(YapinEndpoints.supabaseUrl));
     });
 
     test('falls back from Hetzner API to Supabase on DioException', () async {
@@ -116,7 +113,10 @@ void main() {
       final data = await client.restGet('messages');
       expect(refreshCalls, 1);
       expect(data, isA<List<dynamic>>());
-      expect(adapter.requests[1].headers['Authorization'], 'Bearer fresh-token');
+      expect(
+        adapter.requests[1].headers['Authorization'],
+        'Bearer fresh-token',
+      );
     });
 
     test('triggers onMfaRequired on 403 aal2 error', () async {
@@ -146,42 +146,45 @@ void main() {
       expect(mfaTriggered, isTrue);
     });
 
-    test('executeWithLinkCheck calls /api/links/check and retries once', () async {
-      var attempts = 0;
-      final adapter = _QueueAdapter((opts) async {
-        if (opts.path.endsWith('/api/links/check')) {
-          return _json(200, <String, dynamic>{'ok': true});
-        }
-        return _json(200, <String, dynamic>{});
-      });
-      final dio = Dio(BaseOptions(validateStatus: (_) => true))
-        ..httpClientAdapter = adapter;
-
-      final client = YapinHttpClient(
-        dio: dio,
-        getAccessToken: () => 'tok',
-        refreshAccessToken: () async => null,
-      );
-
-      final out = await client.executeWithLinkCheck(
-        'ch-1',
-        'check https://example.com',
-        () async {
-          attempts++;
-          if (attempts == 1) {
-            throw const YapinApiException(
-              'Link check required',
-              hint: 'link_check',
-            );
+    test(
+      'executeWithLinkCheck calls /api/links/check and retries once',
+      () async {
+        var attempts = 0;
+        final adapter = _QueueAdapter((opts) async {
+          if (opts.path.endsWith('/api/links/check')) {
+            return _json(200, <String, dynamic>{'ok': true});
           }
-          return 'sent-ok';
-        },
-      );
+          return _json(200, <String, dynamic>{});
+        });
+        final dio = Dio(BaseOptions(validateStatus: (_) => true))
+          ..httpClientAdapter = adapter;
 
-      expect(out, 'sent-ok');
-      expect(attempts, 2);
-      expect(adapter.requests.single.path, contains('/api/links/check'));
-    });
+        final client = YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+        );
+
+        final out = await client.executeWithLinkCheck(
+          'ch-1',
+          'check https://example.com',
+          () async {
+            attempts++;
+            if (attempts == 1) {
+              throw const YapinApiException(
+                'Link check required',
+                hint: 'link_check',
+              );
+            }
+            return 'sent-ok';
+          },
+        );
+
+        expect(out, 'sent-ok');
+        expect(attempts, 2);
+        expect(adapter.requests.single.path, contains('/api/links/check'));
+      },
+    );
 
     test('executeWithLinkCheck throws link_blocked when rejected', () async {
       final adapter = _QueueAdapter(

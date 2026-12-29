@@ -10,8 +10,7 @@ import 'package:piko/features/workspace/widgets/voice_message_player.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('encodeWaveform produces valid URL-safe unpadded base64 matching Yapin regex',
-      () {
+  test('encodeWaveform produces valid URL-safe unpadded base64 matching Yapin regex', () {
     final samples = List<double>.generate(120, (i) => (i % 10) / 10.0);
     final encoded = encodeWaveform(samples, maxBars: 36);
     expect(RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(encoded), isTrue);
@@ -37,42 +36,44 @@ void main() {
     expect(msg.isImageAttachment, isFalse);
   });
 
-  testWidgets('PikoVoiceMessagePlayer renders waveform, duration, and triggers play',
-      (tester) async {
-    final calls = <String>[];
-    const channel = MethodChannel('dev.piko/media.test');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      calls.add(call.method);
-      return null;
-    });
-    final bridge = NativeMediaBridge(channel: channel);
-    addTearDown(() {
-      bridge.dispose();
+  testWidgets(
+    'PikoVoiceMessagePlayer renders waveform, duration, and triggers play',
+    (tester) async {
+      final calls = <String>[];
+      const channel = MethodChannel('dev.piko/media.test');
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-    });
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            return null;
+          });
+      final bridge = NativeMediaBridge(channel: channel);
+      addTearDown(() {
+        bridge.dispose();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: PikoTheme.forPreset(PikoThemePreset.oled),
-        home: Scaffold(
-          body: Center(
-            child: PikoVoiceMessagePlayer(
-              messageId: 'm-voice',
-              audioUrl: 'https://example.com/voice.m4a',
-              durationSecs: 12,
-              waveform: 'AQIDBAUGBwg',
-              bridge: bridge,
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: Scaffold(
+            body: Center(
+              child: PikoVoiceMessagePlayer(
+                messageId: 'm-voice',
+                audioUrl: 'https://example.com/voice.m4a',
+                durationSecs: 12,
+                waveform: 'AQIDBAUGBwg',
+                bridge: bridge,
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('0:12'), findsOneWidget);
-    await tester.tap(find.byIcon(LucideIcons.play));
-    await tester.pump();
-    expect(calls, contains('playAudio'));
-  });
+      expect(find.text('0:12'), findsOneWidget);
+      await tester.tap(find.byIcon(LucideIcons.play));
+      await tester.pump();
+      expect(calls, contains('playAudio'));
+    },
+  );
 }

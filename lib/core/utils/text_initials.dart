@@ -78,8 +78,10 @@ String firstGraphemeCluster(String text) {
 String extractInitials(String raw, {String fallback = '?', int maxCount = 2}) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return fallback;
-  final parts =
-      trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  final parts = trimmed
+      .split(RegExp(r'\s+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
   if (parts.isEmpty) return fallback;
   if (maxCount <= 1) {
     final first = firstGraphemeCluster(parts.first);

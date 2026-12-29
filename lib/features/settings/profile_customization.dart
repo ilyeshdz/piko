@@ -304,9 +304,7 @@ extension _ProfileCustomization on _SettingsModalState {
               child: ColoredBox(
                 color: context.pikoColors.sidebarBg,
                 child: entry.key.isEmpty
-                    ? const Center(
-                        child: Icon(LucideIcons.circleOff, size: 20),
-                      )
+                    ? const Center(child: Icon(LucideIcons.circleOff, size: 20))
                     : PikoProfileEffect(
                         value: entry.key,
                         unavailable: const Center(

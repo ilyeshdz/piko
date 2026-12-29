@@ -51,22 +51,23 @@ class YapinHttpClient {
     this.anonKey = YapinEndpoints.supabaseAnonKey,
     this.useHetznerProxy = true,
     bool Function()? useHetznerProxyGetter,
-  })  : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 15),
-                receiveTimeout: const Duration(seconds: 25),
-                validateStatus: (_) => true,
-              ),
-            ),
-        // ignore: prefer_initializing_formals
-        _getAccessToken = getAccessToken,
-        // ignore: prefer_initializing_formals
-        _refreshAccessToken = refreshAccessToken,
-        // ignore: prefer_initializing_formals
-        _onMfaRequired = onMfaRequired,
-        // ignore: prefer_initializing_formals
-        _useHetznerProxyGetter = useHetznerProxyGetter;
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 15),
+               receiveTimeout: const Duration(seconds: 25),
+               validateStatus: (_) => true,
+             ),
+           ),
+       // ignore: prefer_initializing_formals
+       _getAccessToken = getAccessToken,
+       // ignore: prefer_initializing_formals
+       _refreshAccessToken = refreshAccessToken,
+       // ignore: prefer_initializing_formals
+       _onMfaRequired = onMfaRequired,
+       // ignore: prefer_initializing_formals
+       _useHetznerProxyGetter = useHetznerProxyGetter;
 
   final Dio _dio;
   final AccessTokenGetter _getAccessToken;
@@ -88,9 +89,7 @@ class YapinHttpClient {
       method: 'POST',
       path: '/rest/v1/rpc/$functionName',
       body: params ?? const <String, dynamic>{},
-      extraHeaders: const <String, String>{
-        'Content-Profile': 'public',
-      },
+      extraHeaders: const <String, String>{'Content-Profile': 'public'},
     );
     return response.data;
   }
@@ -270,16 +269,13 @@ class YapinHttpClient {
       return await action();
     } on YapinApiException catch (err) {
       if (err.hint != 'link_check') rethrow;
-      final check = await webApiPost(
-        '/api/links/check',
-        <String, dynamic>{
-          'channelId': channelId,
-          'content': content,
-        },
-      );
+      final check = await webApiPost('/api/links/check', <String, dynamic>{
+        'channelId': channelId,
+        'content': content,
+      });
       if (check['ok'] != true) {
-        final msg = (check['error'] as String?) ??
-            "Links to that site aren't allowed.";
+        final msg =
+            (check['error'] as String?) ?? "Links to that site aren't allowed.";
         throw YapinApiException(msg, code: 'link_blocked');
       }
       return action();
@@ -363,7 +359,9 @@ class YapinHttpClient {
   }) async {
     final token = _getAccessToken();
     var response = await execute(token);
-    if (token != null && token.isNotEmpty && _isUnauthorizedResponse(response)) {
+    if (token != null &&
+        token.isNotEmpty &&
+        _isUnauthorizedResponse(response)) {
       final refreshedToken = await _refreshAccessToken();
       if (refreshedToken != null && refreshedToken.isNotEmpty) {
         response = await execute(refreshedToken);
@@ -410,7 +408,8 @@ class YapinHttpClient {
     }
 
     final bodyText = _stringifyBody(data);
-    final requiresMfa = checkMfa &&
+    final requiresMfa =
+        checkMfa &&
         status == 403 &&
         bodyText.contains('Finish signing in with your 2FA code');
 

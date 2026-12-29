@@ -14,20 +14,14 @@ sealed class RealtimeEvent {
 }
 
 class RtAuthAck extends RealtimeEvent {
-  const RtAuthAck({
-    required this.ok,
-    this.capabilities = const <String>{},
-  });
+  const RtAuthAck({required this.ok, this.capabilities = const <String>{}});
 
   final bool ok;
   final Set<String> capabilities;
 }
 
 class RtSubscribed extends RealtimeEvent {
-  const RtSubscribed({
-    required this.ok,
-    this.retry = const <String>[],
-  });
+  const RtSubscribed({required this.ok, this.retry = const <String>[]});
 
   final List<String> ok;
   final List<String> retry;
@@ -112,10 +106,7 @@ class RtServerOrChannelEvent extends RealtimeEvent {
 }
 
 class RtUnknownEvent extends RealtimeEvent {
-  const RtUnknownEvent({
-    required this.type,
-    required this.raw,
-  });
+  const RtUnknownEvent({required this.type, required this.raw});
 
   final String type;
   final Map<String, dynamic> raw;

@@ -78,10 +78,7 @@ List<InlineSpan> parseInlineMessageSpans(
   for (final match in pattern.allMatches(text)) {
     if (match.start > cursor) {
       spans.add(
-        TextSpan(
-          text: text.substring(cursor, match.start),
-          style: baseStyle,
-        ),
+        TextSpan(text: text.substring(cursor, match.start), style: baseStyle),
       );
     }
 
@@ -97,10 +94,7 @@ List<InlineSpan> parseInlineMessageSpans(
         token.endsWith('**') &&
         token.length > 4) {
       spans.add(
-        TextSpan(
-          text: token.substring(2, token.length - 2),
-          style: boldStyle,
-        ),
+        TextSpan(text: token.substring(2, token.length - 2), style: boldStyle),
       );
     } else {
       spans.add(TextSpan(text: token, style: baseStyle));

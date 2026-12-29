@@ -63,20 +63,22 @@ class PermissionMeta {
 
 /// Grouped permission metadata used by the role editor UI.
 const List<({String title, List<PermissionMeta> permissions})>
-    kPermissionGroups = <({String title, List<PermissionMeta> permissions})>[
+kPermissionGroups = <({String title, List<PermissionMeta> permissions})>[
   (
     title: 'General Server Permissions',
     permissions: <PermissionMeta>[
       PermissionMeta(
         key: 'administrator',
         label: 'Administrator',
-        description: 'Grants every server permission and bypasses restrictions.',
+        description:
+            'Grants every server permission and bypasses restrictions.',
         dangerous: true,
       ),
       PermissionMeta(
         key: 'manage_server',
         label: 'Manage Server',
-        description: 'Edit server name, description, invites, and verification.',
+        description:
+            'Edit server name, description, invites, and verification.',
       ),
       PermissionMeta(
         key: 'manage_channels',

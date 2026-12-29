@@ -34,19 +34,14 @@ class PikoWindowTitleBar extends StatelessWidget {
       onDoubleTap: () => onDoubleTapZoom?.call(),
       child: Container(
         height: isMacOS ? 36 : 32,
-        padding: EdgeInsets.only(
-          left: isMacOS ? 78 : 14,
-          right: 16,
-        ),
+        padding: EdgeInsets.only(left: isMacOS ? 78 : 14, right: 16),
         decoration: BoxDecoration(
           color: colors.titlebarBg,
           border: Border(bottom: BorderSide(color: colors.border)),
         ),
         child: Row(
           children: <Widget>[
-            Expanded(
-              child: center ?? const SizedBox.shrink(),
-            ),
+            Expanded(child: center ?? const SizedBox.shrink()),
             if (trailing != null) ...<Widget>[
               trailing!,
               const SizedBox(width: 8),

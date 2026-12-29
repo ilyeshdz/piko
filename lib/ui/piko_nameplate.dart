@@ -109,7 +109,8 @@ class _PikoNameplateState extends State<PikoNameplate> {
         ? YapinMediaUrlBuilder.resolve('avatars', path)
         : null;
 
-    final base = widget.scrimColor ??
+    final base =
+        widget.scrimColor ??
         (widget.selected ? colors.activeItemBg : colors.sidebarBg);
     final isLight = base.computeLuminance() > 0.5;
     final scrimColors = isLight

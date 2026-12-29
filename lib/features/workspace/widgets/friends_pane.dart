@@ -136,7 +136,8 @@ class _FriendsPaneState extends State<FriendsPane> {
                         _FriendTabChip(
                           label: 'Online',
                           selected: _tab == _FriendsTab.online,
-                          onTap: () => setState(() => _tab = _FriendsTab.online),
+                          onTap: () =>
+                              setState(() => _tab = _FriendsTab.online),
                         ),
                         const SizedBox(width: 6),
                         _FriendTabChip(
@@ -584,7 +585,10 @@ class _FriendRowState extends State<_FriendRow> {
             children: <Widget>[
               PikoAvatar(
                 initials: p?.initials ?? '?',
-                imageUrl: YapinMediaUrlBuilder.resolve('avatars', p?.avatarPath),
+                imageUrl: YapinMediaUrlBuilder.resolve(
+                  'avatars',
+                  p?.avatarPath,
+                ),
                 radius: 17,
                 tint: parseHexColor(p?.accentColor),
                 decoration: p?.avatarDeco,

@@ -114,7 +114,8 @@ void main() {
     expect(
       violations,
       isEmpty,
-      reason: 'Use package:material_ui/material_ui.dart instead of '
+      reason:
+          'Use package:material_ui/material_ui.dart instead of '
           'package:flutter/material.dart: $violations',
     );
   });
@@ -142,16 +143,18 @@ void main() {
       'Dialog': RegExp(r'(?<![A-Za-z0-9_])Dialog\s*\('),
       'showDialog': RegExp(r'(?<![A-Za-z0-9_])showDialog\b'),
       'showGeneralDialog': RegExp(r'(?<![A-Za-z0-9_])showGeneralDialog\b'),
-      'showModalBottomSheet':
-          RegExp(r'(?<![A-Za-z0-9_])showModalBottomSheet\b'),
+      'showModalBottomSheet': RegExp(
+        r'(?<![A-Za-z0-9_])showModalBottomSheet\b',
+      ),
       'showBottomSheet': RegExp(r'(?<![A-Za-z0-9_])showBottomSheet\b'),
       'ElevatedButton': RegExp(r'(?<![A-Za-z0-9_])ElevatedButton\b'),
       'FilledButton': RegExp(r'(?<![A-Za-z0-9_])FilledButton\b'),
       'OutlinedButton': RegExp(r'(?<![A-Za-z0-9_])OutlinedButton\b'),
       'TextButton': RegExp(r'(?<![A-Za-z0-9_])TextButton\b'),
       'MaterialButton': RegExp(r'(?<![A-Za-z0-9_])MaterialButton\b'),
-      'FloatingActionButton':
-          RegExp(r'(?<![A-Za-z0-9_])FloatingActionButton\b'),
+      'FloatingActionButton': RegExp(
+        r'(?<![A-Za-z0-9_])FloatingActionButton\b',
+      ),
       'IconButton': RegExp(r'(?<![A-Za-z0-9_])IconButton\b'),
       'TextField': RegExp(r'(?<![A-Za-z0-9_])TextField\s*\('),
       'TextFormField': RegExp(r'(?<![A-Za-z0-9_])TextFormField\s*\('),
@@ -162,17 +165,20 @@ void main() {
       'Radio': RegExp(r'(?<![A-Za-z0-9_])Radio\s*\('),
       'RadioListTile': RegExp(r'(?<![A-Za-z0-9_])RadioListTile\b'),
       'DropdownButton': RegExp(r'(?<![A-Za-z0-9_])DropdownButton\b'),
-      'DropdownButtonFormField':
-          RegExp(r'(?<![A-Za-z0-9_])DropdownButtonFormField\b'),
+      'DropdownButtonFormField': RegExp(
+        r'(?<![A-Za-z0-9_])DropdownButtonFormField\b',
+      ),
       'DropdownMenu': RegExp(r'(?<![A-Za-z0-9_])DropdownMenu\b'),
       'PopupMenuButton': RegExp(r'(?<![A-Za-z0-9_])PopupMenuButton\b'),
       'Tooltip': RegExp(r'(?<![A-Za-z0-9_])Tooltip\s*\('),
       'SnackBar': RegExp(r'(?<![A-Za-z0-9_])SnackBar\b'),
       'ScaffoldMessenger': RegExp(r'(?<![A-Za-z0-9_])ScaffoldMessenger\b'),
-      'CircularProgressIndicator':
-          RegExp(r'(?<![A-Za-z0-9_])CircularProgressIndicator\s*\('),
-      'LinearProgressIndicator':
-          RegExp(r'(?<![A-Za-z0-9_])LinearProgressIndicator\s*\('),
+      'CircularProgressIndicator': RegExp(
+        r'(?<![A-Za-z0-9_])CircularProgressIndicator\s*\(',
+      ),
+      'LinearProgressIndicator': RegExp(
+        r'(?<![A-Za-z0-9_])LinearProgressIndicator\s*\(',
+      ),
       'CircleAvatar': RegExp(r'(?<![A-Za-z0-9_])CircleAvatar\s*\('),
       'Chip': RegExp(r'(?<![A-Za-z0-9_])Chip\s*\('),
       'ActionChip': RegExp(r'(?<![A-Za-z0-9_])ActionChip\s*\('),
@@ -196,7 +202,8 @@ void main() {
     expect(
       violations,
       isEmpty,
-      reason: 'Use Piko* components from lib/ui/piko_ui.dart instead of raw '
+      reason:
+          'Use Piko* components from lib/ui/piko_ui.dart instead of raw '
           'Material primitives or ad-hoc shadows:\n${violations.join('\n')}',
     );
   });
@@ -219,13 +226,15 @@ void main() {
     );
   });
 
-  test('lib/ui/piko_dropdown.dart uses Piko popover menu, not PopupMenuButton',
-      () {
-    final stripped = _stripCommentsAndStrings(
-      File('lib/ui/piko_dropdown.dart').readAsStringSync(),
-    );
-    expect(stripped.contains('PopupMenuButton'), isFalse);
-  });
+  test(
+    'lib/ui/piko_dropdown.dart uses Piko popover menu, not PopupMenuButton',
+    () {
+      final stripped = _stripCommentsAndStrings(
+        File('lib/ui/piko_dropdown.dart').readAsStringSync(),
+      );
+      expect(stripped.contains('PopupMenuButton'), isFalse);
+    },
+  );
 
   test('lib/core/ never imports lib/ui/ or lib/features/', () {
     final violations = <String>[];

@@ -79,40 +79,43 @@ void main() {
       );
     });
 
-    test('signInWithUsername calls /api/login then fetches /auth/v1/user', () async {
-      final adapter = _MockAdapter((opts) {
-        if (opts.path.endsWith('/api/login')) {
-          return _json(200, <String, dynamic>{
-            'access_token': _jwt('u-name'),
-            'refresh_token': 'ref-name',
-          });
-        }
-        if (opts.path.endsWith('/auth/v1/user')) {
-          return _json(200, <String, dynamic>{
-            'id': 'u-name',
-            'email': 'name@yapin.gg',
-          });
-        }
-        return _json(404, <String, dynamic>{'error': 'not found'});
-      });
-      final dio = Dio(BaseOptions(validateStatus: (_) => true))
-        ..httpClientAdapter = adapter;
-      final client = YapinAuthClient(dio: dio);
+    test(
+      'signInWithUsername calls /api/login then fetches /auth/v1/user',
+      () async {
+        final adapter = _MockAdapter((opts) {
+          if (opts.path.endsWith('/api/login')) {
+            return _json(200, <String, dynamic>{
+              'access_token': _jwt('u-name'),
+              'refresh_token': 'ref-name',
+            });
+          }
+          if (opts.path.endsWith('/auth/v1/user')) {
+            return _json(200, <String, dynamic>{
+              'id': 'u-name',
+              'email': 'name@yapin.gg',
+            });
+          }
+          return _json(404, <String, dynamic>{'error': 'not found'});
+        });
+        final dio = Dio(BaseOptions(validateStatus: (_) => true))
+          ..httpClientAdapter = adapter;
+        final client = YapinAuthClient(dio: dio);
 
-      final session = await client.signInWithUsername(
-        username: 'alex',
-        password: 'pw',
-      );
+        final session = await client.signInWithUsername(
+          username: 'alex',
+          password: 'pw',
+        );
 
-      expect(session.user.id, 'u-name');
-      expect(session.refreshToken, 'ref-name');
-      expect(adapter.requests, hasLength(2));
-      expect(adapter.requests[0].path, contains('/api/login'));
-      expect(
-        adapter.requests[1].headers['Authorization'],
-        'Bearer ${session.accessToken}',
-      );
-    });
+        expect(session.user.id, 'u-name');
+        expect(session.refreshToken, 'ref-name');
+        expect(adapter.requests, hasLength(2));
+        expect(adapter.requests[0].path, contains('/api/login'));
+        expect(
+          adapter.requests[1].headers['Authorization'],
+          'Bearer ${session.accessToken}',
+        );
+      },
+    );
 
     test('detects captcha-required error on 400 response', () async {
       final adapter = _MockAdapter(

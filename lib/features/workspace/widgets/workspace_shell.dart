@@ -678,8 +678,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           canInviteServer: (sid) =>
                               state.hasPermission(sid, 'create_invite'),
                           canOpenServerSettings: state.canOpenServerSettings,
-                          eventsEnabledForServer: (sid) => state.isDemo || state.isFeatureFlagEnabled('server_events', serverId: sid),
-                          canChangeServerNickname: (sid) => state.hasPermission(sid, 'change_nickname'),
+                          eventsEnabledForServer: (sid) =>
+                              state.isDemo ||
+                              state.isFeatureFlagEnabled(
+                                'server_events',
+                                serverId: sid,
+                              ),
+                          canChangeServerNickname: (sid) =>
+                              state.hasPermission(sid, 'change_nickname'),
                           onSelectDms: () => controller.selectServer(null),
                           onSelectDmChannel: (cid) =>
                               controller.selectChannel(cid),
@@ -745,6 +751,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                             onLeaveServer: controller.leaveServer,
                             developerMode: settings.developerMode,
                             showingFriendsView: isFriendsView,
+                            onSelectExploreSection:
+                                controller.selectExploreSection,
                             onSelectFriends: controller.selectFriendsView,
                             onCreateGroup: openCreateGroupDialog,
                             onOpenSavedNotes: controller.openSavedNotes,
@@ -772,6 +780,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             child: RepaintBoundary(
               child: isDiscoverView
                   ? ServerDiscoveryPane(
+                      section: state.exploreSection,
                       servers: state.discoverableServers,
                       loading: state.isLoadingDiscover,
                       query: state.discoverQuery,
@@ -780,6 +789,22 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       onRefresh: () => controller.loadDiscoverableServers(
                         query: state.discoverQuery,
                       ),
+                      bots: state.discoverableBots,
+                      loadingBots: state.isLoadingDiscoverBots,
+                      onLoadBots: (query, category, sort) =>
+                          controller.loadDiscoverableBots(
+                            query: query,
+                            category: category,
+                            sort: sort,
+                          ),
+                      onBotQueryChanged: (query, category, sort) =>
+                          controller.setDiscoverBotQuery(
+                            query,
+                            category: category,
+                            sort: sort,
+                          ),
+                      onLoadBotTargets: controller.fetchBotAddTargets,
+                      onAddBot: controller.addCommunityBot,
                     )
                   : isFriendsView
                   ? FriendsPane(

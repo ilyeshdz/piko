@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:uuid/uuid.dart';
 
 import '../models/bootstrap_payload.dart';
+import '../models/bot.dart';
 import '../models/channel.dart';
 import '../models/command.dart';
 import '../models/emoji.dart';
@@ -197,6 +198,24 @@ abstract class WorkspaceRepository {
   Future<String> joinServerByInvite(String code);
   Future<YapinServer?> fetchPublicServerById(String serverId);
   Future<List<YapinServer>> fetchDiscoverableServers({String query = ''});
+  Future<List<YapinCommunityBot>> fetchCommunityBots({
+    String query = '',
+    String category = '',
+    String sort = 'popular',
+    int offset = 0,
+  });
+  Future<List<YapinBotServerTarget>> fetchBotAddTargets(String botId);
+  Future<void> addCommunityBot({
+    required String botId,
+    required String serverId,
+  });
+  Future<List<YapinServerBot>> fetchServerBots(String serverId);
+  Future<void> setServerBot(
+    String serverId,
+    String bot,
+    bool enabled,
+    Map<String, dynamic> config,
+  );
   Future<YapinServer> createServer({
     required String name,
     String description = '',
@@ -697,7 +716,9 @@ class LiveYapinRepository implements WorkspaceRepository {
         },
       );
       if (rows is! List) {
-        throw const FormatException('Unexpected community cosmetics directory.');
+        throw const FormatException(
+          'Unexpected community cosmetics directory.',
+        );
       }
       for (final row in rows.whereType<Map>()) {
         final path = row['path'];
@@ -1436,6 +1457,96 @@ class LiveYapinRepository implements WorkspaceRepository {
         .map((row) => YapinServer.fromJson(Map<String, dynamic>.from(row)))
         .where((server) => server.id.isNotEmpty && joinedIds.add(server.id))
         .toList();
+  }
+
+  @override
+  Future<List<YapinCommunityBot>> fetchCommunityBots({
+    String query = '',
+    String category = '',
+    String sort = 'popular',
+    int offset = 0,
+  }) async {
+    final raw = await httpClient.rpc(
+      'public_bots',
+      params: <String, dynamic>{
+        'q': query.trim().isEmpty ? null : query.trim(),
+        'cat': category.isEmpty ? null : category,
+        'sort': sort,
+        'lim': 60,
+        'off': offset,
+      },
+    );
+    if (raw is! List) return const <YapinCommunityBot>[];
+    return raw
+        .whereType<Map>()
+        .map(
+          (row) => YapinCommunityBot.fromJson(Map<String, dynamic>.from(row)),
+        )
+        .where((bot) => bot.id.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<List<YapinBotServerTarget>> fetchBotAddTargets(String botId) async {
+    final raw = await httpClient.rpc(
+      'bot_add_targets',
+      params: <String, dynamic>{'bid': botId},
+    );
+    if (raw is! List) return const <YapinBotServerTarget>[];
+    return raw
+        .whereType<Map>()
+        .map(
+          (row) =>
+              YapinBotServerTarget.fromJson(Map<String, dynamic>.from(row)),
+        )
+        .where((target) => target.id.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<void> addCommunityBot({
+    required String botId,
+    required String serverId,
+  }) async {
+    await httpClient.rpc(
+      'bot_add_to_server',
+      params: <String, dynamic>{'bid': botId, 'sid': serverId},
+    );
+  }
+
+  @override
+  Future<List<YapinServerBot>> fetchServerBots(String serverId) async {
+    final raw = await httpClient.restGet(
+      'server_bots',
+      queryParameters: <String, dynamic>{
+        'select': 'bot,enabled,config',
+        'server_id': 'eq.$serverId',
+      },
+    );
+    if (raw is! List) return const <YapinServerBot>[];
+    return raw
+        .whereType<Map>()
+        .map((row) => YapinServerBot.fromJson(Map<String, dynamic>.from(row)))
+        .where((bot) => bot.bot.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<void> setServerBot(
+    String serverId,
+    String bot,
+    bool enabled,
+    Map<String, dynamic> config,
+  ) async {
+    await httpClient.rpc(
+      'set_server_bot',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'p_bot': bot,
+        'p_enabled': enabled,
+        'p_config': config,
+      },
+    );
   }
 
   @override
@@ -2312,6 +2423,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       <String, List<YapinInteractionReply>>{};
   final Map<String, Map<String, dynamic>> _serverEvents = {};
   final Map<String, Map<String, dynamic>> _serverOnboarding = {};
+  final Map<String, Set<String>> _demoCommunityBotIdsByServer = {};
+  final Map<String, Map<String, YapinServerBot>> _demoServerBotsByServer = {};
   final Map<String, List<YapinServerBan>> _bans =
       <String, List<YapinServerBan>>{};
   final Map<String, List<YapinServerTimeout>> _timeouts =
@@ -3868,6 +3981,99 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           server.name.toLowerCase().contains(query.trim().toLowerCase()))
         server,
   ];
+
+  @override
+  Future<List<YapinCommunityBot>> fetchCommunityBots({
+    String query = '',
+    String category = '',
+    String sort = 'popular',
+    int offset = 0,
+  }) async {
+    const bots = <YapinCommunityBot>[
+      YapinCommunityBot(
+        id: 'demo-bot-moderator',
+        name: 'Modmate',
+        ownerName: 'Piko Team',
+        description: 'A tidy moderation and audit companion.',
+        category: 'Moderation',
+        serverCount: 128,
+      ),
+      YapinCommunityBot(
+        id: 'demo-bot-party',
+        name: 'Party Pal',
+        ownerName: 'Community Labs',
+        description: 'Games and little moments for your community.',
+        category: 'Fun',
+        serverCount: 74,
+      ),
+    ];
+    final q = query.trim().toLowerCase();
+    return bots
+        .where((bot) => category.isEmpty || bot.category == category)
+        .where(
+          (bot) =>
+              q.isEmpty ||
+              '${bot.name} ${bot.description} ${bot.ownerName}'
+                  .toLowerCase()
+                  .contains(q),
+        )
+        .skip(offset)
+        .take(60)
+        .toList();
+  }
+
+  @override
+  Future<List<YapinBotServerTarget>> fetchBotAddTargets(String botId) async =>
+      _demoDiscoverableServers
+          .where((server) => server.ownerId == demoUserId)
+          .map(
+            (server) => YapinBotServerTarget(
+              id: server.id,
+              name: server.name,
+              added:
+                  _demoCommunityBotIdsByServer[server.id]?.contains(botId) ??
+                  false,
+            ),
+          )
+          .toList();
+
+  @override
+  Future<void> addCommunityBot({
+    required String botId,
+    required String serverId,
+  }) async {
+    final server = _demoDiscoverableServers
+        .where((item) => item.id == serverId && item.ownerId == demoUserId)
+        .firstOrNull;
+    if (server == null) {
+      throw StateError('Manage Server permission is required.');
+    }
+    _demoCommunityBotIdsByServer
+        .putIfAbsent(serverId, () => <String>{})
+        .add(botId);
+  }
+
+  @override
+  Future<List<YapinServerBot>> fetchServerBots(String serverId) async =>
+      (_demoServerBotsByServer[serverId]?.values ?? const <YapinServerBot>[])
+          .toList();
+
+  @override
+  Future<void> setServerBot(
+    String serverId,
+    String bot,
+    bool enabled,
+    Map<String, dynamic> config,
+  ) async {
+    _demoServerBotsByServer.putIfAbsent(
+      serverId,
+      () => <String, YapinServerBot>{},
+    )[bot] = YapinServerBot(
+      bot: bot,
+      enabled: enabled,
+      config: Map<String, dynamic>.from(config),
+    );
+  }
 
   final List<YapinServer> _demoDiscoverableServers = <YapinServer>[
     const YapinServer(

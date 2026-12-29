@@ -87,7 +87,7 @@ class SharedPrefsSessionStorage implements SessionStorage {
 /// Pure in-memory [SessionStorage] implementation for unit and widget tests.
 class InMemorySessionStorage implements SessionStorage {
   InMemorySessionStorage({YapinSession? initialSession, this._deviceId})
-      : _session = initialSession;
+    : _session = initialSession;
 
   YapinSession? _session;
   String? _deviceId;

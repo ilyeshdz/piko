@@ -16,7 +16,12 @@ void main() {
 
   test('owner holds every permission regardless of roles', () {
     expect(
-      hasServerPermission(server, const <YapinRole>[], 'u-owner', 'ban_members'),
+      hasServerPermission(
+        server,
+        const <YapinRole>[],
+        'u-owner',
+        'ban_members',
+      ),
       isTrue,
     );
     expect(
@@ -34,118 +39,127 @@ void main() {
     );
   });
 
-  test('everyone_perms allows basic perms by default and denies explicit false',
-      () {
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[],
-        'u-member',
-        'send_messages',
-      ),
-      isTrue,
-    );
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[],
-        'u-member',
-        'attach_files',
-      ),
-      isFalse,
-    );
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[],
-        'u-member',
-        'kick_members',
-      ),
-      isFalse,
-    );
-    expect(
-      canOpenServerSettings(server, const <YapinRole>[], 'u-member'),
-      isFalse,
-    );
-  });
+  test(
+    'everyone_perms allows basic perms by default and denies explicit false',
+    () {
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[],
+          'u-member',
+          'send_messages',
+        ),
+        isTrue,
+      );
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[],
+          'u-member',
+          'attach_files',
+        ),
+        isFalse,
+      );
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[],
+          'u-member',
+          'kick_members',
+        ),
+        isFalse,
+      );
+      expect(
+        canOpenServerSettings(server, const <YapinRole>[], 'u-member'),
+        isFalse,
+      );
+    },
+  );
 
-  test('legacy manage_server, manage_messages, and administrator flags work',
-      () {
-    const adminRole = YapinRole(
-      id: 'r-admin',
-      serverId: 's-1',
-      name: 'Admin',
-      position: 30,
-      perms: <String, dynamic>{'administrator': true},
-    );
-    const modRole = YapinRole(
-      id: 'r-mod',
-      serverId: 's-1',
-      name: 'Mod',
-      position: 20,
-      manageMessages: true,
-    );
-    const srvRole = YapinRole(
-      id: 'r-srv',
-      serverId: 's-1',
-      name: 'Manager',
-      position: 15,
-      manageServer: true,
-    );
+  test(
+    'legacy manage_server, manage_messages, and administrator flags work',
+    () {
+      const adminRole = YapinRole(
+        id: 'r-admin',
+        serverId: 's-1',
+        name: 'Admin',
+        position: 30,
+        perms: <String, dynamic>{'administrator': true},
+      );
+      const modRole = YapinRole(
+        id: 'r-mod',
+        serverId: 's-1',
+        name: 'Mod',
+        position: 20,
+        manageMessages: true,
+      );
+      const srvRole = YapinRole(
+        id: 'r-srv',
+        serverId: 's-1',
+        name: 'Manager',
+        position: 15,
+        manageServer: true,
+      );
 
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[adminRole],
-        'u-a',
-        'view_audit_log',
-      ),
-      isTrue,
-    );
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[modRole],
-        'u-m',
-        'manage_messages',
-      ),
-      isTrue,
-    );
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[modRole],
-        'u-m',
-        'ban_members',
-      ),
-      isFalse,
-    );
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[srvRole],
-        'u-s',
-        'kick_members',
-      ),
-      isTrue,
-    );
-    expect(
-      hasServerPermission(
-        server,
-        const <YapinRole>[srvRole],
-        'u-s',
-        'manage_roles',
-      ),
-      isTrue,
-    );
-    expect(
-      canOpenServerSettings(server, const <YapinRole>[srvRole], 'u-s'),
-      isTrue,
-    );
-  });
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[adminRole],
+          'u-a',
+          'view_audit_log',
+        ),
+        isTrue,
+      );
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[modRole],
+          'u-m',
+          'manage_messages',
+        ),
+        isTrue,
+      );
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[modRole],
+          'u-m',
+          'ban_members',
+        ),
+        isFalse,
+      );
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[srvRole],
+          'u-s',
+          'kick_members',
+        ),
+        isTrue,
+      );
+      expect(
+        hasServerPermission(
+          server,
+          const <YapinRole>[srvRole],
+          'u-s',
+          'manage_roles',
+        ),
+        isTrue,
+      );
+      expect(
+        canOpenServerSettings(server, const <YapinRole>[srvRole], 'u-s'),
+        isTrue,
+      );
+    },
+  );
 
   test('outranksMember enforces owner immunity and role hierarchy', () {
-    const high = YapinRole(id: 'r-1', serverId: 's-1', name: 'High', position: 20);
+    const high = YapinRole(
+      id: 'r-1',
+      serverId: 's-1',
+      name: 'High',
+      position: 20,
+    );
     const low = YapinRole(id: 'r-2', serverId: 's-1', name: 'Low', position: 5);
 
     expect(
@@ -249,34 +263,30 @@ void main() {
 
     test('read_only allows owner, admin, manage_server, and postRoles', () {
       expect(
-        canSendMessagesInChannel(rulesServer, announcements, const [], 'u-owner'),
-        isTrue,
-      );
-      expect(
         canSendMessagesInChannel(
           rulesServer,
           announcements,
-          const [adminRole],
-          'u-admin',
+          const [],
+          'u-owner',
         ),
         isTrue,
       );
       expect(
-        canSendMessagesInChannel(
-          rulesServer,
-          announcements,
-          const [managerRole],
-          'u-mgr',
-        ),
+        canSendMessagesInChannel(rulesServer, announcements, const [
+          adminRole,
+        ], 'u-admin'),
         isTrue,
       );
       expect(
-        canSendMessagesInChannel(
-          rulesServer,
-          announcements,
-          const [announcerRole],
-          'u-ann',
-        ),
+        canSendMessagesInChannel(rulesServer, announcements, const [
+          managerRole,
+        ], 'u-mgr'),
+        isTrue,
+      );
+      expect(
+        canSendMessagesInChannel(rulesServer, announcements, const [
+          announcerRole,
+        ], 'u-ann'),
         isTrue,
       );
       expect(
@@ -325,21 +335,15 @@ void main() {
         isFalse,
       );
       expect(
-        canSendMessagesInChannel(
-          restrictedServer,
-          announcements,
-          const [managerRole],
-          'u-mgr',
-        ),
+        canSendMessagesInChannel(restrictedServer, announcements, const [
+          managerRole,
+        ], 'u-mgr'),
         isTrue,
       );
       expect(
-        canSendMessagesInChannel(
-          restrictedServer,
-          announcements,
-          const [announcerRole],
-          'u-ann',
-        ),
+        canSendMessagesInChannel(restrictedServer, announcements, const [
+          announcerRole,
+        ], 'u-ann'),
         isTrue,
       );
     });
@@ -418,16 +422,15 @@ void main() {
         isFalse,
       );
       expect(
-        canViewChannel(
-          rulesServer,
-          privateChannel,
-          const [announcerRole],
-          'u-ann',
-        ),
+        canViewChannel(rulesServer, privateChannel, const [
+          announcerRole,
+        ], 'u-ann'),
         isTrue,
       );
       expect(
-        canViewChannel(rulesServer, privateChannel, const [adminRole], 'u-admin'),
+        canViewChannel(rulesServer, privateChannel, const [
+          adminRole,
+        ], 'u-admin'),
         isTrue,
       );
       expect(

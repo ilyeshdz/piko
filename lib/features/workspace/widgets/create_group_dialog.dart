@@ -179,9 +179,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
       subtitle: subtitle,
       maxWidth: 460,
       scrollable: false,
-      content: isStepOne
-          ? _buildStepOne(colors)
-          : _buildStepTwo(colors),
+      content: isStepOne ? _buildStepOne(colors) : _buildStepTwo(colors),
       actions: isStepOne
           ? <Widget>[
               PikoButton(
@@ -472,7 +470,10 @@ class _SelectableFriendRowState extends State<_SelectableFriendRow> {
             children: <Widget>[
               PikoAvatar(
                 initials: p?.initials ?? '?',
-                imageUrl: YapinMediaUrlBuilder.resolve('avatars', p?.avatarPath),
+                imageUrl: YapinMediaUrlBuilder.resolve(
+                  'avatars',
+                  p?.avatarPath,
+                ),
                 radius: 16,
                 tint: parseHexColor(p?.accentColor),
                 decoration: p?.avatarDeco,

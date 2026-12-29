@@ -5,8 +5,7 @@ import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/profile.dart';
 
 void main() {
-  test('PikoCacheStore persists profiles, emojis, and bootstrap snapshots to disk and clears cleanly',
-      () async {
+  test('PikoCacheStore persists profiles, emojis, and bootstrap snapshots to disk and clears cleanly', () async {
     final tempDir = await Directory.systemTemp.createTemp('piko_cache_test_');
     addTearDown(() async {
       if (await tempDir.exists()) {
@@ -94,7 +93,9 @@ void main() {
       isMacOS: false,
       isLinux: false,
       isWindows: true,
-      env: const <String, String>{'LOCALAPPDATA': r'C:\Users\dev\AppData\Local'},
+      env: const <String, String>{
+        'LOCALAPPDATA': r'C:\Users\dev\AppData\Local',
+      },
     );
     expect(winLocal?.path, r'C:\Users\dev\AppData\Local\Piko\cache');
 
@@ -126,27 +127,29 @@ void main() {
     expect(linuxXdg?.path, '/tmp/xdg/piko');
   });
 
-  test('concurrent putProfiles writes remain valid JSON without corruption',
-      () async {
-    final tempDir = await Directory.systemTemp.createTemp('piko_cache_race_');
-    addTearDown(() async {
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
-      }
-    });
+  test(
+    'concurrent putProfiles writes remain valid JSON without corruption',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('piko_cache_race_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
 
-    final store = PikoCacheStore(directory: tempDir);
-    await Future.wait(
-      List<Future<void>>.generate(
-        10,
-        (i) => store.putProfiles(<YapinProfile>[
-          YapinProfile(id: 'u-$i', username: 'user_$i'),
-        ]),
-      ),
-    );
+      final store = PikoCacheStore(directory: tempDir);
+      await Future.wait(
+        List<Future<void>>.generate(
+          10,
+          (i) => store.putProfiles(<YapinProfile>[
+            YapinProfile(id: 'u-$i', username: 'user_$i'),
+          ]),
+        ),
+      );
 
-    final reopened = PikoCacheStore(directory: tempDir);
-    final loaded = await reopened.getCachedProfiles();
-    expect(loaded.length, 10);
-  });
+      final reopened = PikoCacheStore(directory: tempDir);
+      final loaded = await reopened.getCachedProfiles();
+      expect(loaded.length, 10);
+    },
+  );
 }

@@ -119,31 +119,34 @@ void main() {
     },
   );
 
-  test('captures session from direct map payload with allowed origin', () async {
-    final calls = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          calls.add(call.method);
-          return call.method == 'openAuthWindow' ? true : null;
-        });
+  test(
+    'captures session from direct map payload with allowed origin',
+    () async {
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            return call.method == 'openAuthWindow' ? true : null;
+          });
 
-    final bridge = NativeBrowserBridge(channel: channel);
-    final future = bridge.signInWithAuthWindow(clock: () => now);
-    await pumpEventQueue();
+      final bridge = NativeBrowserBridge(channel: channel);
+      final future = bridge.signInWithAuthWindow(clock: () => now);
+      await pumpEventQueue();
 
-    final obf = _encodedSession(
-      userId: 'u-map',
-      expiresAt: now.add(const Duration(hours: 1)),
-    );
-    await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
-      'obf': obf,
-      'origin': 'https://www.yapin.gg',
-    });
+      final obf = _encodedSession(
+        userId: 'u-map',
+        expiresAt: now.add(const Duration(hours: 1)),
+      );
+      await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
+        'obf': obf,
+        'origin': 'https://www.yapin.gg',
+      });
 
-    final session = await future;
-    expect(session?.user.id, 'u-map');
-    expect(calls, <String>['openAuthWindow', 'closeAuthWindow']);
-  });
+      final session = await future;
+      expect(session?.user.id, 'u-map');
+      expect(calls, <String>['openAuthWindow', 'closeAuthWindow']);
+    },
+  );
 
   test('captures session from json payload (macOS/Linux)', () async {
     final calls = <String>[];
@@ -174,35 +177,38 @@ void main() {
     expect(calls, <String>['openAuthWindow', 'closeAuthWindow']);
   });
 
-  test('captures session from double-encoded json payload (Windows WebView2)', () async {
-    final calls = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          calls.add(call.method);
-          return call.method == 'openAuthWindow' ? true : null;
-        });
+  test(
+    'captures session from double-encoded json payload (Windows WebView2)',
+    () async {
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            return call.method == 'openAuthWindow' ? true : null;
+          });
 
-    final bridge = NativeBrowserBridge(channel: channel);
-    final future = bridge.signInWithAuthWindow(clock: () => now);
-    await pumpEventQueue();
+      final bridge = NativeBrowserBridge(channel: channel);
+      final future = bridge.signInWithAuthWindow(clock: () => now);
+      await pumpEventQueue();
 
-    final obf = _encodedSession(
-      userId: 'u-win',
-      expiresAt: now.add(const Duration(hours: 1)),
-    );
-    final inner = jsonEncode(<String, dynamic>{
-      'obf': obf,
-      'raw': '',
-      'origin': 'https://www.yapper.website',
-    });
-    await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
-      'json': jsonEncode(inner),
-    });
+      final obf = _encodedSession(
+        userId: 'u-win',
+        expiresAt: now.add(const Duration(hours: 1)),
+      );
+      final inner = jsonEncode(<String, dynamic>{
+        'obf': obf,
+        'raw': '',
+        'origin': 'https://www.yapper.website',
+      });
+      await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
+        'json': jsonEncode(inner),
+      });
 
-    final session = await future;
-    expect(session?.user.id, 'u-win');
-    expect(calls, <String>['openAuthWindow', 'closeAuthWindow']);
-  });
+      final session = await future;
+      expect(session?.user.id, 'u-win');
+      expect(calls, <String>['openAuthWindow', 'closeAuthWindow']);
+    },
+  );
 
   test('ignores snapshots from disallowed origins', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -236,74 +242,77 @@ void main() {
     expect(session?.user.id, 'u-good');
   });
 
-  test('waits for aal2 before closing auth window when MFA is required', () async {
-    final calls = <MethodCall>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          calls.add(call);
-          return call.method == 'openAuthWindow' ? true : null;
-        });
+  test(
+    'waits for aal2 before closing auth window when MFA is required',
+    () async {
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return call.method == 'openAuthWindow' ? true : null;
+          });
 
-    final bridge = NativeBrowserBridge(channel: channel);
-    final future = bridge.signInWithAuthWindow(clock: () => now);
-    await pumpEventQueue();
+      final bridge = NativeBrowserBridge(channel: channel);
+      final future = bridge.signInWithAuthWindow(clock: () => now);
+      await pumpEventQueue();
 
-    var completed = false;
-    unawaited(future.then((_) => completed = true));
+      var completed = false;
+      unawaited(future.then((_) => completed = true));
 
-    final aal1Obf = _encodedSession(
-      userId: 'u-mfa',
-      aal: 'aal1',
-      verifiedFactorCount: 1,
-      expiresAt: now.add(const Duration(hours: 1)),
-    );
-    await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
-      'obf': aal1Obf,
-      'origin': 'https://www.yapin.gg',
-    });
-    await pumpEventQueue();
+      final aal1Obf = _encodedSession(
+        userId: 'u-mfa',
+        aal: 'aal1',
+        verifiedFactorCount: 1,
+        expiresAt: now.add(const Duration(hours: 1)),
+      );
+      await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
+        'obf': aal1Obf,
+        'origin': 'https://www.yapin.gg',
+      });
+      await pumpEventQueue();
 
-    expect(completed, isFalse);
-    expect(
-      calls.any((call) => call.method == 'setAuthWindowTitle'),
-      isTrue,
-    );
-    expect(calls.any((call) => call.method == 'closeAuthWindow'), isFalse);
+      expect(completed, isFalse);
+      expect(calls.any((call) => call.method == 'setAuthWindowTitle'), isTrue);
+      expect(calls.any((call) => call.method == 'closeAuthWindow'), isFalse);
 
-    final aal2Obf = _encodedSession(
-      userId: 'u-mfa',
-      aal: 'aal2',
-      verifiedFactorCount: 1,
-      expiresAt: now.add(const Duration(hours: 1)),
-    );
-    await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
-      'obf': aal2Obf,
-      'origin': 'https://www.yapin.gg',
-    });
+      final aal2Obf = _encodedSession(
+        userId: 'u-mfa',
+        aal: 'aal2',
+        verifiedFactorCount: 1,
+        expiresAt: now.add(const Duration(hours: 1)),
+      );
+      await _sendNativeCallback(channel, 'onStorageSnapshot', <String, dynamic>{
+        'obf': aal2Obf,
+        'origin': 'https://www.yapin.gg',
+      });
 
-    final session = await future;
-    expect(session?.user.id, 'u-mfa');
-    expect(session?.requiresMfaAal2, isFalse);
-    expect(calls.last.method, 'closeAuthWindow');
-  });
+      final session = await future;
+      expect(session?.user.id, 'u-mfa');
+      expect(session?.requiresMfaAal2, isFalse);
+      expect(calls.last.method, 'closeAuthWindow');
+    },
+  );
 
-  test('resolves null when window closes or closeAuthWindow is called', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          return call.method == 'openAuthWindow' ? true : null;
-        });
+  test(
+    'resolves null when window closes or closeAuthWindow is called',
+    () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            return call.method == 'openAuthWindow' ? true : null;
+          });
 
-    final bridge = NativeBrowserBridge(channel: channel);
-    final first = bridge.signInWithAuthWindow(clock: () => now);
-    await pumpEventQueue();
-    await _sendNativeCallback(channel, 'onAuthWindowClosed');
-    expect(await first, isNull);
+      final bridge = NativeBrowserBridge(channel: channel);
+      final first = bridge.signInWithAuthWindow(clock: () => now);
+      await pumpEventQueue();
+      await _sendNativeCallback(channel, 'onAuthWindowClosed');
+      expect(await first, isNull);
 
-    final second = bridge.signInWithAuthWindow(clock: () => now);
-    await pumpEventQueue();
-    await bridge.closeAuthWindow();
-    expect(await second, isNull);
-  });
+      final second = bridge.signInWithAuthWindow(clock: () => now);
+      await pumpEventQueue();
+      await bridge.closeAuthWindow();
+      expect(await second, isNull);
+    },
+  );
 
   test('throws AuthWindowException on MissingPluginException, PlatformException, and onAuthError', () async {
     final missingBridge = NativeBrowserBridge(channel: channel);

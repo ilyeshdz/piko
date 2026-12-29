@@ -26,8 +26,8 @@ class YapinRealtimeClient {
     this.retrySubscribeDelay = const Duration(seconds: 2),
     WebSocketConnector? connector,
     DateTime Function()? clock,
-  })  : _connector = connector ?? WebSocketChannel.connect,
-        _clock = clock ?? DateTime.now;
+  }) : _connector = connector ?? WebSocketChannel.connect,
+       _clock = clock ?? DateTime.now;
 
   final String url;
   final bool useBinaryV2;
@@ -166,9 +166,7 @@ class YapinRealtimeClient {
         _authTimer = null;
         final ok = decoded['ok'] == true;
         final caps = decoded['caps'] is List
-            ? (decoded['caps'] as List)
-                .whereType<String>()
-                .toSet()
+            ? (decoded['caps'] as List).whereType<String>().toSet()
             : const <String>{};
         _eventController.add(RtAuthAck(ok: ok, capabilities: caps));
         if (!ok) {
@@ -313,8 +311,8 @@ class YapinRealtimeClient {
         return;
 
       case 'typing':
-        final channelId =
-            (payload['channel_id'] ?? payload['channel'] ?? '').toString();
+        final channelId = (payload['channel_id'] ?? payload['channel'] ?? '')
+            .toString();
         final userId = (payload['user_id'] ?? payload['uid'] ?? '').toString();
         if (channelId.isNotEmpty && userId.isNotEmpty) {
           _eventController.add(
@@ -349,7 +347,8 @@ class YapinRealtimeClient {
             eventType: eventName,
             table: (payload['table'] ?? eventName).toString(),
             operation: op,
-            record: record ?? (eventName == 'profiles_changed' ? payload : null),
+            record:
+                record ?? (eventName == 'profiles_changed' ? payload : null),
             oldRecord: oldRecord,
           ),
         );
@@ -427,10 +426,7 @@ class YapinRealtimeClient {
     final toUnsubscribe = _subscribedTopics.difference(_wantedTopics).toList();
 
     if (toSubscribe.isNotEmpty) {
-      _sendJson(<String, dynamic>{
-        'type': 'subscribe',
-        'topics': toSubscribe,
-      });
+      _sendJson(<String, dynamic>{'type': 'subscribe', 'topics': toSubscribe});
     }
     if (toUnsubscribe.isNotEmpty) {
       _sendJson(<String, dynamic>{

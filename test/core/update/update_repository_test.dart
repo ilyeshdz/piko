@@ -89,80 +89,84 @@ void main() {
       expect(result.etag, '"etag-123"');
     });
 
-    test('selects highest alpha release ignoring drafts and prefers manifest', () async {
-      final hash = 'a' * 64;
-      final manifest = jsonEncode(<String, dynamic>{
-        'channel': 'alpha',
-        'tag': 'alpha-7',
-        'version': '0.1.0-alpha.7',
-        'buildNumber': 7,
-        'commitSha': 'abcdef123456',
-        'changes': <String>['Manifest changelog entry'],
-        'platforms': <String, dynamic>{
-          'macos': <String, dynamic>{
-            'fileName': 'piko-macos.zip',
-            'url':
-                'https://github.com/ilyeshdz/piko/releases/download/alpha-7/piko-macos.zip',
-            'sha256': hash,
-            'sizeBytes': 42,
+    test(
+      'selects highest alpha release ignoring drafts and prefers manifest',
+      () async {
+        final hash = 'a' * 64;
+        final manifest = jsonEncode(<String, dynamic>{
+          'channel': 'alpha',
+          'tag': 'alpha-7',
+          'version': '0.1.0-alpha.7',
+          'buildNumber': 7,
+          'commitSha': 'abcdef123456',
+          'changes': <String>['Manifest changelog entry'],
+          'platforms': <String, dynamic>{
+            'macos': <String, dynamic>{
+              'fileName': 'piko-macos.zip',
+              'url': 'https://github.com/ilyeshdz/piko/releases/download/alpha-7/piko-macos.zip',
+              'sha256': hash,
+              'sizeBytes': 42,
+            },
           },
-        },
-      });
+        });
 
-      final dio = Dio();
-      dio.httpClientAdapter = _StubHttpAdapter((options) async {
-        if (options.uri.host == 'api.github.com') {
+        final dio = Dio();
+        dio.httpClientAdapter = _StubHttpAdapter((options) async {
+          if (options.uri.host == 'api.github.com') {
+            return ResponseBody.fromString(
+              jsonEncode(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'tag_name': 'alpha-99',
+                  'draft': true,
+                  'prerelease': true,
+                  'assets': const [],
+                },
+                <String, dynamic>{
+                  'tag_name': 'alpha-5',
+                  'draft': false,
+                  'prerelease': true,
+                  'assets': const [],
+                },
+                <String, dynamic>{
+                  'tag_name': 'alpha-7',
+                  'draft': false,
+                  'prerelease': true,
+                  'assets': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'name': 'update-manifest.json',
+                      'browser_download_url': 'https://github.com/ilyeshdz/piko/releases/download/alpha-7/update-manifest.json',
+                    },
+                  ],
+                },
+              ]),
+              200,
+              headers: <String, List<String>>{
+                Headers.contentTypeHeader: <String>['application/json'],
+                'etag': <String>['"etag-7"'],
+              },
+            );
+          }
           return ResponseBody.fromString(
-            jsonEncode(<Map<String, dynamic>>[
-              <String, dynamic>{
-                'tag_name': 'alpha-99',
-                'draft': true,
-                'prerelease': true,
-                'assets': const [],
-              },
-              <String, dynamic>{
-                'tag_name': 'alpha-5',
-                'draft': false,
-                'prerelease': true,
-                'assets': const [],
-              },
-              <String, dynamic>{
-                'tag_name': 'alpha-7',
-                'draft': false,
-                'prerelease': true,
-                'assets': <Map<String, dynamic>>[
-                  <String, dynamic>{
-                    'name': 'update-manifest.json',
-                    'browser_download_url':
-                        'https://github.com/ilyeshdz/piko/releases/download/alpha-7/update-manifest.json',
-                  },
-                ],
-              },
-            ]),
+            manifest,
             200,
             headers: <String, List<String>>{
-              Headers.contentTypeHeader: <String>['application/json'],
-              'etag': <String>['"etag-7"'],
+              Headers.contentTypeHeader: <String>['text/plain'],
             },
           );
-        }
-        return ResponseBody.fromString(
-          manifest,
-          200,
-          headers: <String, List<String>>{
-            Headers.contentTypeHeader: <String>['text/plain'],
-          },
-        );
-      });
+        });
 
-      final repo = GitHubUpdateRepository(dio: dio);
-      final result = await repo.fetchLatestRelease(channel: 'alpha');
-      expect(result.notModified, isFalse);
-      expect(result.etag, '"etag-7"');
-      expect(result.release?.buildNumber, 7);
-      expect(result.release?.changes, <String>['Manifest changelog entry']);
-      expect(result.release?.assetFor(PikoUpdatePlatform.macos)?.sha256, hash);
-    });
+        final repo = GitHubUpdateRepository(dio: dio);
+        final result = await repo.fetchLatestRelease(channel: 'alpha');
+        expect(result.notModified, isFalse);
+        expect(result.etag, '"etag-7"');
+        expect(result.release?.buildNumber, 7);
+        expect(result.release?.changes, <String>['Manifest changelog entry']);
+        expect(
+          result.release?.assetFor(PikoUpdatePlatform.macos)?.sha256,
+          hash,
+        );
+      },
+    );
 
     test('falls back to SHA256SUMS.txt when manifest is missing', () async {
       final hash = 'e' * 64;
@@ -179,14 +183,12 @@ void main() {
                 'assets': <Map<String, dynamic>>[
                   <String, dynamic>{
                     'name': 'piko-macos-intel.zip',
-                    'browser_download_url':
-                        'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos-intel.zip',
+                    'browser_download_url': 'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos-intel.zip',
                     'size': 500,
                   },
                   <String, dynamic>{
                     'name': 'SHA256SUMS.txt',
-                    'browser_download_url':
-                        'https://github.com/ilyeshdz/piko/releases/download/alpha-6/SHA256SUMS.txt',
+                    'browser_download_url': 'https://github.com/ilyeshdz/piko/releases/download/alpha-6/SHA256SUMS.txt',
                   },
                 ],
               },
@@ -216,11 +218,7 @@ void main() {
       expect(
         () => repo.fetchLatestRelease(channel: 'alpha'),
         throwsA(
-          isA<UpdateException>().having(
-            (e) => e.code,
-            'code',
-            'rate_limited',
-          ),
+          isA<UpdateException>().having((e) => e.code, 'code', 'rate_limited'),
         ),
       );
     });
@@ -239,38 +237,40 @@ void main() {
       }
     });
 
-    test('downloads archive, verifies SHA-256, and renames from .part', () async {
-      final payload = Uint8List.fromList(utf8.encode('fake-zip-contents'));
-      final expectedHash = sha256.convert(payload).toString();
-      final dio = Dio();
-      dio.httpClientAdapter = _StubHttpAdapter(
-        (_) async => ResponseBody.fromBytes(
-          payload,
-          200,
-          headers: <String, List<String>>{
-            Headers.contentLengthHeader: <String>['${payload.length}'],
-          },
-        ),
-      );
+    test(
+      'downloads archive, verifies SHA-256, and renames from .part',
+      () async {
+        final payload = Uint8List.fromList(utf8.encode('fake-zip-contents'));
+        final expectedHash = sha256.convert(payload).toString();
+        final dio = Dio();
+        dio.httpClientAdapter = _StubHttpAdapter(
+          (_) async => ResponseBody.fromBytes(
+            payload,
+            200,
+            headers: <String, List<String>>{
+              Headers.contentLengthHeader: <String>['${payload.length}'],
+            },
+          ),
+        );
 
-      final repo = GitHubUpdateRepository(dio: dio);
-      final progressValues = <double>[];
-      final archivePath = await repo.downloadAndVerifyAsset(
-        asset: PikoUpdateAsset(
-          fileName: 'piko-macos.zip',
-          downloadUrl:
-              'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
-          sha256: expectedHash,
-          sizeBytes: payload.length,
-        ),
-        stagingDir: tempDir,
-        onProgress: progressValues.add,
-      );
+        final repo = GitHubUpdateRepository(dio: dio);
+        final progressValues = <double>[];
+        final archivePath = await repo.downloadAndVerifyAsset(
+          asset: PikoUpdateAsset(
+            fileName: 'piko-macos.zip',
+            downloadUrl: 'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
+            sha256: expectedHash,
+            sizeBytes: payload.length,
+          ),
+          stagingDir: tempDir,
+          onProgress: progressValues.add,
+        );
 
-      expect(File(archivePath).existsSync(), isTrue);
-      expect(File('$archivePath.part').existsSync(), isFalse);
-      expect(progressValues.last, 1.0);
-    });
+        expect(File(archivePath).existsSync(), isTrue);
+        expect(File('$archivePath.part').existsSync(), isFalse);
+        expect(progressValues.last, 1.0);
+      },
+    );
 
     test('deletes .part and throws on SHA-256 mismatch', () async {
       final payload = Uint8List.fromList(utf8.encode('corrupted-zip'));
@@ -284,8 +284,7 @@ void main() {
         () => repo.downloadAndVerifyAsset(
           asset: PikoUpdateAsset(
             fileName: 'piko-macos.zip',
-            downloadUrl:
-                'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
+            downloadUrl: 'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
             sha256: '0' * 64,
             sizeBytes: payload.length,
           ),
@@ -327,8 +326,7 @@ void main() {
         () => repo.downloadAndVerifyAsset(
           asset: const PikoUpdateAsset(
             fileName: 'piko-macos.zip',
-            downloadUrl:
-                'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
+            downloadUrl: 'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
             sha256: '',
           ),
           stagingDir: tempDir,

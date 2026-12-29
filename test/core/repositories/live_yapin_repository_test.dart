@@ -62,6 +62,94 @@ ResponseBody _jsonBody(Object data, {int statusCode = 200}) {
 }
 
 void main() {
+  test(
+    'bot directory and server bot settings use Yapin bot endpoints',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        if (options.path.endsWith('/rpc/public_bots')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{
+              'id': 'bot-1',
+              'name': 'Welcomerr',
+              'category': 'Utility',
+              'servers': 42,
+            },
+          ]);
+        }
+        if (options.path.endsWith('/rpc/bot_add_targets')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{'id': 'server-1', 'name': 'My server'},
+          ]);
+        }
+        if (options.path.endsWith('/server_bots')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{
+              'bot': 'welcome',
+              'enabled': true,
+              'config': <String, dynamic>{'channel_id': 'channel-1'},
+            },
+          ]);
+        }
+        return _jsonBody(<String, dynamic>{});
+      });
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+
+      final bots = await repo.fetchCommunityBots(
+        query: 'welcome',
+        category: 'Utility',
+        sort: 'new',
+        offset: 60,
+      );
+      final targets = await repo.fetchBotAddTargets('bot-1');
+      final serverBots = await repo.fetchServerBots('server-1');
+      await repo.addCommunityBot(botId: 'bot-1', serverId: 'server-1');
+      await repo.setServerBot(
+        'server-1',
+        'welcome',
+        true,
+        const <String, dynamic>{'channel_id': 'channel-2'},
+      );
+
+      expect(bots.single.name, 'Welcomerr');
+      expect(targets.single.name, 'My server');
+      expect(serverBots.single.config['channel_id'], 'channel-1');
+      final publicBots = adapter.requests.firstWhere(
+        (request) => request.uri.path.endsWith('/rpc/public_bots'),
+      );
+      expect(publicBots.body, <String, dynamic>{
+        'q': 'welcome',
+        'cat': 'Utility',
+        'sort': 'new',
+        'lim': 60,
+        'off': 60,
+      });
+      expect(
+        adapter.requests.any(
+          (request) => request.uri.path.endsWith('/rpc/bot_add_to_server'),
+        ),
+        isTrue,
+      );
+      expect(
+        adapter.requests.any(
+          (request) => request.uri.path.endsWith('/rpc/set_server_bot'),
+        ),
+        isTrue,
+      );
+    },
+  );
+
   test('bootstrap unpacks bootstrap_v5 packed response and falls back on 42883/PGRST202', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.path.endsWith('/rpc/bootstrap_v5')) {
@@ -121,35 +209,40 @@ void main() {
     ]);
   });
 
-  test('community cosmetics query the signed-in directory through the final page', () async {
-    final adapter = _FakeAdapter((options) async {
-      final query = options.uri.queryParameters;
-      expect(options.uri.path, '/rest/v1/community_decos');
-      expect(query['status'], 'eq.approved');
-      expect(query['kind'], 'eq.profile');
-      final offset = int.parse(query['offset']!);
-      return _jsonBody([
-        for (var i = offset; i < (offset == 0 ? 200 : 201); i++)
-          {'id': '$i', 'name': 'Effect $i', 'path': 'artist/r2-$i.gif'},
-      ]);
-    });
-    final repo = LiveYapinRepository(
-      httpClient: YapinHttpClient(
-        dio: Dio()..httpClientAdapter = adapter,
-        getAccessToken: () => 'tok',
-        refreshAccessToken: () async => null,
-        useHetznerProxy: false,
-      ),
-      realtimeClient: YapinRealtimeClient(),
-      currentUserId: 'u-1',
-    );
-    addTearDown(repo.dispose);
-    final entries = await repo.fetchCommunityCosmetics(YapinCosmeticKind.effect);
-    expect(entries, hasLength(201));
-    expect(entries.last.name, 'Effect 200');
-    expect(entries.last.value, 'p:artist/r2-200.gif');
-    expect(adapter.requests, hasLength(2));
-  });
+  test(
+    'community cosmetics query the signed-in directory through the final page',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        final query = options.uri.queryParameters;
+        expect(options.uri.path, '/rest/v1/community_decos');
+        expect(query['status'], 'eq.approved');
+        expect(query['kind'], 'eq.profile');
+        final offset = int.parse(query['offset']!);
+        return _jsonBody([
+          for (var i = offset; i < (offset == 0 ? 200 : 201); i++)
+            {'id': '$i', 'name': 'Effect $i', 'path': 'artist/r2-$i.gif'},
+        ]);
+      });
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: Dio()..httpClientAdapter = adapter,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+      final entries = await repo.fetchCommunityCosmetics(
+        YapinCosmeticKind.effect,
+      );
+      expect(entries, hasLength(201));
+      expect(entries.last.name, 'Effect 200');
+      expect(entries.last.value, 'p:artist/r2-200.gif');
+      expect(adapter.requests, hasLength(2));
+    },
+  );
 
   test('updateProfile uses Prefer return=minimal and explicit granted SELECT columns', () async {
     final adapter = _FakeAdapter((options) async {

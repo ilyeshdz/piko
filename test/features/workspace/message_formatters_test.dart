@@ -81,11 +81,14 @@ void main() {
   });
 
   group('parseHexColor', () {
-    test('parses 6-digit and 8-digit hex strings and rejects invalid input', () {
-      expect(parseHexColor('#60A5FA'), const Color(0xFF60A5FA));
-      expect(parseHexColor('8034D399'), const Color(0x8034D399));
-      expect(parseHexColor('not-a-color'), isNull);
-      expect(parseHexColor(null), isNull);
-    });
+    test(
+      'parses 6-digit and 8-digit hex strings and rejects invalid input',
+      () {
+        expect(parseHexColor('#60A5FA'), const Color(0xFF60A5FA));
+        expect(parseHexColor('8034D399'), const Color(0x8034D399));
+        expect(parseHexColor('not-a-color'), isNull);
+        expect(parseHexColor(null), isNull);
+      },
+    );
   });
 }

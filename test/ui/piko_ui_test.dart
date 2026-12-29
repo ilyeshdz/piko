@@ -48,6 +48,34 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
 
+  testWidgets('PikoNavigationRow exposes selection and handles taps', (
+    tester,
+  ) async {
+    var tapped = 0;
+    await tester.pumpWidget(
+      _wrap(
+        SizedBox(
+          width: 240,
+          child: PikoNavigationRow(
+            label: 'Bots',
+            icon: LucideIcons.bot,
+            selected: true,
+            onPressed: () => tapped++,
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester
+          .getSemantics(find.byType(PikoNavigationRow))
+          .flagsCollection
+          .isSelected,
+      Tristate.isTrue,
+    );
+    await tester.tap(find.text('Bots'));
+    expect(tapped, 1);
+  });
+
   testWidgets('Name preview can switch between animations and close', (
     tester,
   ) async {
@@ -614,35 +642,38 @@ void main() {
     }
   });
 
-  test('PikoImageCache quantizes buckets, configures caps, and clears caches', () {
-    expect(PikoImageCache.avatarBucket(7), 64);
-    expect(PikoImageCache.avatarBucket(13), 64);
-    expect(PikoImageCache.avatarBucket(17), 64);
-    expect(PikoImageCache.avatarBucket(21), 128);
-    expect(PikoImageCache.avatarBucket(34), 128);
-    expect(PikoImageCache.avatarBucket(44), 256);
+  test(
+    'PikoImageCache quantizes buckets, configures caps, and clears caches',
+    () {
+      expect(PikoImageCache.avatarBucket(7), 64);
+      expect(PikoImageCache.avatarBucket(13), 64);
+      expect(PikoImageCache.avatarBucket(17), 64);
+      expect(PikoImageCache.avatarBucket(21), 128);
+      expect(PikoImageCache.avatarBucket(34), 128);
+      expect(PikoImageCache.avatarBucket(44), 256);
 
-    expect(PikoImageCache.quantize(40), 64);
-    expect(PikoImageCache.quantize(192), 256);
-    expect(PikoImageCache.quantize(520), 768);
-    expect(PikoImageCache.quantize(2000, max: 1024), 1024);
+      expect(PikoImageCache.quantize(40), 64);
+      expect(PikoImageCache.quantize(192), 256);
+      expect(PikoImageCache.quantize(520), 768);
+      expect(PikoImageCache.quantize(2000, max: 1024), 1024);
 
-    PikoImageCache.configureCaches();
-    expect(
-      PaintingBinding.instance.imageCache.maximumSize,
-      PikoImageCache.defaultMaxEntries,
-    );
-    expect(
-      PaintingBinding.instance.imageCache.maximumSizeBytes,
-      PikoImageCache.defaultMaxBytes,
-    );
-    expect(svg.cache.maximumSize, PikoImageCache.defaultSvgMaxEntries);
-    expect(svg.cache.maximumByteSize, PikoImageCache.defaultSvgMaxBytes);
+      PikoImageCache.configureCaches();
+      expect(
+        PaintingBinding.instance.imageCache.maximumSize,
+        PikoImageCache.defaultMaxEntries,
+      );
+      expect(
+        PaintingBinding.instance.imageCache.maximumSizeBytes,
+        PikoImageCache.defaultMaxBytes,
+      );
+      expect(svg.cache.maximumSize, PikoImageCache.defaultSvgMaxEntries);
+      expect(svg.cache.maximumByteSize, PikoImageCache.defaultSvgMaxBytes);
 
-    PikoImageCache.clearAll(includeLive: true);
-    expect(PaintingBinding.instance.imageCache.currentSize, 0);
-    expect(svg.cache.count, 0);
-  });
+      PikoImageCache.clearAll(includeLive: true);
+      expect(PaintingBinding.instance.imageCache.currentSize, 0);
+      expect(svg.cache.count, 0);
+    },
+  );
 
   testWidgets('PikoNameplate passes through none and paints built-in scrim', (
     tester,
@@ -788,21 +819,19 @@ void main() {
     },
   );
 
-  testWidgets('PikoWindowTitleBar renders optional trailing widget before title', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        const PikoWindowTitleBar(
-          title: 'Piko',
-          trailing: Text('Update'),
+  testWidgets(
+    'PikoWindowTitleBar renders optional trailing widget before title',
+    (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          const PikoWindowTitleBar(title: 'Piko', trailing: Text('Update')),
         ),
-      ),
-    );
-    final trailingRect = tester.getRect(find.text('Update'));
-    final titleRect = tester.getRect(find.text('Piko'));
-    expect(trailingRect.right, lessThan(titleRect.left));
-  });
+      );
+      final trailingRect = tester.getRect(find.text('Update'));
+      final titleRect = tester.getRect(find.text('Piko'));
+      expect(trailingRect.right, lessThan(titleRect.left));
+    },
+  );
   testWidgets(
     'PikoSlider supports pointer, keyboard, semantics and disabled state',
     (tester) async {
@@ -1112,6 +1141,5 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
-
 
 void _ignoreEmoji(String? _) {}

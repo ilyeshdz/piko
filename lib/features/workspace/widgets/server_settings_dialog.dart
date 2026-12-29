@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/channel.dart';
 import '../../../core/models/server.dart';
+import '../../../core/models/bot.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../core/permissions/yapin_permissions.dart';
 import '../../../ui/piko_ui.dart';
@@ -19,7 +21,8 @@ enum ServerSettingsTab {
   members('Members', LucideIcons.users),
   invites('Invites', LucideIcons.link),
   bans('Bans & Timeouts', LucideIcons.gavel),
-  auditLog('Audit Log', LucideIcons.history);
+  auditLog('Audit Log', LucideIcons.history),
+  bots('Server tools', LucideIcons.bot);
 
   const ServerSettingsTab(this.label, this.icon);
   final String label;
@@ -107,6 +110,10 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   List<YapinServerBan> _bans = const <YapinServerBan>[];
   List<YapinServerTimeout> _timeouts = const <YapinServerTimeout>[];
   List<YapinAuditEntry> _auditEntries = const <YapinAuditEntry>[];
+  List<YapinServerBot> _serverBots = const <YapinServerBot>[];
+  bool _loadingBots = false;
+  String? _botError;
+  final Set<String> _savingBots = <String>{};
   bool _loadingInvites = false;
   bool _loadingBans = false;
   bool _loadingAudit = false;
@@ -169,6 +176,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           (state.isDemo ||
               state.isFeatureFlagEnabled('server_onboarding', serverId: sid)))
         ServerSettingsTab.onboarding,
+      if (canManageServer) ServerSettingsTab.bots,
       if (canManageRoles) ServerSettingsTab.roles,
       if (canManageRoles || canKick || canBan || canTimeout || canNick)
         ServerSettingsTab.members,
@@ -211,6 +219,27 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         setState(() {
           _auditEntries = entries;
           _loadingAudit = false;
+        });
+      case ServerSettingsTab.bots:
+        setState(() {
+          _loadingBots = true;
+          _botError = null;
+        });
+        List<YapinServerBot> bots;
+        try {
+          bots = await controller.fetchServerBots(sid);
+        } on Object catch (error) {
+          if (!mounted) return;
+          setState(() {
+            _botError = error.toString();
+            _loadingBots = false;
+          });
+          return;
+        }
+        if (!mounted) return;
+        setState(() {
+          _serverBots = bots;
+          _loadingBots = false;
         });
       case ServerSettingsTab.overview:
       case ServerSettingsTab.onboarding:
@@ -604,12 +633,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             ? allowedTabs.first
             : ServerSettingsTab.overview);
 
-    return PopScope<Object?>(
-      canPop: currentTab != ServerSettingsTab.onboarding,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _closeSettings();
-      },
-      child: PikoModalFrame(
+    final frame = PikoModalFrame(
       maxWidth: 920,
       maxHeight: 640,
       child: Row(
@@ -706,7 +730,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                   child: Column(
                     children: <Widget>[
                       Expanded(
-                        child: currentTab == ServerSettingsTab.members ||
+                        child:
+                            currentTab == ServerSettingsTab.members ||
                                 currentTab == ServerSettingsTab.roles
                             ? Padding(
                                 padding: const EdgeInsets.all(20),
@@ -720,10 +745,11 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                   ServerSettingsTab.overview => _buildOverview(
                                     colors,
                                   ),
-                                  ServerSettingsTab.onboarding => ServerOnboardingPanel(
-                                    key: _onboardingKey,
-                                    server: server,
-                                  ),
+                                  ServerSettingsTab.onboarding =>
+                                    ServerOnboardingPanel(
+                                      key: _onboardingKey,
+                                      server: server,
+                                    ),
                                   ServerSettingsTab.roles =>
                                     const SizedBox.shrink(),
                                   ServerSettingsTab.members =>
@@ -741,6 +767,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                     colors,
                                     state,
                                   ),
+                                  ServerSettingsTab.bots => _buildBots(state),
                                 },
                               ),
                       ),
@@ -759,8 +786,113 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           ),
         ],
       ),
-      ),
     );
+    return PopScope<Object?>(
+      canPop: currentTab != ServerSettingsTab.onboarding,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSettings();
+      },
+      child: frame,
+    );
+  }
+
+  Widget _buildBots(WorkspaceState state) {
+    final channels = state.channels
+        .where(
+          (channel) => channel.serverId == widget.server.id && !channel.isDm,
+        )
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        PikoBanner(
+          variant: PikoBannerVariant.info,
+          message: 'Built-in tools run as Yapin’ bots. They’re free to enable, and each one can be configured for this server.',
+        ),
+        const SizedBox(height: 16),
+        if (_loadingBots) const Center(child: PikoSpinner()),
+        if (_botError != null) ...<Widget>[
+          PikoBanner(variant: PikoBannerVariant.danger, message: _botError!),
+          const SizedBox(height: 12),
+        ],
+        for (final definition in _builtInBotCatalog) ...<Widget>[
+          _BuiltInBotCard(
+            definition: definition,
+            value: _serverBots
+                .where((bot) => bot.bot == definition.key)
+                .firstOrNull,
+            channels: channels,
+            saving: _savingBots.contains(definition.key),
+            onEnabledChanged: (enabled) => _updateServerBot(
+              definition,
+              enabled: enabled,
+              state: state,
+              channels: channels,
+            ),
+            onChannelChanged: (channelId) => _updateServerBot(
+              definition,
+              configChanges: <String, dynamic>{
+                definition.channelConfigKey!: channelId,
+              },
+              state: state,
+              channels: channels,
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _updateServerBot(
+    _BuiltInBotDefinition definition, {
+    bool? enabled,
+    Map<String, dynamic> configChanges = const <String, dynamic>{},
+    required WorkspaceState state,
+    required List<YapinChannel> channels,
+  }) async {
+    final previous = _serverBots
+        .where((bot) => bot.bot == definition.key)
+        .firstOrNull;
+    final config = <String, dynamic>{...?previous?.config, ...configChanges};
+    if (enabled == true && definition.channelConfigKey != null) {
+      final channelKey = definition.channelConfigKey!;
+      final currentChannel = (config[channelKey] ?? '').toString();
+      if (currentChannel.isEmpty && channels.isNotEmpty) {
+        final preferred = channels.where((channel) {
+          final name = (channel.name ?? '').toLowerCase();
+          return definition.channelHints.any(name.contains);
+        }).firstOrNull;
+        config[channelKey] = preferred?.id ?? channels.first.id;
+      }
+    }
+    final next = YapinServerBot(
+      bot: definition.key,
+      enabled: enabled ?? previous?.enabled ?? false,
+      config: config,
+    );
+    setState(() {
+      _botError = null;
+      _savingBots.add(definition.key);
+      _serverBots = <YapinServerBot>[
+        ..._serverBots.where((bot) => bot.bot != definition.key),
+        next,
+      ];
+    });
+    final error = await ref
+        .read(workspaceControllerProvider.notifier)
+        .setServerBot(widget.server.id, definition.key, next.enabled, config);
+    if (!mounted) return;
+    setState(() {
+      _savingBots.remove(definition.key);
+      if (error != null) {
+        _botError = error;
+        _serverBots = <YapinServerBot>[
+          ..._serverBots.where((bot) => bot.bot != definition.key),
+          ...?(previous == null ? null : <YapinServerBot>[previous]),
+        ];
+      }
+    });
   }
 
   Widget _buildOverview(PikoColors colors) {
@@ -1182,7 +1314,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     if (_sortMembersByName) {
       String memberName(String id) =>
           (state.memberNicknames[server.id]?[id] ??
-                  state.profiles[id]?.effectiveName ?? id)
+                  state.profiles[id]?.effectiveName ??
+                  id)
               .toLowerCase();
       filtered.sort((a, b) {
         final order = memberName(a).compareTo(memberName(b));
@@ -1304,8 +1437,12 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                           ),
                                         if (canRoles &&
                                             outranks &&
-                                            roles.any((role) =>
-                                                state.canManageRole(server.id, role)))
+                                            roles.any(
+                                              (role) => state.canManageRole(
+                                                server.id,
+                                                role,
+                                              ),
+                                            ))
                                           InkWell(
                                             borderRadius: BorderRadius.circular(
                                               4,
@@ -1330,9 +1467,14 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                                 position: pos,
                                                 width: 200,
                                                 entries: <PikoMenuEntry>[
-                                                  for (final role in roles.where(
-                                                    (role) => state.canManageRole(server.id, role),
-                                                  ))
+                                                  for (final role
+                                                      in roles.where(
+                                                        (role) =>
+                                                            state.canManageRole(
+                                                              server.id,
+                                                              role,
+                                                            ),
+                                                      ))
                                                     PikoMenuEntry(
                                                       label: role.name,
                                                       checked: assignedIds
@@ -2011,3 +2153,199 @@ class _RoleListTile extends StatelessWidget {
   }
 }
 
+class _BuiltInBotDefinition {
+  const _BuiltInBotDefinition({
+    required this.key,
+    required this.name,
+    required this.description,
+    this.channelConfigKey,
+    this.channelHints = const <String>[],
+  });
+
+  final String key;
+  final String name;
+  final String description;
+  final String? channelConfigKey;
+  final List<String> channelHints;
+}
+
+const List<_BuiltInBotDefinition> _builtInBotCatalog = <_BuiltInBotDefinition>[
+  _BuiltInBotDefinition(
+    key: 'wordle',
+    name: 'Wordy',
+    description: 'A daily word game, streaks, and a server leaderboard.',
+    channelConfigKey: 'channel_id',
+    channelHints: <String>['word', 'game', 'puzzle', 'play'],
+  ),
+  _BuiltInBotDefinition(
+    key: 'welcome',
+    name: 'Welcomer',
+    description: 'Greets new members and can post a goodbye when they leave.',
+    channelConfigKey: 'channel_id',
+    channelHints: <String>['welcome', 'general', 'lobby'],
+  ),
+  _BuiltInBotDefinition(
+    key: 'levels',
+    name: 'Levels',
+    description: 'Rewards chat activity and announces level-ups.',
+    channelConfigKey: 'channel_id',
+    channelHints: <String>['level', 'general', 'chat'],
+  ),
+  _BuiltInBotDefinition(
+    key: 'helper',
+    name: 'Helper',
+    description: 'Quick games and utility commands. Nothing to set up.',
+  ),
+  _BuiltInBotDefinition(
+    key: 'logger',
+    name: 'Logger',
+    description: 'Keeps a staff log of message and member events.',
+    channelConfigKey: 'channel_id',
+    channelHints: <String>['log', 'audit', 'staff', 'mod'],
+  ),
+  _BuiltInBotDefinition(
+    key: 'starboard',
+    name: 'Starboard',
+    description: 'Collects the messages your community stars.',
+    channelConfigKey: 'channel_id',
+    channelHints: <String>['star', 'hall', 'highlight'],
+  ),
+  _BuiltInBotDefinition(
+    key: 'giveaways',
+    name: 'Giveaways',
+    description: 'Run timed giveaways and choose winners fairly.',
+  ),
+  _BuiltInBotDefinition(
+    key: 'tickets',
+    name: 'Tickets',
+    description: 'Give members a private place to contact your team.',
+  ),
+  _BuiltInBotDefinition(
+    key: 'alerts',
+    name: 'Alerts',
+    description: 'Post creator video alerts to a channel you choose.',
+    channelConfigKey: 'channel_id',
+    channelHints: <String>['alert', 'video', 'creator', 'news'],
+  ),
+  _BuiltInBotDefinition(
+    key: 'activities',
+    name: 'Spark',
+    description: 'Scheduled questions, trivia, polls, and community prompts.',
+    channelConfigKey: 'channel_id',
+    channelHints: <String>['activity', 'event', 'fun', 'general', 'chat'],
+  ),
+];
+
+class _BuiltInBotCard extends StatelessWidget {
+  const _BuiltInBotCard({
+    required this.definition,
+    required this.value,
+    required this.channels,
+    required this.saving,
+    required this.onEnabledChanged,
+    required this.onChannelChanged,
+  });
+
+  final _BuiltInBotDefinition definition;
+  final YapinServerBot? value;
+  final List<YapinChannel> channels;
+  final bool saving;
+  final ValueChanged<bool> onEnabledChanged;
+  final ValueChanged<String> onChannelChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final enabled = value?.enabled ?? false;
+    final channelKey = definition.channelConfigKey;
+    final channelItems = <String>[
+      '',
+      for (final channel in channels) channel.id,
+    ];
+    final selectedChannel = (value?.config[channelKey] ?? '').toString();
+    final dropdownValue = channelItems.contains(selectedChannel)
+        ? selectedChannel
+        : '';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        border: Border.all(color: colors.border),
+        borderRadius: BorderRadius.circular(PikoRadii.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: colors.activeItemBg,
+                  borderRadius: BorderRadius.circular(PikoRadii.sm),
+                ),
+                child: Icon(LucideIcons.bot, size: 20, color: colors.accent),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      definition.name,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'Yapin’ bot · FREE',
+                      style: TextStyle(color: colors.textMuted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              if (saving) const PikoSpinner(size: 16),
+              const SizedBox(width: 8),
+              PikoSwitch(
+                value: enabled,
+                onChanged: saving ? null : onEnabledChanged,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            definition.description,
+            style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+          ),
+          if (enabled && channelKey != null) ...<Widget>[
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Bot channel',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                ),
+                PikoDropdown<String>(
+                  value: dropdownValue,
+                  items: channelItems,
+                  width: 220,
+                  enabled: !saving && channelItems.length > 1,
+                  labelBuilder: (id) {
+                    if (id.isEmpty) return 'Choose a channel';
+                    return '#${channels.where((channel) => channel.id == id).firstOrNull?.name ?? 'channel'}';
+                  },
+                  onChanged: saving ? null : onChannelChanged,
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

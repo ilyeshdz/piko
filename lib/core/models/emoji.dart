@@ -33,7 +33,9 @@ class YapinEmoji {
       name: (json['name'] ?? 'emoji').toString(),
       path: (json['path'] ?? '').toString(),
       animated: json['animated'] == true,
-      serverId: json['server_id'] is String ? json['server_id'] as String : null,
+      serverId: json['server_id'] is String
+          ? json['server_id'] as String
+          : null,
     );
   }
 }
@@ -93,20 +95,30 @@ class YapinInviteCard {
       code: code,
       serverId: (json['server_id'] ?? '').toString(),
       name: (json['name'] ?? 'Server').toString(),
-      iconPath: json['icon_path'] is String ? json['icon_path'] as String : null,
-      bannerPath:
-          json['banner_path'] is String ? json['banner_path'] as String : null,
-      bannerX: json['banner_x'] is num ? (json['banner_x'] as num).toDouble() : 0,
-      bannerY: json['banner_y'] is num ? (json['banner_y'] as num).toDouble() : 0,
-      bannerZoom:
-          json['banner_zoom'] is num ? (json['banner_zoom'] as num).toDouble() : 1,
+      iconPath: json['icon_path'] is String
+          ? json['icon_path'] as String
+          : null,
+      bannerPath: json['banner_path'] is String
+          ? json['banner_path'] as String
+          : null,
+      bannerX: json['banner_x'] is num
+          ? (json['banner_x'] as num).toDouble()
+          : 0,
+      bannerY: json['banner_y'] is num
+          ? (json['banner_y'] as num).toDouble()
+          : 0,
+      bannerZoom: json['banner_zoom'] is num
+          ? (json['banner_zoom'] as num).toDouble()
+          : 1,
       createdAt: json['created_at'] is String
           ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
           : null,
-      memberCount:
-          json['member_count'] is num ? (json['member_count'] as num).toInt() : 0,
-      onlineCount:
-          json['online_count'] is num ? (json['online_count'] as num).toInt() : 0,
+      memberCount: json['member_count'] is num
+          ? (json['member_count'] as num).toInt()
+          : 0,
+      onlineCount: json['online_count'] is num
+          ? (json['online_count'] as num).toInt()
+          : 0,
       alreadyMember: json['already_member'] == true,
       partner: json['partner'] == true,
     );

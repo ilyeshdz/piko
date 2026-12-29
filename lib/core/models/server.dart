@@ -89,10 +89,12 @@ class YapinServer {
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? 'Untitled Server').toString(),
       ownerId: (json['owner_id'] ?? '').toString(),
-      iconPath:
-          json['icon_path'] is String ? json['icon_path'] as String : null,
-      bannerPath:
-          json['banner_path'] is String ? json['banner_path'] as String : null,
+      iconPath: json['icon_path'] is String
+          ? json['icon_path'] as String
+          : null,
+      bannerPath: json['banner_path'] is String
+          ? json['banner_path'] as String
+          : null,
       bannerX: bx is num ? bx.toDouble() : 50,
       bannerY: by is num ? by.toDouble() : 50,
       bannerZoom: bz is num ? bz.toDouble() : 1.0,
@@ -165,7 +167,8 @@ class YapinRole {
     Map<String, dynamic>? perms,
   }) {
     final nextAuto = auto ?? this.auto;
-    final nextAutoMode = autoMode ??
+    final nextAutoMode =
+        autoMode ??
         ((auto != null && auto != this.auto && this.autoMode != null)
             ? (auto ? 'join' : 'none')
             : this.autoMode);
@@ -251,8 +254,9 @@ class YapinServerBan {
       serverId: (json['server_id'] ?? '').toString(),
       userId: (json['user_id'] ?? '').toString(),
       reason: json['reason'] is String ? json['reason'] as String : null,
-      bannedBy:
-          json['banned_by'] is String ? json['banned_by'] as String : null,
+      bannedBy: json['banned_by'] is String
+          ? json['banned_by'] as String
+          : null,
       createdAt: json['created_at'] is String
           ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
           : null,
@@ -334,8 +338,9 @@ class YapinAuditEntry {
       serverId: (json['server_id'] ?? '').toString(),
       actorId: (json['actor_id'] ?? json['by'] ?? '').toString(),
       action: (json['action'] ?? 'event').toString(),
-      targetId:
-          json['target_id'] is String ? json['target_id'] as String : null,
+      targetId: json['target_id'] is String
+          ? json['target_id'] as String
+          : null,
       details: detailsText,
       createdAt: json['created_at'] is String
           ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
@@ -371,8 +376,9 @@ class YapinServerInvite {
     return YapinServerInvite(
       code: (json['code'] ?? '').toString(),
       serverId: (json['server_id'] ?? '').toString(),
-      createdBy:
-          json['created_by'] is String ? json['created_by'] as String : null,
+      createdBy: json['created_by'] is String
+          ? json['created_by'] as String
+          : null,
       createdAt: json['created_at'] is String
           ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
           : null,

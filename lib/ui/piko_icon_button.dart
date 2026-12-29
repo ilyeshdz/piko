@@ -47,13 +47,13 @@ class _PikoIconButtonState extends State<PikoIconButton> {
     final fg = widget.danger
         ? colors.danger
         : (widget.color ??
-            (widget.active || hovered
-                ? colors.textPrimary
-                : colors.textSecondary));
+              (widget.active || hovered
+                  ? colors.textPrimary
+                  : colors.textSecondary));
     final bg = hovered || widget.active
         ? (widget.danger
-            ? colors.danger.withValues(alpha: 0.14)
-            : colors.activeItemBg)
+              ? colors.danger.withValues(alpha: 0.14)
+              : colors.activeItemBg)
         : Colors.transparent;
 
     final button = MouseRegion(

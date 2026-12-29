@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/emoji.dart';
 import '../../../core/models/media_picker.dart';
 import '../../../core/network/yapin_media_url.dart';
-import '../../../ui/piko_emoji_catalog.dart';
 import '../../../ui/piko_ui.dart';
 
 enum MediaPickerTab { gifs, favorites, stickers, emojis }
@@ -347,98 +346,98 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       borderRadius: 16,
       clipBehavior: Clip.antiAlias,
       child: Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-              child: Column(
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      if (widget.emojisOnly)
-                        Text(
-                          'Add reaction',
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        )
-                      else
-                        for (final tab in MediaPickerTab.values)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _TabButton(
-                              label: switch (tab) {
-                                MediaPickerTab.gifs => 'GIFs',
-                                MediaPickerTab.favorites => 'Favorites',
-                                MediaPickerTab.stickers => 'Stickers',
-                                MediaPickerTab.emojis => 'Emojis',
-                              },
-                              selected: _tab == tab,
-                              onTap: () => selectTab(tab),
-                            ),
-                          ),
-                      const Spacer(),
-                      PikoIconButton(
-                        icon: LucideIcons.x,
-                        tooltip: 'Close picker',
-                        size: 30,
-                        iconSize: 17,
-                        onPressed: widget.onClose,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  PikoInput(
-                    controller: _searchController,
-                    focusNode: _searchFocus,
-                    hintText: tabLabel,
-                    prefixIcon: LucideIcons.search,
-                    fillColor: colors.composerBg,
-                    onChanged: _onSearchChanged,
-                    suffix: _searchController.text.isNotEmpty
-                        ? PikoIconButton(
-                            icon: LucideIcons.x,
-                            tooltip: 'Clear search',
-                            size: 24,
-                            iconSize: 14,
-                            onPressed: () {
-                              _searchController.clear();
-                              _onSearchChanged('');
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+            child: Column(
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    if (widget.emojisOnly)
+                      Text(
+                        'Add reaction',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      )
+                    else
+                      for (final tab in MediaPickerTab.values)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _TabButton(
+                            label: switch (tab) {
+                              MediaPickerTab.gifs => 'GIFs',
+                              MediaPickerTab.favorites => 'Favorites',
+                              MediaPickerTab.stickers => 'Stickers',
+                              MediaPickerTab.emojis => 'Emojis',
                             },
-                          )
-                        : null,
-                  ),
-                ],
+                            selected: _tab == tab,
+                            onTap: () => selectTab(tab),
+                          ),
+                        ),
+                    const Spacer(),
+                    PikoIconButton(
+                      icon: LucideIcons.x,
+                      tooltip: 'Close picker',
+                      size: 30,
+                      iconSize: 17,
+                      onPressed: widget.onClose,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                PikoInput(
+                  controller: _searchController,
+                  focusNode: _searchFocus,
+                  hintText: tabLabel,
+                  prefixIcon: LucideIcons.search,
+                  fillColor: colors.composerBg,
+                  onChanged: _onSearchChanged,
+                  suffix: _searchController.text.isNotEmpty
+                      ? PikoIconButton(
+                          icon: LucideIcons.x,
+                          tooltip: 'Clear search',
+                          size: 24,
+                          iconSize: 14,
+                          onPressed: () {
+                            _searchController.clear();
+                            _onSearchChanged('');
+                          },
+                        )
+                      : null,
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: colors.border),
+          Expanded(
+            child: _buildResults(
+              colors,
+              entries,
+              query: _searchController.text,
+            ),
+          ),
+          if (_tab == MediaPickerTab.gifs)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              decoration: BoxDecoration(
+                color: colors.railBg,
+                border: Border(top: BorderSide(color: colors.border)),
+              ),
+              child: Text(
+                'Powered by Klipy',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            Divider(height: 1, color: colors.border),
-            Expanded(
-              child: _buildResults(
-                colors,
-                entries,
-                query: _searchController.text,
-              ),
-            ),
-            if (_tab == MediaPickerTab.gifs)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 7),
-                decoration: BoxDecoration(
-                  color: colors.railBg,
-                  border: Border(top: BorderSide(color: colors.border)),
-                ),
-                child: Text(
-                  'Powered by Klipy',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: colors.textMuted,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-          ],
+        ],
       ),
     );
   }

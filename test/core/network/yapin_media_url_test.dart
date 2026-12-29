@@ -11,7 +11,10 @@ void main() {
 
     test('passes through absolute HTTP/HTTPS URLs unchanged', () {
       expect(
-        YapinMediaUrlBuilder.resolve('avatars', 'https://cdn.example.com/a.png'),
+        YapinMediaUrlBuilder.resolve(
+          'avatars',
+          'https://cdn.example.com/a.png',
+        ),
         'https://cdn.example.com/a.png',
       );
     });

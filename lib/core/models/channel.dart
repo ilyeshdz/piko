@@ -217,10 +217,12 @@ class YapinChannel {
       id: (json['id'] ?? '').toString(),
       kind: (json['kind'] ?? 'text').toString(),
       name: json['name'] is String ? json['name'] as String : null,
-      serverId:
-          json['server_id'] is String ? json['server_id'] as String : null,
-      categoryId:
-          json['category_id'] is String ? json['category_id'] as String : null,
+      serverId: json['server_id'] is String
+          ? json['server_id'] as String
+          : null,
+      categoryId: json['category_id'] is String
+          ? json['category_id'] as String
+          : null,
       position: rawPos is num ? rawPos.toInt() : 0,
       isPrivate: json['private'] == true,
       readOnly: json['read_only'] == true,
@@ -228,8 +230,9 @@ class YapinChannel {
       lastMessageAt: json['last_message_at'] is String
           ? DateTime.tryParse(json['last_message_at'] as String)
           : null,
-      iconPath:
-          json['icon_path'] is String ? json['icon_path'] as String : null,
+      iconPath: json['icon_path'] is String
+          ? json['icon_path'] as String
+          : null,
       memberIds: memberIds,
       allowedRoles: resolvedAllowedRoles,
       postRoles: resolvedPostRoles,
@@ -237,14 +240,16 @@ class YapinChannel {
       topic: rawTopic is String && rawTopic.trim().isNotEmpty
           ? rawTopic.trim()
           : null,
-      ticketBy:
-          json['ticket_by'] is String ? json['ticket_by'] as String : null,
+      ticketBy: json['ticket_by'] is String
+          ? json['ticket_by'] as String
+          : null,
       ticketPanel: json['ticket_panel'] is String
           ? json['ticket_panel'] as String
           : null,
       locked: json['locked'] == true,
-      parentId:
-          json['parent_id'] is String ? json['parent_id'] as String : null,
+      parentId: json['parent_id'] is String
+          ? json['parent_id'] as String
+          : null,
       closedAt: json['closed_at'] is String
           ? DateTime.tryParse(json['closed_at'] as String)?.toUtc()
           : null,

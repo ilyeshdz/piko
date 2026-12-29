@@ -5,8 +5,12 @@ import 'package:piko/core/auth/session_models.dart';
 import 'package:piko/core/auth/session_storage.dart';
 
 String _unpaddedJwt(Map<String, dynamic> claims) {
-  final header = base64Url.encode(utf8.encode('{"alg":"HS256"}')).replaceAll('=', '');
-  final payload = base64Url.encode(utf8.encode(jsonEncode(claims))).replaceAll('=', '');
+  final header = base64Url
+      .encode(utf8.encode('{"alg":"HS256"}'))
+      .replaceAll('=', '');
+  final payload = base64Url
+      .encode(utf8.encode(jsonEncode(claims)))
+      .replaceAll('=', '');
   return '$header.$payload.signature';
 }
 
@@ -26,11 +30,15 @@ void main() {
       expect(claims.aal, 'aal2');
       expect(claims.email, 'test@yapin.gg');
       expect(
-        claims.isExpired(DateTime.fromMillisecondsSinceEpoch(1799999000 * 1000, isUtc: true)),
+        claims.isExpired(
+          DateTime.fromMillisecondsSinceEpoch(1799999000 * 1000, isUtc: true),
+        ),
         isFalse,
       );
       expect(
-        claims.isExpired(DateTime.fromMillisecondsSinceEpoch(1800000001 * 1000, isUtc: true)),
+        claims.isExpired(
+          DateTime.fromMillisecondsSinceEpoch(1800000001 * 1000, isUtc: true),
+        ),
         isTrue,
       );
     });
@@ -49,7 +57,8 @@ void main() {
     final baseTime = DateTime.utc(2026, 12, 29, 12, 0, 0);
 
     test('supports expires_at epoch seconds and round-trips toJson', () {
-      final expSec = baseTime.add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
+      final expSec =
+          baseTime.add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
       final session = YapinSession.fromJson(<String, dynamic>{
         'access_token': _unpaddedJwt(<String, dynamic>{
           'sub': 'u-1',
@@ -85,14 +94,11 @@ void main() {
     });
 
     test('supports expires_in relative to provided clock', () {
-      final session = YapinSession.fromJson(
-        <String, dynamic>{
-          'access_token': _unpaddedJwt(<String, dynamic>{'sub': 'u-2'}),
-          'refresh_token': 'ref-2',
-          'expires_in': 300,
-        },
-        now: baseTime,
-      );
+      final session = YapinSession.fromJson(<String, dynamic>{
+        'access_token': _unpaddedJwt(<String, dynamic>{'sub': 'u-2'}),
+        'refresh_token': 'ref-2',
+        'expires_in': 300,
+      }, now: baseTime);
 
       expect(session.user.id, 'u-2');
       expect(session.expiresAt, baseTime.add(const Duration(seconds: 300)));
@@ -100,7 +106,10 @@ void main() {
 
     test('detects MFA aal2 requirement when verified factor present', () {
       final aal1Session = YapinSession.fromJson(<String, dynamic>{
-        'access_token': _unpaddedJwt(<String, dynamic>{'sub': 'u-3', 'aal': 'aal1'}),
+        'access_token': _unpaddedJwt(<String, dynamic>{
+          'sub': 'u-3',
+          'aal': 'aal1',
+        }),
         'refresh_token': 'ref-3',
         'expires_at': 2000000000,
         'user': <String, dynamic>{
@@ -111,7 +120,10 @@ void main() {
         },
       });
       final aal2Session = aal1Session.copyWith(
-        accessToken: _unpaddedJwt(<String, dynamic>{'sub': 'u-3', 'aal': 'aal2'}),
+        accessToken: _unpaddedJwt(<String, dynamic>{
+          'sub': 'u-3',
+          'aal': 'aal2',
+        }),
       );
 
       expect(aal1Session.requiresMfaAal2, isTrue);

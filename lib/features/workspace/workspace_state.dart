@@ -1,4 +1,5 @@
 import '../../core/models/bootstrap_payload.dart';
+import '../../core/models/bot.dart';
 import '../../core/models/channel.dart';
 import '../../core/models/command.dart';
 import '../../core/models/emoji.dart';
@@ -12,6 +13,8 @@ import '../../core/realtime/realtime_models.dart';
 /// Top-level rail navigation mode.
 enum WorkspaceNavSection { server, dms, favorites, discover }
 
+enum WorkspaceExploreSection { communities, bots }
+
 /// Immutable snapshot of the active Piko desktop workspace.
 class WorkspaceState {
   const WorkspaceState({
@@ -21,6 +24,7 @@ class WorkspaceState {
     this.currentUserId = '',
     this.connectionState = RealtimeConnectionState.disconnected,
     this.navSection = WorkspaceNavSection.server,
+    this.exploreSection = WorkspaceExploreSection.communities,
     this.profiles = const <String, YapinProfile>{},
     this.servers = const <YapinServer>[],
     this.categories = const <ChannelCategory>[],
@@ -44,7 +48,9 @@ class WorkspaceState {
     this.showingFriendsView = false,
     this.serverFolders = const <YapinServerFolder>[],
     this.discoverableServers = const <YapinServer>[],
+    this.discoverableBots = const <YapinCommunityBot>[],
     this.isLoadingDiscover = false,
+    this.isLoadingDiscoverBots = false,
     this.discoverQuery = '',
     this.emojisById = const <String, YapinEmoji>{},
     this.stickersById = const <String, YapinSticker>{},
@@ -74,6 +80,7 @@ class WorkspaceState {
   final String currentUserId;
   final RealtimeConnectionState connectionState;
   final WorkspaceNavSection navSection;
+  final WorkspaceExploreSection exploreSection;
 
   final Map<String, YapinProfile> profiles;
   final List<YapinServer> servers;
@@ -97,7 +104,9 @@ class WorkspaceState {
   final bool showingFriendsView;
   final List<YapinServerFolder> serverFolders;
   final List<YapinServer> discoverableServers;
+  final List<YapinCommunityBot> discoverableBots;
   final bool isLoadingDiscover;
+  final bool isLoadingDiscoverBots;
   final String discoverQuery;
 
   List<String> get acceptedFriendIds => friends.entries
@@ -604,6 +613,7 @@ class WorkspaceState {
     String? currentUserId,
     RealtimeConnectionState? connectionState,
     WorkspaceNavSection? navSection,
+    WorkspaceExploreSection? exploreSection,
     Map<String, YapinProfile>? profiles,
     List<YapinServer>? servers,
     List<ChannelCategory>? categories,
@@ -626,7 +636,9 @@ class WorkspaceState {
     bool? showingFriendsView,
     List<YapinServerFolder>? serverFolders,
     List<YapinServer>? discoverableServers,
+    List<YapinCommunityBot>? discoverableBots,
     bool? isLoadingDiscover,
+    bool? isLoadingDiscoverBots,
     String? discoverQuery,
     Map<String, YapinEmoji>? emojisById,
     Map<String, YapinSticker>? stickersById,
@@ -656,6 +668,7 @@ class WorkspaceState {
       currentUserId: currentUserId ?? this.currentUserId,
       connectionState: connectionState ?? this.connectionState,
       navSection: navSection ?? this.navSection,
+      exploreSection: exploreSection ?? this.exploreSection,
       profiles: profiles ?? this.profiles,
       servers: servers ?? this.servers,
       categories: categories ?? this.categories,
@@ -680,7 +693,10 @@ class WorkspaceState {
       showingFriendsView: showingFriendsView ?? this.showingFriendsView,
       serverFolders: serverFolders ?? this.serverFolders,
       discoverableServers: discoverableServers ?? this.discoverableServers,
+      discoverableBots: discoverableBots ?? this.discoverableBots,
       isLoadingDiscover: isLoadingDiscover ?? this.isLoadingDiscover,
+      isLoadingDiscoverBots:
+          isLoadingDiscoverBots ?? this.isLoadingDiscoverBots,
       discoverQuery: discoverQuery ?? this.discoverQuery,
       emojisById: emojisById ?? this.emojisById,
       stickersById: stickersById ?? this.stickersById,

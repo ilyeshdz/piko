@@ -51,7 +51,8 @@ class GitHubUpdateRepository implements UpdateRepository {
         connectTimeout: const Duration(seconds: 12),
         receiveTimeout: const Duration(seconds: 20),
         validateStatus: (status) =>
-            status != null && ((status >= 200 && status < 300) || status == 304),
+            status != null &&
+            ((status >= 200 && status < 300) || status == 304),
       ),
     );
   }

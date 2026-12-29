@@ -70,7 +70,12 @@ void main() {
       final s16 = utf8.encode('x' * 300);
       expect(
         WireV2Decoder.decode(
-          _bytes(<int>[0xda, (s16.length >> 8) & 0xff, s16.length & 0xff, ...s16]),
+          _bytes(<int>[
+            0xda,
+            (s16.length >> 8) & 0xff,
+            s16.length & 0xff,
+            ...s16,
+          ]),
         ),
         'x' * 300,
       );
@@ -96,44 +101,49 @@ void main() {
       expect(WireV2Decoder.dictionary.last, 'user');
     });
 
-    test('decodes ext 1 (UUID), ext 3 (dict string), ext 4 (prefixed UUID)', () {
-      const uuid = '12345678-90ab-cdef-1234-567890abcdef';
-      expect(
-        WireV2Decoder.decode(_bytes(<int>[0xd8, 1, ..._uuidBytes(uuid)])),
-        uuid,
-      );
+    test(
+      'decodes ext 1 (UUID), ext 3 (dict string), ext 4 (prefixed UUID)',
+      () {
+        const uuid = '12345678-90ab-cdef-1234-567890abcdef';
+        expect(
+          WireV2Decoder.decode(_bytes(<int>[0xd8, 1, ..._uuidBytes(uuid)])),
+          uuid,
+        );
 
-      // ext 3 fixext1: index 61 -> "INSERT"
-      expect(
-        WireV2Decoder.decode(_bytes(<int>[0xd4, 3, 61])),
-        'INSERT',
-      );
+        // ext 3 fixext1: index 61 -> "INSERT"
+        expect(WireV2Decoder.decode(_bytes(<int>[0xd4, 3, 61])), 'INSERT');
 
-      // ext 4 ext8(17): index 90 ("chan") + uuid -> "chan:<uuid>"
-      expect(
-        WireV2Decoder.decode(_bytes(<int>[0xc7, 17, 4, 90, ..._uuidBytes(uuid)])),
-        'chan:$uuid',
-      );
-    });
+        // ext 4 ext8(17): index 90 ("chan") + uuid -> "chan:<uuid>"
+        expect(
+          WireV2Decoder.decode(
+            _bytes(<int>[0xc7, 17, 4, 90, ..._uuidBytes(uuid)]),
+          ),
+          'chan:$uuid',
+        );
+      },
+    );
 
-    test('decodes ext 2 microsecond UTC timestamps with precision and tz flags', () {
-      // 2026-12-29T05:10:04.123456Z
-      final dt = DateTime.utc(2026, 12, 29, 5, 10, 4, 123, 456);
-      final micros = dt.microsecondsSinceEpoch;
+    test(
+      'decodes ext 2 microsecond UTC timestamps with precision and tz flags',
+      () {
+        // 2026-12-29T05:10:04.123456Z
+        final dt = DateTime.utc(2026, 12, 29, 5, 10, 4, 123, 456);
+        final micros = dt.microsecondsSinceEpoch;
 
-      expect(
-        WireV2Decoder.decode(_bytes(_encodeTimestampExt(micros, 8 | 6))),
-        '2026-12-29T05:10:04.123456Z',
-      );
-      expect(
-        WireV2Decoder.decode(_bytes(_encodeTimestampExt(micros, 8 | 3))),
-        '2026-12-29T05:10:04.123Z',
-      );
-      expect(
-        WireV2Decoder.decode(_bytes(_encodeTimestampExt(micros, 0))),
-        '2026-12-29T05:10:04+00:00',
-      );
-    });
+        expect(
+          WireV2Decoder.decode(_bytes(_encodeTimestampExt(micros, 8 | 6))),
+          '2026-12-29T05:10:04.123456Z',
+        );
+        expect(
+          WireV2Decoder.decode(_bytes(_encodeTimestampExt(micros, 8 | 3))),
+          '2026-12-29T05:10:04.123Z',
+        );
+        expect(
+          WireV2Decoder.decode(_bytes(_encodeTimestampExt(micros, 0))),
+          '2026-12-29T05:10:04+00:00',
+        );
+      },
+    );
 
     test('decodes realistic nested Yapin event frame', () {
       const msgId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -166,7 +176,10 @@ void main() {
 
   group('WireV2Decoder errors', () {
     test('rejects short frames, trailing bytes, unknown ext, unknown dict, depth > 64', () {
-      expect(() => WireV2Decoder.decode(_bytes(<int>[])), throwsFormatException);
+      expect(
+        () => WireV2Decoder.decode(_bytes(<int>[])),
+        throwsFormatException,
+      );
       expect(
         () => WireV2Decoder.decode(_bytes(<int>[0x01, 0x02])),
         throwsFormatException,

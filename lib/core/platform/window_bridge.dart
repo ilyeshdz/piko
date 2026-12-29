@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// integrated titlebar dragging, double-click zoom, and native menu callbacks.
 class WindowBridge {
   WindowBridge({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(channelName) {
+    : _channel = channel ?? const MethodChannel(channelName) {
     _channel.setMethodCallHandler(_handleIncomingCall);
   }
 

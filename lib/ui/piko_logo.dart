@@ -3,11 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Piko brand mark rendered from the shared branding SVG asset.
 class PikoLogo extends StatelessWidget {
-  const PikoLogo({
-    super.key,
-    this.size = 64,
-    this.semanticLabel = 'Piko logo',
-  });
+  const PikoLogo({super.key, this.size = 64, this.semanticLabel = 'Piko logo'});
 
   /// Height of the mark in logical pixels; width follows the SVG aspect ratio.
   final double size;
@@ -26,10 +22,6 @@ class PikoLogo extends StatelessWidget {
 
     if (semanticLabel == null) return mark;
 
-    return Semantics(
-      label: semanticLabel,
-      image: true,
-      child: mark,
-    );
+    return Semantics(label: semanticLabel, image: true, child: mark);
   }
 }

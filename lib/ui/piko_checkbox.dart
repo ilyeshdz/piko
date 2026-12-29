@@ -51,7 +51,9 @@ class _PikoCheckboxState extends State<PikoCheckbox> {
           _pressed = false;
         }),
         child: Listener(
-          onPointerDown: disabled ? null : (_) => setState(() => _pressed = true),
+          onPointerDown: disabled
+              ? null
+              : (_) => setState(() => _pressed = true),
           onPointerUp: (_) => setState(() => _pressed = false),
           onPointerCancel: (_) => setState(() => _pressed = false),
           child: GestureDetector(

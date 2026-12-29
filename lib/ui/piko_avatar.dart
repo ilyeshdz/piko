@@ -213,7 +213,9 @@ class PikoAvatar extends StatelessWidget {
                 width: dotSize,
                 height: dotSize,
                 decoration: BoxDecoration(
-                  color: dotColor.withValues(alpha: dotColor.a * clampedOpacity),
+                  color: dotColor.withValues(
+                    alpha: dotColor.a * clampedOpacity,
+                  ),
                   shape: BoxShape.circle,
                   border: Border.all(color: ring, width: dotSize >= 14 ? 3 : 2),
                 ),
@@ -255,7 +257,9 @@ class PikoAvatar extends StatelessWidget {
               child: Icon(
                 spec.icon,
                 size: radius >= 24 ? 15 : 10,
-                color: spec.color.withValues(alpha: spec.color.a * clampedOpacity),
+                color: spec.color.withValues(
+                  alpha: spec.color.a * clampedOpacity,
+                ),
               ),
             ),
           ),

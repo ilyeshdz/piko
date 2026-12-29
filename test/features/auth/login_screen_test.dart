@@ -98,7 +98,10 @@ void main() {
       await tester.pump();
 
       expect(find.text('Waiting for sign-in…'), findsOneWidget);
-      expect(find.text("Complete sign-in in the Yapin' window."), findsOneWidget);
+      expect(
+        find.text("Complete sign-in in the Yapin' window."),
+        findsOneWidget,
+      );
       expect(find.text('Cancel'), findsOneWidget);
 
       // Cancel returns cleanly to idle with no error

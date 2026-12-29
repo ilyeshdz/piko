@@ -35,6 +35,7 @@ class ChannelSidebar extends StatefulWidget {
     required this.onLeaveServer,
     this.developerMode = false,
     this.showingFriendsView = false,
+    this.onSelectExploreSection,
     this.onSelectFriends,
     this.onCreateGroup,
     this.onOpenSavedNotes,
@@ -57,6 +58,7 @@ class ChannelSidebar extends StatefulWidget {
   final ValueChanged<String> onLeaveServer;
   final bool developerMode;
   final bool showingFriendsView;
+  final ValueChanged<WorkspaceExploreSection>? onSelectExploreSection;
   final VoidCallback? onSelectFriends;
   final VoidCallback? onCreateGroup;
   final VoidCallback? onOpenSavedNotes;
@@ -89,8 +91,58 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         ),
         WorkspaceNavSection.dms => _buildDmsView(context),
         WorkspaceNavSection.favorites => _buildFavoritesView(context),
-        WorkspaceNavSection.discover => const SizedBox.shrink(),
+        WorkspaceNavSection.discover => _buildExploreView(context),
       },
+    );
+  }
+
+  Widget _buildExploreView(BuildContext context) {
+    final colors = context.pikoColors;
+    final section = widget.state.exploreSection;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          height: 54,
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.border)),
+          ),
+          child: Text(
+            'Explore',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(9, 8, 9, 0),
+          child: Column(
+            children: <Widget>[
+              PikoNavigationRow(
+                label: 'Communities',
+                icon: LucideIcons.users,
+                selected: section == WorkspaceExploreSection.communities,
+                onPressed: () => widget.onSelectExploreSection?.call(
+                  WorkspaceExploreSection.communities,
+                ),
+              ),
+              const SizedBox(height: 3),
+              PikoNavigationRow(
+                label: 'Bots',
+                icon: LucideIcons.bot,
+                selected: section == WorkspaceExploreSection.bots,
+                onPressed: () => widget.onSelectExploreSection?.call(
+                  WorkspaceExploreSection.bots,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -114,9 +166,17 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           isMuted: isMuted,
           canInvite: widget.state.hasPermission(server.id, 'create_invite'),
           canOpenSettings: canManage,
-          eventsEnabled: widget.state.isDemo || widget.state.isFeatureFlagEnabled('server_events', serverId: server.id),
+          eventsEnabled:
+              widget.state.isDemo ||
+              widget.state.isFeatureFlagEnabled(
+                'server_events',
+                serverId: server.id,
+              ),
           onEvents: () => ServerEventsDialog.show(context, server),
-          canChangeNickname: widget.state.hasPermission(server.id, 'change_nickname'),
+          canChangeNickname: widget.state.hasPermission(
+            server.id,
+            'change_nickname',
+          ),
           onChangeNickname: () => ServerNicknameDialog.show(context, server),
           onInvite: () =>
               InviteServerDialog.show(context: context, server: server),
@@ -559,7 +619,9 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       for (final ch in uncategorized) (null, ch, false),
     ];
     for (final cat in categories) {
-      final catChannels = channels.where((c) => c.categoryId == cat.id).toList();
+      final catChannels = channels
+          .where((c) => c.categoryId == cat.id)
+          .toList();
       if (catChannels.isEmpty) continue;
       final collapsed = _collapsedCategories.contains(cat.id);
       entries.add((cat, null, collapsed));

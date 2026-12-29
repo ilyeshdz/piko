@@ -19,8 +19,10 @@ class JwtClaims {
   bool isExpired(DateTime now) {
     final expSec = exp;
     if (expSec == null) return false;
-    return DateTime.fromMillisecondsSinceEpoch(expSec * 1000, isUtc: true)
-        .isBefore(now.toUtc());
+    return DateTime.fromMillisecondsSinceEpoch(
+      expSec * 1000,
+      isUtc: true,
+    ).isBefore(now.toUtc());
   }
 
   /// Safely decodes the middle base64url segment of a JWT without verifying
@@ -52,11 +54,7 @@ class JwtClaims {
 
 /// Minimal authenticated user metadata returned by Supabase GoTrue.
 class YapinUser {
-  const YapinUser({
-    required this.id,
-    this.email,
-    this.verifiedFactorCount = 0,
-  });
+  const YapinUser({required this.id, this.email, this.verifiedFactorCount = 0});
 
   final String id;
   final String? email;
@@ -132,10 +130,7 @@ class YapinSession {
     return claims?.aal != 'aal2';
   }
 
-  factory YapinSession.fromJson(
-    Map<String, dynamic> json, {
-    DateTime? now,
-  }) {
+  factory YapinSession.fromJson(Map<String, dynamic> json, {DateTime? now}) {
     final accessToken = json['access_token'];
     final refreshToken = json['refresh_token'];
     if (accessToken is! String || accessToken.isEmpty) {
@@ -172,10 +167,7 @@ class YapinSession {
       user = YapinUser.fromJson(Map<String, dynamic>.from(rawUser));
     } else {
       final claims = JwtClaims.tryParse(accessToken);
-      user = YapinUser(
-        id: claims?.sub ?? '',
-        email: claims?.email,
-      );
+      user = YapinUser(id: claims?.sub ?? '', email: claims?.email);
     }
     if (user.id.isEmpty) {
       throw const FormatException('Session JSON is missing user.id.');

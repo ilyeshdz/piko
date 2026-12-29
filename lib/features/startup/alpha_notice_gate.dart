@@ -83,9 +83,7 @@ class _AlphaNoticeDialog extends StatelessWidget {
           height: 1.5,
         ),
       ),
-      actions: <Widget>[
-        PikoButton(label: 'Continue', onPressed: onContinue),
-      ],
+      actions: <Widget>[PikoButton(label: 'Continue', onPressed: onContinue)],
     );
   }
 }

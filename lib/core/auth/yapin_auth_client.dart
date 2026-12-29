@@ -12,15 +12,16 @@ class YapinAuthClient {
     this.webBaseUrl = YapinEndpoints.webBaseUrl,
     this.anonKey = YapinEndpoints.supabaseAnonKey,
     DateTime Function()? clock,
-  })  : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 15),
-                receiveTimeout: const Duration(seconds: 20),
-                validateStatus: (_) => true,
-              ),
-            ),
-        _clock = clock ?? DateTime.now;
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 15),
+               receiveTimeout: const Duration(seconds: 20),
+               validateStatus: (_) => true,
+             ),
+           ),
+       _clock = clock ?? DateTime.now;
 
   final Dio _dio;
   final String supabaseUrl;
@@ -29,12 +30,12 @@ class YapinAuthClient {
   final DateTime Function() _clock;
 
   Map<String, String> get _anonHeaders => <String, String>{
-        'apikey': anonKey,
-        'Authorization': 'Bearer $anonKey',
-        'Content-Type': 'application/json;charset=UTF-8',
-        'X-Client-Info': YapinEndpoints.clientInfoHeader,
-        'X-Supabase-Api-Version': YapinEndpoints.supabaseApiVersion,
-      };
+    'apikey': anonKey,
+    'Authorization': 'Bearer $anonKey',
+    'Content-Type': 'application/json;charset=UTF-8',
+    'X-Client-Info': YapinEndpoints.clientInfoHeader,
+    'X-Supabase-Api-Version': YapinEndpoints.supabaseApiVersion,
+  };
 
   Future<YapinSession> signInWithEmail({
     required String email,
@@ -82,9 +83,7 @@ class YapinAuthClient {
         '$webBaseUrl/api/login',
         data: body,
         options: Options(
-          headers: const <String, String>{
-            'Content-Type': 'application/json',
-          },
+          headers: const <String, String>{'Content-Type': 'application/json'},
         ),
       ),
     );
@@ -221,18 +220,21 @@ class YapinAuthClient {
     Map<String, dynamic> map,
     String fallback,
   ) {
-    final rawMessage = (map['error_description'] ??
-            map['msg'] ??
-            map['error'] ??
-            map['message'])
-        ?.toString()
-        .trim();
+    final rawMessage =
+        (map['error_description'] ??
+                map['msg'] ??
+                map['error'] ??
+                map['message'])
+            ?.toString()
+            .trim();
     final code = (map['error_code'] ?? map['code'])?.toString();
-    final message =
-        (rawMessage != null && rawMessage.isNotEmpty) ? rawMessage : fallback;
+    final message = (rawMessage != null && rawMessage.isNotEmpty)
+        ? rawMessage
+        : fallback;
     final lower = message.toLowerCase();
 
-    final requiresCaptcha = lower.contains('captcha') ||
+    final requiresCaptcha =
+        lower.contains('captcha') ||
         lower.contains('turnstile') ||
         lower.contains('bot check') ||
         code == 'captcha_failed';

@@ -32,7 +32,11 @@ class PikoServerIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final decodePx = PikoImageCache.quantize((size * 2).round(), min: 64, max: 256);
+    final decodePx = PikoImageCache.quantize(
+      (size * 2).round(),
+      min: 64,
+      max: 256,
+    );
 
     final fallback = Center(
       child: Text(

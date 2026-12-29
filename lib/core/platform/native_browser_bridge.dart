@@ -88,15 +88,15 @@ class NativeBrowserBridge {
     _channel.setMethodCallHandler(_handleCallback);
 
     try {
-      final opened = await _channel.invokeMethod<bool>(
-        'openAuthWindow',
-        <String, dynamic>{
-          'url': url.isNotEmpty
-              ? url
-              : '${_isLinux ? 'https://www.yapper.website' : YapinEndpoints.webBaseUrl}/?auth=in',
-          'title': title,
-        },
-      );
+      final opened = await _channel.invokeMethod<bool>('openAuthWindow', <
+        String,
+        dynamic
+      >{
+        'url': url.isNotEmpty
+            ? url
+            : '${_isLinux ? 'https://www.yapper.website' : YapinEndpoints.webBaseUrl}/?auth=in',
+        'title': title,
+      });
       if (opened == false && !completer.isCompleted) {
         _pendingAuth = null;
         _channel.setMethodCallHandler(null);
@@ -133,10 +133,9 @@ class NativeBrowserBridge {
 
   Future<void> setAuthWindowTitle(String title) async {
     try {
-      await _channel.invokeMethod<void>(
-        'setAuthWindowTitle',
-        <String, dynamic>{'title': title},
-      );
+      await _channel.invokeMethod<void>('setAuthWindowTitle', <String, dynamic>{
+        'title': title,
+      });
     } on MissingPluginException {
       // Ignore on platforms without a native auth window.
     } on PlatformException {

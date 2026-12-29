@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/channel.dart';
+import '../../core/models/bot.dart';
 import '../../core/models/command.dart';
 import '../../core/models/emoji.dart';
 import '../../core/models/message.dart';
@@ -83,7 +84,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   StreamSubscription<RealtimeConnectionState>? _connSub;
   Timer? _heartbeatTimer;
   Timer? _discoverSearchTimer;
+  Timer? _discoverBotSearchTimer;
   int _discoverRequestGeneration = 0;
+  int _discoverBotRequestGeneration = 0;
   bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final List<String> _recentChannelIds = <String>[];
@@ -151,6 +154,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _discoverSearchTimer?.cancel();
+    _discoverBotSearchTimer?.cancel();
     _discoverSearchTimer = null;
     _discoverRequestGeneration++;
     for (final timer in _typingTimers.values) {
@@ -708,6 +712,15 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     await loadDiscoverableServers(query: state.discoverQuery);
   }
 
+  void selectExploreSection(WorkspaceExploreSection section) {
+    state = state.copyWith(exploreSection: section);
+    if (section == WorkspaceExploreSection.bots &&
+        state.discoverableBots.isEmpty &&
+        !state.isLoadingDiscoverBots) {
+      unawaited(loadDiscoverableBots());
+    }
+  }
+
   Future<void> loadDiscoverableServers({String query = ''}) async {
     final repo = _repo;
     if (repo == null) return;
@@ -726,6 +739,101 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         isLoadingDiscover: false,
         noticeMessage: 'Could not load Discover: $err',
       );
+    }
+  }
+
+  Future<void> loadDiscoverableBots({
+    String query = '',
+    String category = '',
+    String sort = 'popular',
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final request = ++_discoverBotRequestGeneration;
+    state = state.copyWith(isLoadingDiscoverBots: true);
+    try {
+      final bots = await repo.fetchCommunityBots(
+        query: query,
+        category: category,
+        sort: sort,
+      );
+      if (!ref.mounted || request != _discoverBotRequestGeneration) return;
+      state = state.copyWith(
+        discoverableBots: bots,
+        isLoadingDiscoverBots: false,
+      );
+    } on Object catch (err) {
+      if (!ref.mounted || request != _discoverBotRequestGeneration) return;
+      state = state.copyWith(
+        isLoadingDiscoverBots: false,
+        noticeMessage: 'Could not load bots: $err',
+      );
+    }
+  }
+
+  void setDiscoverBotQuery(
+    String query, {
+    String category = '',
+    String sort = 'popular',
+  }) {
+    _discoverBotSearchTimer?.cancel();
+    _discoverBotSearchTimer = Timer(const Duration(milliseconds: 260), () {
+      if (ref.mounted && state.navSection == WorkspaceNavSection.discover) {
+        unawaited(
+          loadDiscoverableBots(query: query, category: category, sort: sort),
+        );
+      }
+    });
+  }
+
+  Future<List<YapinBotServerTarget>> fetchBotAddTargets(String botId) async {
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected to a workspace.');
+    return repo.fetchBotAddTargets(botId);
+  }
+
+  Future<String?> addCommunityBot({
+    required String botId,
+    required String serverId,
+  }) async {
+    if (!state.hasPermission(serverId, 'manage_server')) {
+      return 'Manage Server permission is required.';
+    }
+    final repo = _repo;
+    if (repo == null) return 'You are not connected to a workspace.';
+    try {
+      await repo.addCommunityBot(botId: botId, serverId: serverId);
+      return null;
+    } on Object catch (err) {
+      return 'Could not add bot: $err';
+    }
+  }
+
+  Future<List<YapinServerBot>> fetchServerBots(String serverId) async {
+    final repo = _repo;
+    if (!state.hasPermission(serverId, 'manage_server')) {
+      throw StateError('Manage Server permission is required.');
+    }
+    if (repo == null) throw StateError('Not connected to a workspace.');
+    return repo.fetchServerBots(serverId);
+  }
+
+  Future<String?> setServerBot(
+    String serverId,
+    String bot,
+    bool enabled,
+    Map<String, dynamic> config,
+  ) async {
+    if (!state.hasPermission(serverId, 'manage_server')) {
+      return 'Manage Server permission is required.';
+    }
+    final repo = _repo;
+    if (repo == null) return 'You are not connected to a workspace.';
+    try {
+      await repo.setServerBot(serverId, bot, enabled, config);
+      return null;
+    } on Object catch (err) {
+      return 'Could not update bot: $err';
     }
   }
 

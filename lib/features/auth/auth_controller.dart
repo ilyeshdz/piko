@@ -100,10 +100,7 @@ class AuthController extends Notifier<AuthState> {
   Future<void> signInWithWebView() async {
     final previousStatus = state.status;
     final previousSession = state.session;
-    state = state.copyWith(
-      status: AuthStatus.authenticating,
-      clearError: true,
-    );
+    state = state.copyWith(status: AuthStatus.authenticating, clearError: true);
 
     try {
       final session = await ref
@@ -245,8 +242,7 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.mfaRequired,
         session: active,
         deviceId: deviceId,
-        errorMessage:
-            'Your account has 2FA enabled. Please finish verifying via the sign-in window.',
+        errorMessage: 'Your account has 2FA enabled. Please finish verifying via the sign-in window.',
       );
       return;
     }
@@ -269,10 +265,7 @@ class AuthController extends Notifier<AuthState> {
       return;
     }
 
-    state = state.copyWith(
-      status: AuthStatus.authenticating,
-      clearError: true,
-    );
+    state = state.copyWith(status: AuthStatus.authenticating, clearError: true);
 
     try {
       // 1. Try obfuscated `yp:1n00fw` or legacy session JSON directly.
@@ -327,8 +320,7 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.mfaRequired,
         session: session,
         deviceId: deviceId,
-        errorMessage:
-            '2FA verification is required (aal2). Complete sign-in in the sign-in window.',
+        errorMessage: '2FA verification is required (aal2). Complete sign-in in the sign-in window.',
       );
       return;
     }

@@ -115,8 +115,7 @@ class WireV2Decoder {
 }
 
 class _WireReader {
-  _WireReader(this.bytes)
-      : view = ByteData.sublistView(bytes);
+  _WireReader(this.bytes) : view = ByteData.sublistView(bytes);
 
   final Uint8List bytes;
   final ByteData view;
@@ -201,8 +200,7 @@ class _WireReader {
     final z = days + 719468;
     final era = (z >= 0 ? z : z - 146096) ~/ 146097;
     final doe = z - era * 146097;
-    final yoe =
-        (doe - doe ~/ 1460 + doe ~/ 36524 - doe ~/ 146096) ~/ 365;
+    final yoe = (doe - doe ~/ 1460 + doe ~/ 36524 - doe ~/ 146096) ~/ 365;
     final doy = doe - (365 * yoe + yoe ~/ 4 - yoe ~/ 100);
     final mp = (5 * doy + 2) ~/ 153;
     final day = doy - (153 * mp + 2) ~/ 5 + 1;

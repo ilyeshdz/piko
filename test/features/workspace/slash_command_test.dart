@@ -14,7 +14,11 @@ void main() {
       'prefix': '/',
       'options': <Map<String, dynamic>>[
         <String, dynamic>{'name': 'target', 'required': true, 'type': 'user'},
-        <String, dynamic>{'name': 'stakes', 'required': false, 'type': 'integer'},
+        <String, dynamic>{
+          'name': 'stakes',
+          'required': false,
+          'type': 'integer',
+        },
       ],
     });
     expect(cmd.botName, 'Battles Game');
@@ -25,15 +29,22 @@ void main() {
 
   test('resolveBuiltInSlashCommand transforms built-in commands', () {
     expect(resolveBuiltInSlashCommand('shrug', ''), r'¯\_(ツ)_/¯');
-    expect(resolveBuiltInSlashCommand('shrug', 'oh well'), r'oh well ¯\_(ツ)_/¯');
+    expect(
+      resolveBuiltInSlashCommand('shrug', 'oh well'),
+      r'oh well ¯\_(ツ)_/¯',
+    );
     expect(resolveBuiltInSlashCommand('tableflip', ''), '(╯°□°)╯︵ ┻━┻');
     expect(resolveBuiltInSlashCommand('unflip', 'calm'), 'calm ┬─┬ノ( º _ ºノ)');
-    expect(resolveBuiltInSlashCommand('timestamp', ''), matches(RegExp(r'^<t:\d+:F>$')));
+    expect(
+      resolveBuiltInSlashCommand('timestamp', ''),
+      matches(RegExp(r'^<t:\d+:F>$')),
+    );
     expect(resolveBuiltInSlashCommand('unknown', ''), isNull);
   });
 
-  testWidgets('SlashCommandMenu filters by left rail and picks command',
-      (tester) async {
+  testWidgets('SlashCommandMenu filters by left rail and picks command', (
+    tester,
+  ) async {
     const serverCmds = <YapinCommand>[
       YapinCommand(
         name: 'fight',
@@ -83,7 +94,9 @@ void main() {
     expect(find.text('/fight'), findsOneWidget);
     expect(find.text('target'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey<String>('slash-filter-built-in')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('slash-filter-built-in')),
+    );
     expect(pickedFilter, kSlashFilterBuiltIn);
 
     await tester.ensureVisible(find.text('/daily'));

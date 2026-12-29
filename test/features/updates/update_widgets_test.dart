@@ -61,36 +61,33 @@ void main() {
     platforms: <String, PikoUpdateAsset>{
       'macos': PikoUpdateAsset(
         fileName: 'piko-macos.zip',
-        downloadUrl:
-            'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
+        downloadUrl: 'https://github.com/ilyeshdz/piko/releases/download/alpha-6/piko-macos.zip',
         sha256:
             'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       ),
     },
   );
 
-  testWidgets('titlebar action and bar stay hidden when no update is available', (
-    tester,
-  ) async {
-    const idleState = UpdateState(
-      currentBuild: currentBuild,
-      platform: PikoUpdatePlatform.macos,
-      phase: UpdatePhase.upToDate,
-    );
-    await tester.pumpWidget(
-      _wrap(
-        const Column(
-          children: <Widget>[
-            PikoUpdateTitlebarAction(),
-            PikoUpdateBar(),
-          ],
+  testWidgets(
+    'titlebar action and bar stay hidden when no update is available',
+    (tester) async {
+      const idleState = UpdateState(
+        currentBuild: currentBuild,
+        platform: PikoUpdatePlatform.macos,
+        phase: UpdatePhase.upToDate,
+      );
+      await tester.pumpWidget(
+        _wrap(
+          const Column(
+            children: <Widget>[PikoUpdateTitlebarAction(), PikoUpdateBar()],
+          ),
+          idleState,
         ),
-        idleState,
-      ),
-    );
-    expect(find.byIcon(LucideIcons.download), findsNothing);
-    expect(find.text('Restart & update'), findsNothing);
-  });
+      );
+      expect(find.byIcon(LucideIcons.download), findsNothing);
+      expect(find.text('Restart & update'), findsNothing);
+    },
+  );
 
   testWidgets('renders downloading and ready-to-install banner states', (
     tester,
@@ -104,10 +101,7 @@ void main() {
       downloadProgress: 0.45,
     );
     await tester.pumpWidget(_wrap(const PikoUpdateBar(), downloading));
-    expect(
-      find.text('Updating Piko to Alpha · build 6… 45%'),
-      findsOneWidget,
-    );
+    expect(find.text('Updating Piko to Alpha · build 6… 45%'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
 
     const ready = UpdateState(
@@ -124,7 +118,10 @@ void main() {
         scopeKey: const ValueKey<String>('ready-scope'),
       ),
     );
-    expect(find.text('Piko Alpha · build 6 is ready to install.'), findsOneWidget);
+    expect(
+      find.text('Piko Alpha · build 6 is ready to install.'),
+      findsOneWidget,
+    );
     expect(find.text('Restart & update'), findsOneWidget);
     expect(find.text("What's new"), findsOneWidget);
   });
@@ -158,56 +155,63 @@ void main() {
     expect(find.text('Got it'), findsOneWidget);
   });
 
-  testWidgets('SettingsModal Updates tab displays version and toggles auto-update', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1280, 820));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+  testWidgets(
+    'SettingsModal Updates tab displays version and toggles auto-update',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
 
-    const state = UpdateState(
-      currentBuild: currentBuild,
-      platform: PikoUpdatePlatform.macos,
-      phase: UpdatePhase.upToDate,
-      eligibility: UpdateInstallEligibility.supported,
-    );
-    final demoRepo = DemoWorkspaceRepository(simulateReplies: false);
-    final container = ProviderContainer(
-      overrides: [
-        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
-        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
-        workspaceRepositoryProvider.overrideWithValue(demoRepo),
-        updateControllerProvider.overrideWith(
-          () => _PresetUpdateController(state),
-        ),
-      ],
-    );
-    addTearDown(() {
-      container.dispose();
-      demoRepo.dispose();
-    });
+      const state = UpdateState(
+        currentBuild: currentBuild,
+        platform: PikoUpdatePlatform.macos,
+        phase: UpdatePhase.upToDate,
+        eligibility: UpdateInstallEligibility.supported,
+      );
+      final demoRepo = DemoWorkspaceRepository(simulateReplies: false);
+      final container = ProviderContainer(
+        overrides: [
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+          workspaceRepositoryProvider.overrideWithValue(demoRepo),
+          updateControllerProvider.overrideWith(
+            () => _PresetUpdateController(state),
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        demoRepo.dispose();
+      });
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: PikoTheme.forPreset(PikoThemePreset.oled),
-          home: const Scaffold(
-            body: SettingsModal(initialTab: SettingsTab.updates),
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.oled),
+            home: const Scaffold(
+              body: SettingsModal(initialTab: SettingsTab.updates),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Alpha · build 5'), findsOneWidget);
-    expect(find.text('0.1.0-alpha.5 (1111111)'), findsOneWidget);
-    expect(find.text('Check for updates'), findsOneWidget);
-    expect(find.text('Automatic updates on launch'), findsOneWidget);
+      expect(find.text('Alpha · build 5'), findsOneWidget);
+      expect(find.text('0.1.0-alpha.5 (1111111)'), findsOneWidget);
+      expect(find.text('Check for updates'), findsOneWidget);
+      expect(find.text('Automatic updates on launch'), findsOneWidget);
 
-    expect(container.read(settingsControllerProvider).autoUpdateOnLaunch, isTrue);
-    await tester.tap(find.byType(PikoSwitch));
-    await tester.pumpAndSettle();
-    expect(container.read(settingsControllerProvider).autoUpdateOnLaunch, isFalse);
-  });
+      expect(
+        container.read(settingsControllerProvider).autoUpdateOnLaunch,
+        isTrue,
+      );
+      await tester.tap(find.byType(PikoSwitch));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(settingsControllerProvider).autoUpdateOnLaunch,
+        isFalse,
+      );
+    },
+  );
 }

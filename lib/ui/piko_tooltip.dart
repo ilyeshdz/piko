@@ -89,7 +89,9 @@ class _PikoTooltipState extends State<PikoTooltip> {
     if (_entry != null || !mounted || !_hovered || widget.label.isEmpty) return;
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     final renderObject = context.findRenderObject();
-    if (overlay == null || renderObject is! RenderBox || !renderObject.hasSize) {
+    if (overlay == null ||
+        renderObject is! RenderBox ||
+        !renderObject.hasSize) {
       return;
     }
 
@@ -135,15 +137,21 @@ class _PikoTooltipState extends State<PikoTooltip> {
   PikoTooltipDirection _pickDirection(Rect target, Size viewport) {
     return switch (widget.direction) {
       PikoTooltipDirection.top =>
-        target.top < 72 ? PikoTooltipDirection.bottom : PikoTooltipDirection.top,
-      PikoTooltipDirection.bottom => (viewport.height - target.bottom) < 72
-          ? PikoTooltipDirection.top
-          : PikoTooltipDirection.bottom,
-      PikoTooltipDirection.right => (viewport.width - target.right) < 160
-          ? PikoTooltipDirection.left
-          : PikoTooltipDirection.right,
+        target.top < 72
+            ? PikoTooltipDirection.bottom
+            : PikoTooltipDirection.top,
+      PikoTooltipDirection.bottom =>
+        (viewport.height - target.bottom) < 72
+            ? PikoTooltipDirection.top
+            : PikoTooltipDirection.bottom,
+      PikoTooltipDirection.right =>
+        (viewport.width - target.right) < 160
+            ? PikoTooltipDirection.left
+            : PikoTooltipDirection.right,
       PikoTooltipDirection.left =>
-        target.left < 160 ? PikoTooltipDirection.right : PikoTooltipDirection.left,
+        target.left < 160
+            ? PikoTooltipDirection.right
+            : PikoTooltipDirection.left,
     };
   }
 
@@ -232,12 +240,15 @@ class _PikoTooltipLayoutDelegate extends SingleChildLayoutDelegate {
         }
     }
 
-    final maxDx = (size.width - childSize.width - margin).clamp(margin, double.infinity);
-    final maxDy = (size.height - childSize.height - margin).clamp(margin, double.infinity);
-    return Offset(
-      dx.clamp(margin, maxDx),
-      dy.clamp(margin, maxDy),
+    final maxDx = (size.width - childSize.width - margin).clamp(
+      margin,
+      double.infinity,
     );
+    final maxDy = (size.height - childSize.height - margin).clamp(
+      margin,
+      double.infinity,
+    );
+    return Offset(dx.clamp(margin, maxDx), dy.clamp(margin, maxDy));
   }
 
   @override
@@ -317,8 +328,11 @@ class _TooltipBubble extends StatelessWidget {
           if (description != null)
             Padding(
               padding: const EdgeInsets.only(top: 5),
-              child: Text(description!, textAlign: TextAlign.center,
-                style: TextStyle(color: colors.textSecondary, fontSize: 12)),
+              child: Text(
+                description!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
             ),
           if (shortcuts.isNotEmpty) ...<Widget>[
             const SizedBox(height: 5),
@@ -337,7 +351,8 @@ class _TooltipBubble extends StatelessWidget {
     );
 
     final caret = CustomPaint(
-      size: direction == PikoTooltipDirection.top ||
+      size:
+          direction == PikoTooltipDirection.top ||
               direction == PikoTooltipDirection.bottom
           ? const Size(10, 5)
           : const Size(5, 10),
@@ -350,21 +365,21 @@ class _TooltipBubble extends StatelessWidget {
 
     return switch (direction) {
       PikoTooltipDirection.top => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[card, caret],
-        ),
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[card, caret],
+      ),
       PikoTooltipDirection.bottom => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[caret, card],
-        ),
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[caret, card],
+      ),
       PikoTooltipDirection.right => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[caret, card],
-        ),
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[caret, card],
+      ),
       PikoTooltipDirection.left => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[card, caret],
-        ),
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[card, caret],
+      ),
     };
   }
 }

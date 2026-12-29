@@ -52,7 +52,8 @@ class YapinCommand {
 
   bool get hasRequiredOptions => options.any((o) => o.required);
 
-  String get groupKey => isBuiltIn ? 'built_in' : (botId.isNotEmpty ? botId : botName);
+  String get groupKey =>
+      isBuiltIn ? 'built_in' : (botId.isNotEmpty ? botId : botName);
 
   String get botInitials => extractInitials(botName, fallback: '/');
 
@@ -78,8 +79,9 @@ class YapinCommand {
     if (rawOptions is List) {
       for (final item in rawOptions) {
         if (item is Map) {
-          final parsed =
-              YapinCommandOption.fromJson(Map<String, dynamic>.from(item));
+          final parsed = YapinCommandOption.fromJson(
+            Map<String, dynamic>.from(item),
+          );
           if (parsed.name.isNotEmpty) {
             options.add(parsed);
           }

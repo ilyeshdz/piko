@@ -1,11 +1,7 @@
 import '../utils/text_initials.dart';
 
 /// Delivery lifecycle state for an outgoing message in the client.
-enum MessageSendStatus {
-  sent,
-  sending,
-  failed,
-}
+enum MessageSendStatus { sent, sending, failed }
 
 /// Reaction row from Yapin's `reactions` table.
 class YapinReaction {
@@ -51,10 +47,12 @@ class YapinWebhookInfo {
     return YapinWebhookInfo(
       id: json['id']?.toString(),
       name: (json['name'] ?? 'Webhook').toString(),
-      avatarUrl:
-          json['avatar_url'] is String ? json['avatar_url'] as String : null,
-      avatarPath:
-          json['avatar_path'] is String ? json['avatar_path'] as String : null,
+      avatarUrl: json['avatar_url'] is String
+          ? json['avatar_url'] as String
+          : null,
+      avatarPath: json['avatar_path'] is String
+          ? json['avatar_path'] as String
+          : null,
     );
   }
 }
@@ -137,19 +135,23 @@ class YapinEmbed {
     return YapinEmbed(
       title: json['title'] is String ? json['title'] as String : null,
       url: json['url'] is String ? json['url'] as String : null,
-      description:
-          json['description'] is String ? json['description'] as String : null,
+      description: json['description'] is String
+          ? json['description'] as String
+          : null,
       color: _normalizeColor(json['color']),
       authorName: author?['name'] is String ? author!['name'] as String : null,
       authorUrl: author?['url'] is String ? author!['url'] as String : null,
-      authorIconUrl: (author?['icon_url'] ?? author?['proxy_icon_url']) is String
+      authorIconUrl:
+          (author?['icon_url'] ?? author?['proxy_icon_url']) is String
           ? (author!['icon_url'] ?? author['proxy_icon_url']) as String
           : null,
       fields: json['fields'] is List
           ? (json['fields'] as List)
-              .whereType<Map>()
-              .map((f) => YapinEmbedField.fromJson(Map<String, dynamic>.from(f)))
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (f) => YapinEmbedField.fromJson(Map<String, dynamic>.from(f)),
+                )
+                .toList()
           : const <YapinEmbedField>[],
       thumbnailUrl: (thumbnail?['url'] ?? thumbnail?['proxy_url']) is String
           ? (thumbnail!['url'] ?? thumbnail['proxy_url']) as String
@@ -158,7 +160,8 @@ class YapinEmbed {
           ? (image!['url'] ?? image['proxy_url']) as String
           : null,
       footerText: footer?['text'] is String ? footer!['text'] as String : null,
-      footerIconUrl: (footer?['icon_url'] ?? footer?['proxy_icon_url']) is String
+      footerIconUrl:
+          (footer?['icon_url'] ?? footer?['proxy_icon_url']) is String
           ? (footer!['icon_url'] ?? footer['proxy_icon_url']) as String
           : null,
       timestamp: json['timestamp'] is String
@@ -207,7 +210,9 @@ class YapinComponentButton {
     }
     return YapinComponentButton(
       label: (json['label'] ?? '').toString(),
-      customId: json['custom_id'] is String ? json['custom_id'] as String : null,
+      customId: json['custom_id'] is String
+          ? json['custom_id'] as String
+          : null,
       style: style,
       url: json['url'] is String ? json['url'] as String : null,
       emoji: emojiText,
@@ -291,9 +296,11 @@ class YapinMessage {
   final int? attachmentSize;
   final int? attachmentWidth;
   final int? attachmentHeight;
+
   /// Local-only source path kept while an attachment is being uploaded.
   final String? localAttachmentPath;
   final String? localAttachmentMime;
+
   /// Local-only upload progress in the inclusive range 0–1.
   final double? uploadProgress;
   final double? voiceSecs;
@@ -309,7 +316,8 @@ class YapinMessage {
   final String? errorMessage;
 
   bool get isEdited => editedAt != null;
-  bool get hasAttachment => attachmentPath != null && attachmentPath!.isNotEmpty;
+  bool get hasAttachment =>
+      attachmentPath != null && attachmentPath!.isNotEmpty;
   bool get isVoiceMessage =>
       voiceSecs != null &&
       voiceSecs! > 0 &&
@@ -373,16 +381,16 @@ class YapinMessage {
 
     final embedsList = json['embeds'] is List
         ? (json['embeds'] as List)
-            .whereType<Map>()
-            .map((e) => YapinEmbed.fromJson(Map<String, dynamic>.from(e)))
-            .toList()
+              .whereType<Map>()
+              .map((e) => YapinEmbed.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
         : const <YapinEmbed>[];
 
     final rawComps = json['components'] is List
         ? (json['components'] as List)
-            .whereType<Map>()
-            .map((c) => Map<String, dynamic>.from(c))
-            .toList()
+              .whereType<Map>()
+              .map((c) => Map<String, dynamic>.from(c))
+              .toList()
         : const <Map<String, dynamic>>[];
 
     return YapinMessage(
@@ -404,11 +412,13 @@ class YapinMessage {
       attachmentWidth: rawW is num ? rawW.toInt() : null,
       attachmentHeight: rawH is num ? rawH.toInt() : null,
       voiceSecs: rawVoiceSecs is num ? rawVoiceSecs.toDouble() : null,
-      voiceWave:
-          json['voice_wave'] is String ? json['voice_wave'] as String : null,
+      voiceWave: json['voice_wave'] is String
+          ? json['voice_wave'] as String
+          : null,
       system: json['system'] == true,
-      replyToId:
-          json['reply_to_id'] is String ? json['reply_to_id'] as String : null,
+      replyToId: json['reply_to_id'] is String
+          ? json['reply_to_id'] as String
+          : null,
       pinnedAt: json['pinned_at'] is String
           ? DateTime.tryParse(json['pinned_at'] as String)?.toUtc()
           : null,
@@ -449,15 +459,15 @@ class YapinInteractionReply {
   factory YapinInteractionReply.fromJson(Map<String, dynamic> json) {
     final embeds = json['embeds'] is List
         ? (json['embeds'] as List)
-            .whereType<Map>()
-            .map((e) => YapinEmbed.fromJson(Map<String, dynamic>.from(e)))
-            .toList()
+              .whereType<Map>()
+              .map((e) => YapinEmbed.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
         : const <YapinEmbed>[];
     final rawComps = json['components'] is List
         ? (json['components'] as List)
-            .whereType<Map>()
-            .map((c) => Map<String, dynamic>.from(c))
-            .toList()
+              .whereType<Map>()
+              .map((c) => Map<String, dynamic>.from(c))
+              .toList()
         : const <Map<String, dynamic>>[];
     return YapinInteractionReply(
       id: (json['id'] ?? '').toString(),
@@ -616,8 +626,8 @@ class YapinPoll {
       closesAt: json['closes_at'] is String
           ? DateTime.tryParse(json['closes_at'] as String)?.toUtc()
           : (view?['closes_at'] is String
-              ? DateTime.tryParse(view!['closes_at'] as String)?.toUtc()
-              : null),
+                ? DateTime.tryParse(view!['closes_at'] as String)?.toUtc()
+                : null),
       quiz: json['quiz'] == true || view?['quiz'] == true,
       anonymous: json['anonymous'] == true || view?['anonymous'] == true,
     );

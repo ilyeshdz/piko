@@ -27,33 +27,37 @@ class PikoBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final (Color accent, Color bg, Color borderColor, IconData defaultIcon) =
-        switch (variant) {
-          PikoBannerVariant.info => (
-            colors.accent,
-            colors.accentSoft,
-            colors.accent.withValues(alpha: 0.35),
-            LucideIcons.info,
-          ),
-          PikoBannerVariant.success => (
-            colors.online,
-            colors.online.withValues(alpha: 0.14),
-            colors.online.withValues(alpha: 0.35),
-            LucideIcons.circleCheck,
-          ),
-          PikoBannerVariant.warning => (
-            colors.idle,
-            colors.idle.withValues(alpha: 0.14),
-            colors.idle.withValues(alpha: 0.35),
-            LucideIcons.triangleAlert,
-          ),
-          PikoBannerVariant.danger => (
-            colors.danger,
-            colors.danger.withValues(alpha: 0.12),
-            colors.danger.withValues(alpha: 0.35),
-            LucideIcons.circleAlert,
-          ),
-        };
+    final (
+      Color accent,
+      Color bg,
+      Color borderColor,
+      IconData defaultIcon,
+    ) = switch (variant) {
+      PikoBannerVariant.info => (
+        colors.accent,
+        colors.accentSoft,
+        colors.accent.withValues(alpha: 0.35),
+        LucideIcons.info,
+      ),
+      PikoBannerVariant.success => (
+        colors.online,
+        colors.online.withValues(alpha: 0.14),
+        colors.online.withValues(alpha: 0.35),
+        LucideIcons.circleCheck,
+      ),
+      PikoBannerVariant.warning => (
+        colors.idle,
+        colors.idle.withValues(alpha: 0.14),
+        colors.idle.withValues(alpha: 0.35),
+        LucideIcons.triangleAlert,
+      ),
+      PikoBannerVariant.danger => (
+        colors.danger,
+        colors.danger.withValues(alpha: 0.12),
+        colors.danger.withValues(alpha: 0.35),
+        LucideIcons.circleAlert,
+      ),
+    };
 
     return Container(
       padding: EdgeInsets.symmetric(

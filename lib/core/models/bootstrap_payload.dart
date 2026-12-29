@@ -24,9 +24,7 @@ class YapinFeatureFlag {
     if (enabled) return true;
     final normalized = mode?.trim().toLowerCase();
     if (normalized == null || normalized.isEmpty) return false;
-    if (normalized == 'everyone' ||
-        normalized == 'on' ||
-        normalized == 'all') {
+    if (normalized == 'everyone' || normalized == 'on' || normalized == 'all') {
       return true;
     }
     if (normalized == 'off' ||
@@ -52,8 +50,7 @@ class YapinFeatureFlag {
     final serverIds = parseIdSet(json['servers']);
     final userIds = parseIdSet(json['users']);
     final hasTargets = serverIds.isNotEmpty || userIds.isNotEmpty;
-    final enabled =
-        json['enabled'] == true || (mode == null && !hasTargets);
+    final enabled = json['enabled'] == true || (mode == null && !hasTargets);
     return YapinFeatureFlag(
       key: (json['key'] ?? '').toString(),
       mode: mode,
@@ -76,8 +73,7 @@ class BootstrapPayload {
     required this.membersByServer,
     required this.memberNicknames,
     required this.rolesByServer,
-    this.memberRolesByServer =
-        const <String, Map<String, List<String>>>{},
+    this.memberRolesByServer = const <String, Map<String, List<String>>>{},
     required this.friends,
     required this.blockedIds,
     required this.unreadByChannel,
@@ -145,7 +141,8 @@ class BootstrapPayload {
     final servers = unpackTable(json['servers'])
         .map(YapinServer.fromJson)
         .toList();
-    final serverOrder = profiles[currentUserId]?.serverOrder ?? const <String>[];
+    final serverOrder =
+        profiles[currentUserId]?.serverOrder ?? const <String>[];
     if (serverOrder.isNotEmpty) {
       final orderIndex = <String, int>{
         for (var i = 0; i < serverOrder.length; i++) serverOrder[i]: i,
@@ -163,10 +160,9 @@ class BootstrapPayload {
       });
     }
 
-    final categories = unpackTable(json['categories'])
-        .map(ChannelCategory.fromJson)
-        .toList()
-      ..sort((a, b) => a.position.compareTo(b.position));
+    final categories =
+        unpackTable(json['categories']).map(ChannelCategory.fromJson).toList()
+          ..sort((a, b) => a.position.compareTo(b.position));
 
     final allowedRolesByChannel = _parseChannelRoleMap(json['channel_roles']);
     final postRolesByChannel = _parseChannelRoleMap(
@@ -213,9 +209,7 @@ class BootstrapPayload {
     for (final rawRole in unpackTable(json['roles'])) {
       final role = YapinRole.fromJson(rawRole);
       if (role.id.isNotEmpty && role.serverId.isNotEmpty) {
-        rolesByServer
-            .putIfAbsent(role.serverId, () => <YapinRole>[])
-            .add(role);
+        rolesByServer.putIfAbsent(role.serverId, () => <YapinRole>[]).add(role);
       }
     }
     for (final list in rolesByServer.values) {
@@ -288,8 +282,9 @@ class BootstrapPayload {
       final cid = row['channel_id']?.toString() ?? '';
       if (cid.isEmpty) continue;
       final unread = row['unread'] is num ? (row['unread'] as num).toInt() : 0;
-      final mentions =
-          row['mentions'] is num ? (row['mentions'] as num).toInt() : 0;
+      final mentions = row['mentions'] is num
+          ? (row['mentions'] as num).toInt()
+          : 0;
       if (unread > 0) unreadByChannel[cid] = unread;
       if (mentions > 0) mentionsByChannel[cid] = mentions;
       if (row['muted'] == true) mutedChannelIds.add(cid);
@@ -473,10 +468,11 @@ class ChannelMessagesPage {
   final List<YapinReaction> reactions;
 
   factory ChannelMessagesPage.fromJson(Map<String, dynamic> json) {
-    final messages = BootstrapPayload.unpackTable(json['messages'])
-        .map(YapinMessage.fromJson)
-        .toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final messages =
+        BootstrapPayload.unpackTable(json['messages'])
+            .map(YapinMessage.fromJson)
+            .toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
     final profiles = BootstrapPayload.unpackTable(json['profiles'])
         .map(YapinProfile.fromJson)

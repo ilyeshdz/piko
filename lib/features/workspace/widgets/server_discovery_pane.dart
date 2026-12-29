@@ -1,9 +1,11 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/bot.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
+import '../workspace_state.dart';
 
 class ServerDiscoveryPane extends StatefulWidget {
   const ServerDiscoveryPane({
@@ -14,6 +16,13 @@ class ServerDiscoveryPane extends StatefulWidget {
     required this.onQueryChanged,
     required this.onJoin,
     required this.onRefresh,
+    this.section = WorkspaceExploreSection.communities,
+    this.bots = const <YapinCommunityBot>[],
+    this.loadingBots = false,
+    this.onLoadBots,
+    this.onBotQueryChanged,
+    this.onLoadBotTargets,
+    this.onAddBot,
   });
 
   final List<YapinServer> servers;
@@ -22,6 +31,19 @@ class ServerDiscoveryPane extends StatefulWidget {
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<String> onJoin;
   final VoidCallback onRefresh;
+  final WorkspaceExploreSection section;
+  final List<YapinCommunityBot> bots;
+  final bool loadingBots;
+  final void Function(String query, String category, String sort)? onLoadBots;
+  final void Function(String query, String category, String sort)?
+  onBotQueryChanged;
+  final Future<List<YapinBotServerTarget>> Function(String botId)?
+  onLoadBotTargets;
+  final Future<String?> Function({
+    required String botId,
+    required String serverId,
+  })?
+  onAddBot;
 
   @override
   State<ServerDiscoveryPane> createState() => _ServerDiscoveryPaneState();
@@ -39,12 +61,56 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
   ];
 
   String _activeCategory = 'All';
+  String _botQuery = '';
+  String _botCategory = 'All';
+  String _botSort = 'popular';
+  late final TextEditingController _serverSearchController;
+  late final TextEditingController _botSearchController;
+
+  bool get _showBots => widget.section == WorkspaceExploreSection.bots;
+
+  static const List<String> _botCategories = <String>[
+    'All',
+    'Moderation',
+    'Fun',
+    'Games',
+    'Utility',
+    'Music',
+    'Economy',
+    'Social',
+    'AI',
+    'Other',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _serverSearchController = TextEditingController(text: widget.query);
+    _botSearchController = TextEditingController();
+  }
+
+  @override
+  void didUpdateWidget(covariant ServerDiscoveryPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query &&
+        _serverSearchController.text != widget.query) {
+      _serverSearchController.text = widget.query;
+    }
+  }
 
   @override
   void dispose() {
+    _serverSearchController.dispose();
+    _botSearchController.dispose();
     PikoImageCache.scheduleTrimKeepAlive();
     super.dispose();
   }
+
+  void _loadBots() => widget.onLoadBots?.call(
+    _botQuery,
+    _botCategory == 'All' ? '' : _botCategory,
+    _botSort,
+  );
 
   List<YapinServer> get _visibleServers {
     if (_activeCategory == 'All') return widget.servers;
@@ -84,10 +150,45 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
     }).toList();
   }
 
+  Future<void> _openAddBot(YapinCommunityBot bot) async {
+    final loadTargets = widget.onLoadBotTargets;
+    final addBot = widget.onAddBot;
+    if (loadTargets == null || addBot == null) return;
+    List<YapinBotServerTarget> targets = const <YapinBotServerTarget>[];
+    String? loadError;
+    try {
+      targets = await loadTargets(bot.id);
+    } on Object catch (error) {
+      loadError = error.toString();
+    }
+    if (!mounted) return;
+    await showPikoDialog<void>(
+      context: context,
+      barrierLabel: 'Add bot to server',
+      builder: (dialogContext) => _BotServerPicker(
+        bot: bot,
+        targets: targets,
+        loadError: loadError,
+        onAdd: (serverId) => addBot(botId: bot.id, serverId: serverId),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final servers = _visibleServers;
+    final visibleBots = widget.bots.where((bot) {
+      final categoryMatch =
+          _botCategory == 'All' || bot.category == _botCategory;
+      final query = _botQuery.trim().toLowerCase();
+      final queryMatch =
+          query.isEmpty ||
+          '${bot.name} ${bot.description} ${bot.ownerName} ${bot.category}'
+              .toLowerCase()
+              .contains(query);
+      return categoryMatch && queryMatch;
+    }).toList();
     return ColoredBox(
       color: colors.chatBg,
       child: Padding(
@@ -101,14 +202,29 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: <Widget>[
-                        for (final category in _categories) ...<Widget>[
+                        for (final category
+                            in (_showBots
+                                ? _botCategories
+                                : _categories)) ...<Widget>[
                           if (category != _categories.first)
                             const SizedBox(width: 8),
                           _CategoryButton(
                             label: category,
-                            selected: _activeCategory == category,
-                            onPressed: () =>
-                                setState(() => _activeCategory = category),
+                            selected: _showBots
+                                ? _botCategory == category
+                                : _activeCategory == category,
+                            onPressed: () {
+                              setState(() {
+                                if (_showBots) {
+                                  _botCategory = category;
+                                } else {
+                                  _activeCategory = category;
+                                }
+                              });
+                              if (_showBots) {
+                                _loadBots();
+                              }
+                            },
                           ),
                         ],
                       ],
@@ -119,25 +235,97 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
                 SizedBox(
                   width: 280,
                   child: PikoInput(
-                    hintText: 'Search communities',
+                    key: ValueKey<bool>(_showBots),
+                    controller: _showBots
+                        ? _botSearchController
+                        : _serverSearchController,
+                    hintText: _showBots ? 'Search bots' : 'Search communities',
                     prefixIcon: LucideIcons.search,
-                    onChanged: widget.onQueryChanged,
-                    onSubmitted: (_) => widget.onRefresh(),
+                    onChanged: (value) {
+                      if (_showBots) {
+                        setState(() => _botQuery = value);
+                        widget.onBotQueryChanged?.call(
+                          value,
+                          _botCategory == 'All' ? '' : _botCategory,
+                          _botSort,
+                        );
+                      } else {
+                        widget.onQueryChanged(value);
+                      }
+                    },
+                    onSubmitted: (_) =>
+                        _showBots ? _loadBots() : widget.onRefresh(),
                   ),
                 ),
-                const SizedBox(width: 6),
-                PikoIconButton(
-                  icon: LucideIcons.languages,
-                  tooltip: 'Language filters unavailable',
-                  onPressed: null,
-                  size: 36,
-                  iconSize: 20,
-                ),
+                if (_showBots) ...<Widget>[
+                  const SizedBox(width: 8),
+                  PikoDropdown<String>(
+                    value: _botSort,
+                    items: const <String>['popular', 'new', 'name'],
+                    width: 130,
+                    labelBuilder: (value) => switch (value) {
+                      'new' => 'Newest',
+                      'name' => 'A to Z',
+                      _ => 'Most used',
+                    },
+                    onChanged: (value) {
+                      setState(() => _botSort = value);
+                      _loadBots();
+                    },
+                  ),
+                ] else ...<Widget>[
+                  const SizedBox(width: 6),
+                  PikoIconButton(
+                    icon: LucideIcons.languages,
+                    tooltip: 'Language filters unavailable',
+                    onPressed: null,
+                    size: 36,
+                    iconSize: 20,
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 22),
             Expanded(
-              child: widget.loading
+              child: _showBots
+                  ? widget.loadingBots
+                        ? const Center(child: PikoSpinner())
+                        : visibleBots.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No bots match this search.',
+                              style: TextStyle(color: colors.textSecondary),
+                            ),
+                          )
+                        : LayoutBuilder(
+                            builder: (context, constraints) {
+                              final columns = constraints.maxWidth >= 1220
+                                  ? 3
+                                  : constraints.maxWidth >= 790
+                                  ? 2
+                                  : 1;
+                              return GridView.builder(
+                                addAutomaticKeepAlives: false,
+                                scrollCacheExtent:
+                                    const ScrollCacheExtent.pixels(220),
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: columns,
+                                      mainAxisSpacing: 12,
+                                      crossAxisSpacing: 12,
+                                      mainAxisExtent: 220,
+                                    ),
+                                itemCount: visibleBots.length,
+                                itemBuilder: (context, index) =>
+                                    _DiscoverBotCard(
+                                      bot: visibleBots[index],
+                                      onAdd: () =>
+                                          _openAddBot(visibleBots[index]),
+                                    ),
+                              );
+                            },
+                          )
+                  : widget.loading
                   ? const Center(child: PikoSpinner())
                   : servers.isEmpty
                   ? Center(
@@ -194,6 +382,195 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DiscoverBotCard extends StatelessWidget {
+  const _DiscoverBotCard({required this.bot, required this.onAdd});
+
+  final YapinCommunityBot bot;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final avatarUrl = YapinMediaUrlBuilder.resolve('avatars', bot.avatarPath);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        border: Border.all(color: colors.border),
+        borderRadius: BorderRadius.circular(PikoRadii.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              PikoServerIcon(
+                initials: bot.name.isEmpty ? 'B' : bot.name[0].toUpperCase(),
+                imageUrl: avatarUrl,
+                size: 44,
+                borderRadius: PikoRadii.md,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      bot.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'by ${bot.ownerName.isEmpty ? 'Yapin’ creator' : bot.ownerName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: colors.textMuted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              PikoBadgePill(label: 'BOT'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Text(
+              bot.description.isEmpty ? 'No description yet.' : bot.description,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                height: 1.4,
+              ),
+            ),
+          ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  '${bot.category} · ${bot.serverCount} servers',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colors.textMuted, fontSize: 11),
+                ),
+              ),
+              PikoButton(
+                label: 'Add',
+                size: PikoButtonSize.sm,
+                variant: PikoButtonVariant.primary,
+                onPressed: onAdd,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BotServerPicker extends StatefulWidget {
+  const _BotServerPicker({
+    required this.bot,
+    required this.targets,
+    required this.loadError,
+    required this.onAdd,
+  });
+
+  final YapinCommunityBot bot;
+  final List<YapinBotServerTarget> targets;
+  final String? loadError;
+  final Future<String?> Function(String serverId) onAdd;
+
+  @override
+  State<_BotServerPicker> createState() => _BotServerPickerState();
+}
+
+class _BotServerPickerState extends State<_BotServerPicker> {
+  String? _addingServerId;
+  String? _error;
+
+  Future<void> _add(YapinBotServerTarget target) async {
+    if (target.added || _addingServerId != null) return;
+    setState(() {
+      _addingServerId = target.id;
+      _error = null;
+    });
+    final error = await widget.onAdd(target.id);
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop();
+      showPikoToast(
+        context: context,
+        message: '${widget.bot.name} added to ${target.name}.',
+        variant: PikoToastVariant.success,
+      );
+      return;
+    }
+    setState(() {
+      _addingServerId = null;
+      _error = error;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return PikoDialog(
+      title: 'Add ${widget.bot.name}',
+      subtitle: 'Choose a server you manage.',
+      maxWidth: 520,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (widget.targets.isEmpty)
+            widget.loadError == null
+                ? Text(
+                    'No servers are available. You need Manage Server permission to add a bot.',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
+                  )
+                : PikoBanner(
+                    variant: PikoBannerVariant.danger,
+                    message: widget.loadError!,
+                  )
+          else
+            for (final target in widget.targets)
+              PikoSettingTile(
+                title: target.name,
+                description: target.added ? 'Already added' : null,
+                trailing: target.added
+                    ? PikoBadgePill(label: 'ADDED')
+                    : PikoButton(
+                        label: _addingServerId == target.id ? 'Adding…' : 'Add',
+                        size: PikoButtonSize.sm,
+                        onPressed: _addingServerId == null
+                            ? () => _add(target)
+                            : null,
+                      ),
+              ),
+          if (_error != null) ...<Widget>[
+            const SizedBox(height: 8),
+            PikoBanner(variant: PikoBannerVariant.danger, message: _error!),
+          ],
+        ],
+      ),
+      actions: <Widget>[
+        PikoButton(
+          label: 'Close',
+          variant: PikoButtonVariant.ghost,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 }

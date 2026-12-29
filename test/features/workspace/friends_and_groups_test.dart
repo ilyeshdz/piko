@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/cache/piko_cache_store.dart';
+import 'package:piko/core/models/bot.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
 import 'package:piko/core/models/server_template.dart';
@@ -82,8 +83,7 @@ void main() {
         id: 'pub-$i',
         name: 'Community With A Fairly Long Name #$i',
         ownerId: 'owner-1',
-        description:
-            'Find teammates for relaxed co-op games, events, and late-night chats across time zones.',
+        description: 'Find teammates for relaxed co-op games, events, and late-night chats across time zones.',
         memberCount: 74 + i,
         discoverable: true,
       ),
@@ -111,65 +111,113 @@ void main() {
     expect(find.text('Join').evaluate().length, lessThan(25));
   });
 
-  test('Discover searches, joins public demo servers, and creates a server', () async {
-    final repo = DemoWorkspaceRepository(simulateReplies: false);
-    final container = ProviderContainer(
-      overrides: [
-        workspaceRepositoryProvider.overrideWithValue(repo),
-        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
-      ],
+  testWidgets('Discover bots render from the Explore sidebar selection', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: ServerDiscoveryPane(
+            section: WorkspaceExploreSection.bots,
+            servers: const <YapinServer>[],
+            loading: false,
+            query: '',
+            onQueryChanged: (_) {},
+            onJoin: (_) {},
+            onRefresh: () {},
+            bots: const <YapinCommunityBot>[
+              YapinCommunityBot(
+                id: 'bot-1',
+                name: 'Modmate',
+                ownerName: 'Yapin creator',
+                description: 'Moderation and audit tools for your server.',
+                category: 'Moderation',
+                serverCount: 34,
+              ),
+            ],
+            onLoadBots: (_, _, _) {},
+            onBotQueryChanged: (_, _, _) {},
+            onLoadBotTargets: (_) async => const <YapinBotServerTarget>[],
+            onAddBot: ({required botId, required serverId}) async => null,
+          ),
+        ),
+      ),
     );
-    addTearDown(() async {
-      container.dispose();
-      await repo.dispose();
-    });
 
-    final ctrl = container.read(workspaceControllerProvider.notifier);
-    await _waitForBootstrap(container);
-    await ctrl.selectDiscover();
-    expect(container.read(workspaceControllerProvider).discoverableServers,
-        hasLength(2));
-
-    await ctrl.loadDiscoverableServers(query: 'co-op');
-    expect(
-      container.read(workspaceControllerProvider).discoverableServers.single.name,
-      'Co-op Corner',
-    );
-
-    await ctrl.joinPublicServerFromTag('demo-discover-gaming');
-    var state = container.read(workspaceControllerProvider);
-    expect(state.activeServerId, 'demo-discover-gaming');
-    expect(state.activeChannel?.name, 'general');
-
-    final created = await ctrl.createServer(
-      name: 'My new space',
-      description: 'A place to hang out.',
-      template: YapinServerTemplate.gaming,
-    );
-    state = container.read(workspaceControllerProvider);
-    expect(created, isNull);
-    expect(state.activeServer?.name, 'My new space');
-    expect(state.activeChannel?.name, 'welcome');
-    expect(
-      state.allChannels
-          .where((channel) => channel.serverId == state.activeServerId)
-          .map((channel) => channel.name),
-      containsAll(<String>[
-        'welcome',
-        'rules',
-        'announcements',
-        'general',
-        'looking-for-group',
-        'clips',
-        'Lobby',
-        'Squad 1',
-        'Squad 2',
-      ]),
-    );
+    expect(find.text('Modmate'), findsOneWidget);
+    expect(find.text('Moderation · 34 servers'), findsOneWidget);
+    expect(find.text('Servers'), findsNothing);
+    expect(find.text('Bots'), findsNothing);
   });
 
-  test('DemoWorkspaceRepository and WorkspaceController support friends and group DMs',
-      () async {
+  test(
+    'Discover searches, joins public demo servers, and creates a server',
+    () async {
+      final repo = DemoWorkspaceRepository(simulateReplies: false);
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(repo),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await repo.dispose();
+      });
+
+      final ctrl = container.read(workspaceControllerProvider.notifier);
+      await _waitForBootstrap(container);
+      await ctrl.selectDiscover();
+      expect(
+        container.read(workspaceControllerProvider).discoverableServers,
+        hasLength(2),
+      );
+
+      await ctrl.loadDiscoverableServers(query: 'co-op');
+      expect(
+        container
+            .read(workspaceControllerProvider)
+            .discoverableServers
+            .single
+            .name,
+        'Co-op Corner',
+      );
+
+      await ctrl.joinPublicServerFromTag('demo-discover-gaming');
+      var state = container.read(workspaceControllerProvider);
+      expect(state.activeServerId, 'demo-discover-gaming');
+      expect(state.activeChannel?.name, 'general');
+
+      final created = await ctrl.createServer(
+        name: 'My new space',
+        description: 'A place to hang out.',
+        template: YapinServerTemplate.gaming,
+      );
+      state = container.read(workspaceControllerProvider);
+      expect(created, isNull);
+      expect(state.activeServer?.name, 'My new space');
+      expect(state.activeChannel?.name, 'welcome');
+      expect(
+        state.allChannels
+            .where((channel) => channel.serverId == state.activeServerId)
+            .map((channel) => channel.name),
+        containsAll(<String>[
+          'welcome',
+          'rules',
+          'announcements',
+          'general',
+          'looking-for-group',
+          'clips',
+          'Lobby',
+          'Squad 1',
+          'Squad 2',
+        ]),
+      );
+    },
+  );
+
+  test('DemoWorkspaceRepository and WorkspaceController support friends and group DMs', () async {
     final repo = DemoWorkspaceRepository(simulateReplies: false);
     final container = ProviderContainer(
       overrides: [
@@ -230,11 +278,17 @@ void main() {
       name: 'Ship Crew',
     );
     expect(updateErr, isNull);
-    expect(container.read(workspaceControllerProvider).activeChannel?.name, 'Ship Crew');
+    expect(
+      container.read(workspaceControllerProvider).activeChannel?.name,
+      'Ship Crew',
+    );
 
-    final remainingFriend = state.acceptedFriendIds
-        .firstWhere((id) => !group.memberIds.contains(id));
-    final addErr = await ctrl.addGroupMembers(group.id, <String>[remainingFriend]);
+    final remainingFriend = state.acceptedFriendIds.firstWhere(
+      (id) => !group.memberIds.contains(id),
+    );
+    final addErr = await ctrl.addGroupMembers(group.id, <String>[
+      remainingFriend,
+    ]);
     expect(addErr, isNull);
     expect(
       container.read(workspaceControllerProvider).activeChannel?.memberIds,
@@ -250,128 +304,132 @@ void main() {
 
     await ctrl.leaveGroupDm(group.id);
     expect(
-      container.read(workspaceControllerProvider).dmChannels.any((c) => c.id == group.id),
+      container
+          .read(workspaceControllerProvider)
+          .dmChannels
+          .any((c) => c.id == group.id),
       isFalse,
     );
   });
 
-  testWidgets('FriendsPane navigates tabs, accepts requests, and sends friend request',
-      (tester) async {
-    String? acceptedId;
-    String? requestedUsername;
+  testWidgets(
+    'FriendsPane navigates tabs, accepts requests, and sends friend request',
+    (tester) async {
+      String? acceptedId;
+      String? requestedUsername;
 
-    const state = WorkspaceState(
-      currentUserId: 'u-me',
-      profiles: <String, YapinProfile>{
-        'u-1': YapinProfile(id: 'u-1', username: 'alex', displayName: 'Alex'),
-        'u-2': YapinProfile(id: 'u-2', username: 'sam', displayName: 'Sam'),
-      },
-      friends: <String, String>{
-        'u-1': 'accepted',
-        'u-2': 'incoming',
-      },
-      presenceByUser: <String, String>{'u-1': 'online', 'u-2': 'idle'},
-    );
+      const state = WorkspaceState(
+        currentUserId: 'u-me',
+        profiles: <String, YapinProfile>{
+          'u-1': YapinProfile(id: 'u-1', username: 'alex', displayName: 'Alex'),
+          'u-2': YapinProfile(id: 'u-2', username: 'sam', displayName: 'Sam'),
+        },
+        friends: <String, String>{'u-1': 'accepted', 'u-2': 'incoming'},
+        presenceByUser: <String, String>{'u-1': 'online', 'u-2': 'idle'},
+      );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: PikoTheme.forPreset(PikoThemePreset.oled),
-        home: Scaffold(
-          body: FriendsPane(
-            state: state,
-            onOpenDm: (_) {},
-            onOpenProfile: (_, _) {},
-            onSendFriendRequest: (username, {note}) async {
-              requestedUsername = username;
-              return null;
-            },
-            onRespondFriendRequest: (uid, {required accept}) {
-              if (accept) acceptedId = uid;
-            },
-            onRemoveFriend: (_) {},
-            onToggleBlock: (_) {},
-            onCreateGroup: () {},
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Alex'), findsOneWidget);
-    await tester.tap(find.text('Pending'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sam'), findsOneWidget);
-
-    await tester.tap(find.bySemanticsLabel('Accept'));
-    expect(acceptedId, 'u-2');
-
-    await tester.tap(find.text('Add Friend'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'maya');
-    await tester.tap(find.text('Send Friend Request'));
-    await tester.pumpAndSettle();
-
-    expect(requestedUsername, 'maya');
-    expect(find.text('Friend request sent to @maya.'), findsOneWidget);
-  });
-
-  testWidgets('CreateGroupDialog supports search, chip selection, and 2-step submission',
-      (tester) async {
-    List<String>? createdMembers;
-    String? createdName;
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: PikoTheme.forPreset(PikoThemePreset.oled),
-        home: Scaffold(
-          body: Center(
-            child: CreateGroupDialog(
-              friendIds: const <String>['u-1', 'u-2'],
-              profiles: const <String, YapinProfile>{
-                'u-1': YapinProfile(
-                  id: 'u-1',
-                  username: 'xeq',
-                  displayName: '6ipdmg',
-                ),
-                'u-2': YapinProfile(
-                  id: 'u-2',
-                  username: 'diggleburb',
-                  displayName: 'Diggle',
-                ),
-              },
-              presenceByUser: const <String, String>{
-                'u-1': 'online',
-                'u-2': 'idle',
-              },
-              maxMembers: 24,
-              onCreate: ({required memberIds, name, iconFile}) async {
-                createdMembers = memberIds;
-                createdName = name;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: Scaffold(
+            body: FriendsPane(
+              state: state,
+              onOpenDm: (_) {},
+              onOpenProfile: (_, _) {},
+              onSendFriendRequest: (username, {note}) async {
+                requestedUsername = username;
                 return null;
               },
+              onRespondFriendRequest: (uid, {required accept}) {
+                if (accept) acceptedId = uid;
+              },
+              onRemoveFriend: (_) {},
+              onToggleBlock: (_) {},
+              onCreateGroup: () {},
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('Create a group'), findsOneWidget);
-    expect(find.text("Pick who's in it (up to 24 friends)."), findsOneWidget);
-    expect(find.byType(PikoCheckbox), findsNWidgets(2));
+      expect(find.text('Alex'), findsOneWidget);
+      await tester.tap(find.text('Pending'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sam'), findsOneWidget);
 
-    // Select 6ipdmg via row/checkbox
-    await tester.tap(find.bySemanticsLabel('Select 6ipdmg'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Accept'));
+      expect(acceptedId, 'u-2');
 
-    // Advance to step 2
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    expect(find.text('Customize your group'), findsOneWidget);
+      await tester.tap(find.text('Add Friend'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'maya');
+      await tester.tap(find.text('Send Friend Request'));
+      await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'Late Night');
-    await tester.tap(find.text('Create group'));
-    await tester.pumpAndSettle();
+      expect(requestedUsername, 'maya');
+      expect(find.text('Friend request sent to @maya.'), findsOneWidget);
+    },
+  );
 
-    expect(createdMembers, <String>['u-1']);
-    expect(createdName, 'Late Night');
-  });
+  testWidgets(
+    'CreateGroupDialog supports search, chip selection, and 2-step submission',
+    (tester) async {
+      List<String>? createdMembers;
+      String? createdName;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: Scaffold(
+            body: Center(
+              child: CreateGroupDialog(
+                friendIds: const <String>['u-1', 'u-2'],
+                profiles: const <String, YapinProfile>{
+                  'u-1': YapinProfile(
+                    id: 'u-1',
+                    username: 'xeq',
+                    displayName: '6ipdmg',
+                  ),
+                  'u-2': YapinProfile(
+                    id: 'u-2',
+                    username: 'diggleburb',
+                    displayName: 'Diggle',
+                  ),
+                },
+                presenceByUser: const <String, String>{
+                  'u-1': 'online',
+                  'u-2': 'idle',
+                },
+                maxMembers: 24,
+                onCreate: ({required memberIds, name, iconFile}) async {
+                  createdMembers = memberIds;
+                  createdName = name;
+                  return null;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Create a group'), findsOneWidget);
+      expect(find.text("Pick who's in it (up to 24 friends)."), findsOneWidget);
+      expect(find.byType(PikoCheckbox), findsNWidgets(2));
+
+      // Select 6ipdmg via row/checkbox
+      await tester.tap(find.bySemanticsLabel('Select 6ipdmg'));
+      await tester.pumpAndSettle();
+
+      // Advance to step 2
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Customize your group'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Late Night');
+      await tester.tap(find.text('Create group'));
+      await tester.pumpAndSettle();
+
+      expect(createdMembers, <String>['u-1']);
+      expect(createdName, 'Late Night');
+    },
+  );
 }

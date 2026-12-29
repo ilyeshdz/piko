@@ -6,19 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'build_info.dart';
 import 'update_models.dart';
 
-typedef ProcessRunner =
-    Future<ProcessResult> Function(
-      String executable,
-      List<String> arguments, {
-      Map<String, String>? environment,
-    });
+typedef ProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments, {
+  Map<String, String>? environment,
+});
 
-typedef DetachedProcessStarter =
-    Future<void> Function(
-      String executable,
-      List<String> arguments, {
-      Map<String, String>? environment,
-    });
+typedef DetachedProcessStarter = Future<void> Function(
+  String executable,
+  List<String> arguments, {
+  Map<String, String>? environment,
+});
 
 /// Handles eligibility checks, archive extraction, staging cleanup, and
 /// detached in-place replacement scripts for desktop builds.

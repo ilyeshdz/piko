@@ -43,8 +43,11 @@ void main() {
           (i) => raw.codeUnitAt(i) ^ key.codeUnitAt(i % key.length),
         ),
       );
-      final jsEncoded =
-          base64.encode(utf8.encode(xored)).split('').reversed.join();
+      final jsEncoded = base64
+          .encode(utf8.encode(xored))
+          .split('')
+          .reversed
+          .join();
 
       expect(YapperStorageCodec.encodeObfuscated(raw), jsEncoded);
       expect(YapperStorageCodec.decodeObfuscated(jsEncoded), raw);
@@ -95,46 +98,52 @@ void main() {
       expect(session.refreshToken, 'ref-obf');
     });
 
-    test('extractSessionFromStorage falls back to legacy when obfuscated corrupt', () {
-      final tokenB = _makeJwt(sub: 'user-legacy');
-      final legacyJson = jsonEncode(<String, dynamic>{
-        'access_token': tokenB,
-        'refresh_token': 'ref-legacy',
-        'expires_at': 2000000000,
-        'user': <String, dynamic>{'id': 'user-legacy'},
-      });
+    test(
+      'extractSessionFromStorage falls back to legacy when obfuscated corrupt',
+      () {
+        final tokenB = _makeJwt(sub: 'user-legacy');
+        final legacyJson = jsonEncode(<String, dynamic>{
+          'access_token': tokenB,
+          'refresh_token': 'ref-legacy',
+          'expires_at': 2000000000,
+          'user': <String, dynamic>{'id': 'user-legacy'},
+        });
 
-      final session = YapperStorageCodec.extractSessionFromStorage(
-        obfuscated: '!!!corrupt!!!',
-        legacyRaw: legacyJson,
-      );
+        final session = YapperStorageCodec.extractSessionFromStorage(
+          obfuscated: '!!!corrupt!!!',
+          legacyRaw: legacyJson,
+        );
 
-      expect(session, isNotNull);
-      expect(session!.user.id, 'user-legacy');
-    });
+        expect(session, isNotNull);
+        expect(session!.user.id, 'user-legacy');
+      },
+    );
 
-    test('extractSessionFromStorage returns null when both invalid or absent', () {
-      expect(
-        YapperStorageCodec.extractSessionFromStorage(
-          obfuscated: null,
-          legacyRaw: null,
-        ),
-        isNull,
-      );
-      expect(
-        YapperStorageCodec.extractSessionFromStorage(
-          obfuscated: '   ',
-          legacyRaw: '{"not":"a session"}',
-        ),
-        isNull,
-      );
-      expect(
-        YapperStorageCodec.extractSessionFromStorage(
-          obfuscated: YapperStorageCodec.encodeObfuscated('[1,2,3]'),
-          legacyRaw: 'not-json',
-        ),
-        isNull,
-      );
-    });
+    test(
+      'extractSessionFromStorage returns null when both invalid or absent',
+      () {
+        expect(
+          YapperStorageCodec.extractSessionFromStorage(
+            obfuscated: null,
+            legacyRaw: null,
+          ),
+          isNull,
+        );
+        expect(
+          YapperStorageCodec.extractSessionFromStorage(
+            obfuscated: '   ',
+            legacyRaw: '{"not":"a session"}',
+          ),
+          isNull,
+        );
+        expect(
+          YapperStorageCodec.extractSessionFromStorage(
+            obfuscated: YapperStorageCodec.encodeObfuscated('[1,2,3]'),
+            legacyRaw: 'not-json',
+          ),
+          isNull,
+        );
+      },
+    );
   });
 }

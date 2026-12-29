@@ -39,7 +39,9 @@ void main() {
           isMacOS: false,
           isWindows: true,
           isLinux: false,
-          env: const <String, String>{'LOCALAPPDATA': r'C:\Users\Alice\AppData\Local'},
+          env: const <String, String>{
+            'LOCALAPPDATA': r'C:\Users\Alice\AppData\Local',
+          },
         )?.path,
         r'C:\Users\Alice\AppData\Local\Piko\updates',
       );
@@ -80,7 +82,8 @@ void main() {
       expect(winScript, contains(r'$backupDir'));
       expect(winScript, contains('Start-Process -FilePath'));
 
-      final linuxScript = DesktopUpdateInstaller.buildLinuxAppImageApplyScript();
+      final linuxScript =
+          DesktopUpdateInstaller.buildLinuxAppImageApplyScript();
       expect(linuxScript, contains(r'TARGET="$2"'));
       expect(linuxScript, contains(r'mv "$BACKUP" "$TARGET"'));
       expect(linuxScript, contains(r'chmod 755 "$TARGET"'));
@@ -104,7 +107,8 @@ void main() {
     test('checks eligibility across dev, translocated, read-only, writable, and Linux', () async {
       final devInstaller = DesktopUpdateInstaller(
         platformOverride: PikoUpdatePlatform.macos,
-        resolvedExecutableOverride: '/Applications/Piko.app/Contents/MacOS/Piko',
+        resolvedExecutableOverride:
+            '/Applications/Piko.app/Contents/MacOS/Piko',
       );
       expect(
         await devInstaller.checkEligibility(buildInfo: devBuild),
@@ -113,8 +117,7 @@ void main() {
 
       final translocated = DesktopUpdateInstaller(
         platformOverride: PikoUpdatePlatform.macos,
-        resolvedExecutableOverride:
-            '/private/var/folders/x/AppTranslocation/ABC/d/Piko.app/Contents/MacOS/Piko',
+        resolvedExecutableOverride: '/private/var/folders/x/AppTranslocation/ABC/d/Piko.app/Contents/MacOS/Piko',
       );
       expect(
         await translocated.checkEligibility(buildInfo: releaseBuild),
@@ -123,7 +126,8 @@ void main() {
 
       final volume = DesktopUpdateInstaller(
         platformOverride: PikoUpdatePlatform.macos,
-        resolvedExecutableOverride: '/Volumes/Piko/Piko.app/Contents/MacOS/Piko',
+        resolvedExecutableOverride:
+            '/Volumes/Piko/Piko.app/Contents/MacOS/Piko',
       );
       expect(
         await volume.checkEligibility(buildInfo: releaseBuild),
@@ -132,8 +136,7 @@ void main() {
 
       final buildDirMac = DesktopUpdateInstaller(
         platformOverride: PikoUpdatePlatform.macos,
-        resolvedExecutableOverride:
-            '/Users/dev/piko/build/macos/Build/Products/Release/Piko.app/Contents/MacOS/Piko',
+        resolvedExecutableOverride: '/Users/dev/piko/build/macos/Build/Products/Release/Piko.app/Contents/MacOS/Piko',
       );
       expect(
         await buildDirMac.checkEligibility(buildInfo: releaseBuild),
@@ -232,7 +235,9 @@ void main() {
           return ProcessResult(0, 0, '', '');
         },
       );
-      final winStaging = await winInstaller.createStagingDirectory('alpha-6-win');
+      final winStaging = await winInstaller.createStagingDirectory(
+        'alpha-6-win',
+      );
       final winStaged = await winInstaller.extractAndValidate(
         archivePath: '${winStaging.path}/piko-windows-x64.zip',
         stagingDir: winStaging,
@@ -359,7 +364,9 @@ void main() {
         },
         exitOverride: (code) => exitedWith = code,
       );
-      final linuxStaging = await linuxInstaller.createStagingDirectory('alpha-8');
+      final linuxStaging = await linuxInstaller.createStagingDirectory(
+        'alpha-8',
+      );
       await linuxInstaller.launchInstallerAndExit(
         staged: StagedUpdate(
           release: const PikoUpdateRelease(
@@ -382,14 +389,17 @@ void main() {
       expect(File(started.single.$2[0]).existsSync(), isTrue);
     });
 
-    test('cleans up stale staging directories while preserving keepTag', () async {
-      final oldDir = Directory('${tempDir.path}/alpha-4')..createSync();
-      final keepDir = Directory('${tempDir.path}/alpha-6')..createSync();
-      final installer = DesktopUpdateInstaller(updatesRootOverride: tempDir);
+    test(
+      'cleans up stale staging directories while preserving keepTag',
+      () async {
+        final oldDir = Directory('${tempDir.path}/alpha-4')..createSync();
+        final keepDir = Directory('${tempDir.path}/alpha-6')..createSync();
+        final installer = DesktopUpdateInstaller(updatesRootOverride: tempDir);
 
-      await installer.cleanupOldStagingDirectories(keepTag: 'alpha-6');
-      expect(oldDir.existsSync(), isFalse);
-      expect(keepDir.existsSync(), isTrue);
-    });
+        await installer.cleanupOldStagingDirectories(keepTag: 'alpha-6');
+        expect(oldDir.existsSync(), isFalse);
+        expect(keepDir.existsSync(), isTrue);
+      },
+    );
   });
 }
