@@ -6,6 +6,7 @@ import 'package:piko/core/auth/session_storage.dart';
 import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/bootstrap_payload.dart';
 import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/command.dart';
 import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/profile.dart';
@@ -251,6 +252,18 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   @override
   Future<void> pressMessageButton(String messageId, String customId) async {}
+
+  @override
+  Future<List<YapinCommand>> fetchServerCommands(String serverId) async =>
+      const <YapinCommand>[];
+
+  @override
+  Future<void> runBotCommand({
+    required String channelId,
+    required String botId,
+    required String commandName,
+    required String args,
+  }) async {}
 
   @override
   Stream<RealtimeEvent> get liveEvents => eventCtrl.stream;

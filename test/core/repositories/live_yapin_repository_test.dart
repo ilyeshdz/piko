@@ -352,4 +352,76 @@ void main() {
       'button': 'btn_ok',
     });
   });
+
+  test('fetchServerCommands falls back to server_bot_commands and runBotCommand calls run_command',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/rpc/server_command_menu')) {
+        return _jsonBody(<String, dynamic>{'code': 'PGRST202', 'message': 'missing'}, statusCode: 404);
+      }
+      if (options.path.endsWith('/rpc/server_bot_commands')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'bot_id': 'b-1',
+            'name': 'daily',
+            'description': 'Claim daily reward',
+          },
+        ]);
+      }
+      if (options.path.endsWith('/bot_commands')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'bot_id': 'b-1',
+            'name': 'daily',
+            'options': <Map<String, dynamic>>[
+              <String, dynamic>{'name': 'bonus', 'required': false},
+            ],
+          },
+        ]);
+      }
+      if (options.path.endsWith('/bots')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{'id': 'b-1', 'avatar_path': 'bots/b1.png'},
+        ]);
+      }
+      if (options.path.endsWith('/rpc/run_command')) {
+        return _jsonBody(<String, dynamic>{});
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 404);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final cmds = await repo.fetchServerCommands('s-1');
+    expect(cmds.single.name, 'daily');
+    expect(cmds.single.botAvatarPath, 'bots/b1.png');
+    expect(cmds.single.options.single.name, 'bonus');
+
+    await repo.runBotCommand(
+      channelId: 'c-1',
+      botId: 'b-1',
+      commandName: 'daily',
+      args: 'now',
+    );
+    final runReq = adapter.requests.last;
+    expect(runReq.uri.path, '/rest/v1/rpc/run_command');
+    expect(runReq.body, <String, dynamic>{
+      'cid': 'c-1',
+      'bid': 'b-1',
+      'cmd': 'daily',
+      'cmd_args': 'now',
+    });
+  });
 }

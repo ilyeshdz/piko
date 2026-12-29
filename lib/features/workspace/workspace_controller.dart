@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/channel.dart';
+import '../../core/models/command.dart';
 import '../../core/models/emoji.dart';
 import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
@@ -251,6 +252,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
       if (initialServerId != null) {
         unawaited(_hydrateServerProfiles(initialServerId, gen));
+        unawaited(_loadServerCommands(initialServerId, gen));
       }
     } on Object catch (err) {
       if (gen != _generation) return;
@@ -303,6 +305,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
     if (serverId != null) {
       unawaited(_hydrateServerProfiles(serverId, _generation));
+      if (!state.commandsByServer.containsKey(serverId)) {
+        unawaited(_loadServerCommands(serverId, _generation));
+      }
     }
     unawaited(_refreshPresence(serverId: serverId, gen: _generation));
   }
@@ -382,6 +387,40 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(serverFolders: folders);
     } on Object {
       // Folders may not be enabled for every account.
+    }
+  }
+
+  Future<void> _loadServerCommands(String serverId, int gen) async {
+    final repo = _repo;
+    if (repo == null || gen != _generation) return;
+    try {
+      final commands = await repo.fetchServerCommands(serverId);
+      if (gen != _generation) return;
+      final next = Map<String, List<YapinCommand>>.from(state.commandsByServer)
+        ..[serverId] = commands;
+      state = state.copyWith(commandsByServer: next);
+    } on Object {
+      // Non-fatal: built-in commands remain available.
+    }
+  }
+
+  Future<void> runBotCommand({
+    required String channelId,
+    required String botId,
+    required String commandName,
+    required String args,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      await repo.runBotCommand(
+        channelId: channelId,
+        botId: botId,
+        commandName: commandName,
+        args: args,
+      );
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Command failed: $err');
     }
   }
 

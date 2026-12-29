@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/command.dart';
 import '../../../core/models/message.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
@@ -9,6 +10,7 @@ import '../workspace_state.dart';
 import 'message_embeds.dart';
 import 'message_formatters.dart';
 import 'rich_text_renderer.dart';
+import 'slash_command_menu.dart';
 
 const List<String> _quickEmojis = <String>['👍', '❤️', '🚀', '😄', '✨'];
 
@@ -36,6 +38,7 @@ class ChatPane extends StatefulWidget {
     required this.onLinkTap,
     required this.onPressButton,
     required this.onJoinInvite,
+    required this.onRunCommand,
     required this.onOpenQuickSwitcher,
     required this.onTyping,
     required this.onDismissNotice,
@@ -69,6 +72,12 @@ class ChatPane extends StatefulWidget {
   final ValueChanged<String> onLinkTap;
   final Future<void> Function(String messageId, String customId) onPressButton;
   final ValueChanged<String> onJoinInvite;
+  final Future<void> Function({
+    required String channelId,
+    required String botId,
+    required String commandName,
+    required String args,
+  }) onRunCommand;
   final VoidCallback onOpenQuickSwitcher;
   final VoidCallback onTyping;
   final VoidCallback onDismissNotice;
@@ -87,6 +96,83 @@ class _ChatPaneState extends State<ChatPane> {
   YapinMessage? _replyingTo;
   YapinMessage? _editingMessage;
   DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _slashDismissed = false;
+  int _slashSelectedIndex = 0;
+  String _slashFilterKey = kSlashFilterAll;
+
+  List<YapinCommand> get _allSlashCommands => <YapinCommand>[
+        ...builtInSlashCommands,
+        ...widget.state.activeServerCommands,
+      ];
+
+  bool get _isSlashMenuVisible {
+    if (_editingMessage != null || _slashDismissed) return false;
+    final text = _composerController.text;
+    if (!text.startsWith('/')) return false;
+    return !text.contains(' ') && !text.contains('\n');
+  }
+
+  List<YapinCommand> get _filteredSlashCommands {
+    if (!_isSlashMenuVisible) return const <YapinCommand>[];
+    final query = _composerController.text.substring(1).toLowerCase();
+    return _allSlashCommands.where((cmd) {
+      if (_slashFilterKey != kSlashFilterAll &&
+          cmd.groupKey != _slashFilterKey) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      return cmd.name.toLowerCase().contains(query) ||
+          cmd.description.toLowerCase().contains(query) ||
+          cmd.botName.toLowerCase().contains(query);
+    }).toList();
+  }
+
+  void _pickSlashCommand(YapinCommand cmd) {
+    final cid = widget.state.activeChannelId;
+    if (cmd.isBuiltIn && cmd.options.isEmpty) {
+      final resolved = resolveBuiltInSlashCommand(cmd.name, '');
+      _composerController.clear();
+      setState(() {
+        _slashDismissed = false;
+        _slashSelectedIndex = 0;
+        _slashFilterKey = kSlashFilterAll;
+      });
+      if (resolved != null) {
+        widget.onSendMessage(resolved, replyToId: _replyingTo?.id);
+        setState(() => _replyingTo = null);
+      }
+      _composerFocus.requestFocus();
+      return;
+    }
+    if (cmd.options.isNotEmpty) {
+      final draft = '${cmd.prefix}${cmd.name} ';
+      _composerController.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      );
+      setState(() {
+        _slashDismissed = false;
+        _slashSelectedIndex = 0;
+      });
+      _composerFocus.requestFocus();
+      return;
+    }
+    if (!cmd.isBuiltIn && cid != null) {
+      _composerController.clear();
+      setState(() {
+        _slashDismissed = false;
+        _slashSelectedIndex = 0;
+        _slashFilterKey = kSlashFilterAll;
+      });
+      widget.onRunCommand(
+        channelId: cid,
+        botId: cmd.botId,
+        commandName: cmd.name,
+        args: '',
+      );
+      _composerFocus.requestFocus();
+    }
+  }
 
   @override
   void initState() {
@@ -100,6 +186,9 @@ class _ChatPaneState extends State<ChatPane> {
     if (oldWidget.state.activeChannelId != widget.state.activeChannelId) {
       _replyingTo = null;
       _editingMessage = null;
+      _slashDismissed = false;
+      _slashSelectedIndex = 0;
+      _slashFilterKey = kSlashFilterAll;
       _composerController.clear();
       _searchController.clear();
     }
@@ -128,6 +217,49 @@ class _ChatPaneState extends State<ChatPane> {
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    if (_isSlashMenuVisible) {
+      final filtered = _filteredSlashCommands;
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        setState(() => _slashDismissed = true);
+        return KeyEventResult.handled;
+      }
+      if (filtered.isNotEmpty) {
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          setState(() {
+            _slashSelectedIndex = (_slashSelectedIndex + 1) % filtered.length;
+          });
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          setState(() {
+            _slashSelectedIndex =
+                (_slashSelectedIndex - 1 + filtered.length) % filtered.length;
+          });
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.tab) {
+          final safeIdx = _slashSelectedIndex.clamp(0, filtered.length - 1);
+          final selected = filtered[safeIdx];
+          final draft = '${selected.prefix}${selected.name} ';
+          _composerController.value = TextEditingValue(
+            text: draft,
+            selection: TextSelection.collapsed(offset: draft.length),
+          );
+          setState(() {});
+          return KeyEventResult.handled;
+        }
+        if (widget.sendOnEnter &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
+            !HardwareKeyboard.instance.isShiftPressed) {
+          final safeIdx = _slashSelectedIndex.clamp(0, filtered.length - 1);
+          _pickSlashCommand(filtered[safeIdx]);
+          return KeyEventResult.handled;
+        }
+      }
+    }
+
     if (event.logicalKey == LogicalKeyboardKey.escape &&
         (_replyingTo != null || _editingMessage != null)) {
       setState(() {
@@ -159,10 +291,37 @@ class _ChatPaneState extends State<ChatPane> {
     setState(() {
       _editingMessage = null;
       _replyingTo = null;
+      _slashDismissed = false;
+      _slashSelectedIndex = 0;
+      _slashFilterKey = kSlashFilterAll;
     });
 
     if (editing != null) {
       widget.onEditMessage(editing.id, editing.channelId, text);
+    } else if (text.startsWith('/')) {
+      final withoutSlash = text.substring(1);
+      final match = RegExp(r'^(\S+)(?:\s+([\s\S]*))?$').firstMatch(withoutSlash);
+      final cmdName = match?.group(1) ?? '';
+      final cmdArgs = (match?.group(2) ?? '').trim();
+      final builtIn = resolveBuiltInSlashCommand(cmdName, cmdArgs);
+      if (builtIn != null) {
+        widget.onSendMessage(builtIn, replyToId: replying?.id);
+      } else {
+        final serverCmd = widget.state.activeServerCommands
+            .where((c) => c.name.toLowerCase() == cmdName.toLowerCase())
+            .firstOrNull;
+        final cid = widget.state.activeChannelId;
+        if (serverCmd != null && !serverCmd.isBuiltIn && cid != null) {
+          widget.onRunCommand(
+            channelId: cid,
+            botId: serverCmd.botId,
+            commandName: serverCmd.name,
+            args: cmdArgs,
+          );
+        } else {
+          widget.onSendMessage(text, replyToId: replying?.id);
+        }
+      }
     } else {
       widget.onSendMessage(text, replyToId: replying?.id);
     }
@@ -170,6 +329,13 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   void _onComposerChanged(String value) {
+    setState(() {
+      _slashDismissed = false;
+      _slashSelectedIndex = 0;
+      if (!value.startsWith('/')) {
+        _slashFilterKey = kSlashFilterAll;
+      }
+    });
     if (value.isEmpty) return;
     final now = DateTime.now();
     if (now.difference(_lastTypingSent) > const Duration(seconds: 4)) {
@@ -532,6 +698,26 @@ class _ChatPaneState extends State<ChatPane> {
               replyingTo: _replyingTo,
               editingMessage: _editingMessage,
               state: state,
+              slashMenu: _isSlashMenuVisible
+                  ? SlashCommandMenu(
+                      allCommands: _allSlashCommands,
+                      filteredCommands: _filteredSlashCommands,
+                      selectedFilterKey: _slashFilterKey,
+                      selectedIndex: _filteredSlashCommands.isEmpty
+                          ? 0
+                          : _slashSelectedIndex.clamp(
+                              0,
+                              _filteredSlashCommands.length - 1,
+                            ),
+                      onSelectFilter: (key) => setState(() {
+                        _slashFilterKey = key;
+                        _slashSelectedIndex = 0;
+                      }),
+                      onHoverIndex: (idx) =>
+                          setState(() => _slashSelectedIndex = idx),
+                      onPickCommand: _pickSlashCommand,
+                    )
+                  : null,
               onOpenPlusMenu: _openComposerPlusMenu,
               onChanged: _onComposerChanged,
               onCancelContext: () {
@@ -1390,6 +1576,7 @@ class _Composer extends StatelessWidget {
     required this.onChanged,
     required this.onCancelContext,
     required this.onSubmit,
+    this.slashMenu,
   });
 
   final GlobalKey plusButtonKey;
@@ -1399,6 +1586,7 @@ class _Composer extends StatelessWidget {
   final YapinMessage? replyingTo;
   final YapinMessage? editingMessage;
   final WorkspaceState state;
+  final Widget? slashMenu;
   final VoidCallback onOpenPlusMenu;
   final ValueChanged<String> onChanged;
   final VoidCallback onCancelContext;
@@ -1413,6 +1601,7 @@ class _Composer extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          ?slashMenu,
           if (replyingTo != null || editingMessage != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

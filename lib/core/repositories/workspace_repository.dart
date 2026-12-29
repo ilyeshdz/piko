@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/bootstrap_payload.dart';
 import '../models/channel.dart';
+import '../models/command.dart';
 import '../models/emoji.dart';
 import '../models/message.dart';
 import '../models/profile.dart';
@@ -80,6 +81,13 @@ abstract class WorkspaceRepository {
   Future<YapinInviteCard?> fetchInviteCard(String code);
   Future<String> joinServerByInvite(String code);
   Future<void> pressMessageButton(String messageId, String customId);
+  Future<List<YapinCommand>> fetchServerCommands(String serverId);
+  Future<void> runBotCommand({
+    required String channelId,
+    required String botId,
+    required String commandName,
+    required String args,
+  });
 
   Stream<RealtimeEvent> get liveEvents;
   Stream<RealtimeConnectionState> get connectionStates;
@@ -590,6 +598,124 @@ class LiveYapinRepository implements WorkspaceRepository {
     await httpClient.rpc(
       'press_button',
       params: <String, dynamic>{'mid': messageId, 'button': customId},
+    );
+  }
+
+  @override
+  Future<List<YapinCommand>> fetchServerCommands(String serverId) async {
+    dynamic raw;
+    try {
+      raw = await httpClient.rpc(
+        'server_command_menu',
+        params: <String, dynamic>{'sid': serverId},
+      );
+    } on Object {
+      raw = await httpClient.rpc(
+        'server_bot_commands',
+        params: <String, dynamic>{'sid': serverId},
+      );
+    }
+
+    final commands = <YapinCommand>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final parsed =
+              YapinCommand.fromJson(Map<String, dynamic>.from(item));
+          if (parsed.name.isNotEmpty) {
+            commands.add(parsed);
+          }
+        }
+      }
+    }
+    if (commands.isEmpty) return commands;
+
+    final botIds = commands
+        .map((c) => c.botId)
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (botIds.isEmpty) return commands;
+
+    final optionsByKey = <String, List<YapinCommandOption>>{};
+    final avatarByBotId = <String, String>{};
+    try {
+      final rawOpts = await httpClient.restGet(
+        'bot_commands',
+        queryParameters: <String, dynamic>{
+          'select': 'bot_id,name,options',
+          'bot_id': 'in.(${botIds.join(',')})',
+        },
+      );
+      if (rawOpts is List) {
+        for (final row in rawOpts) {
+          if (row is Map && row['options'] is List) {
+            final bid = (row['bot_id'] ?? '').toString();
+            final name = (row['name'] ?? '').toString().toLowerCase();
+            final parsedOpts = <YapinCommandOption>[];
+            for (final opt in row['options'] as List) {
+              if (opt is Map) {
+                final o = YapinCommandOption.fromJson(
+                  Map<String, dynamic>.from(opt),
+                );
+                if (o.name.isNotEmpty) parsedOpts.add(o);
+              }
+            }
+            if (bid.isNotEmpty && name.isNotEmpty && parsedOpts.isNotEmpty) {
+              optionsByKey['$bid:$name'] = parsedOpts;
+            }
+          }
+        }
+      }
+    } on Object {
+      // Optional command metadata enrichment.
+    }
+
+    try {
+      final rawBots = await httpClient.restGet(
+        'bots',
+        queryParameters: <String, dynamic>{
+          'select': 'id,avatar_path',
+          'id': 'in.(${botIds.join(',')})',
+        },
+      );
+      if (rawBots is List) {
+        for (final row in rawBots) {
+          if (row is Map && row['avatar_path'] is String) {
+            final id = (row['id'] ?? '').toString();
+            if (id.isNotEmpty) {
+              avatarByBotId[id] = row['avatar_path'] as String;
+            }
+          }
+        }
+      }
+    } on Object {
+      // Optional bot avatar enrichment.
+    }
+
+    return commands.map((cmd) {
+      final opts = optionsByKey['${cmd.botId}:${cmd.name.toLowerCase()}'];
+      final avatar = avatarByBotId[cmd.botId];
+      if (opts == null && avatar == null) return cmd;
+      return cmd.copyWith(options: opts, botAvatarPath: avatar);
+    }).toList();
+  }
+
+  @override
+  Future<void> runBotCommand({
+    required String channelId,
+    required String botId,
+    required String commandName,
+    required String args,
+  }) async {
+    await httpClient.rpc(
+      'run_command',
+      params: <String, dynamic>{
+        'cid': channelId,
+        'bid': botId,
+        'cmd': commandName,
+        'cmd_args': args,
+      },
     );
   }
 
@@ -1677,6 +1803,107 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<void> pressMessageButton(String messageId, String customId) async {}
+
+  @override
+  Future<List<YapinCommand>> fetchServerCommands(String serverId) async {
+    return const <YapinCommand>[
+      YapinCommand(
+        name: 'ban',
+        description: 'Ban a member from the server',
+        botName: 'Base',
+        botId: 'bot-base',
+        options: <YapinCommandOption>[
+          YapinCommandOption(name: 'user', description: 'Member', required: true),
+          YapinCommandOption(name: 'reason', description: 'Optional reason'),
+        ],
+      ),
+      YapinCommand(
+        name: 'kick',
+        description: 'Remove a member from the server',
+        botName: 'Base',
+        botId: 'bot-base',
+        options: <YapinCommandOption>[
+          YapinCommandOption(name: 'user', description: 'Member', required: true),
+          YapinCommandOption(name: 'reason', description: 'Optional reason'),
+        ],
+      ),
+      YapinCommand(
+        name: 'help',
+        description: 'List available server commands',
+        botName: 'Base',
+        botId: 'bot-base',
+      ),
+      YapinCommand(
+        name: 'analytics',
+        description: 'View server activity summary',
+        botName: 'Base',
+        botId: 'bot-base',
+      ),
+      YapinCommand(
+        name: 'fight',
+        description: 'Challenge someone to a quick duel',
+        botName: 'Battles Game',
+        botId: 'bot-battles',
+        options: <YapinCommandOption>[
+          YapinCommandOption(name: 'target', description: 'Opponent', required: true),
+        ],
+      ),
+      YapinCommand(
+        name: 'daily',
+        description: 'Claim your daily reward',
+        botName: 'Battles Game',
+        botId: 'bot-battles',
+      ),
+      YapinCommand(
+        name: 'vote',
+        description: 'Support the server and earn bonus XP',
+        botName: 'Battles Game',
+        botId: 'bot-battles',
+      ),
+    ];
+  }
+
+  @override
+  Future<void> runBotCommand({
+    required String channelId,
+    required String botId,
+    required String commandName,
+    required String args,
+  }) async {
+    final now = DateTime.now().toUtc();
+    final msg = YapinMessage(
+      id: _uuid.v4(),
+      channelId: channelId,
+      authorId: '00000000-0000-4000-8000-000000000006',
+      content: args.trim().isEmpty
+          ? 'Ran `/$commandName` successfully.'
+          : 'Ran `/$commandName ${args.trim()}` successfully.',
+      createdAt: now,
+      webhook: YapinWebhookInfo(
+        id: botId,
+        name: botId == 'bot-battles' ? 'Battles Game' : 'Base',
+      ),
+    );
+    _messages.putIfAbsent(channelId, () => <YapinMessage>[]).add(msg);
+    if (!_disposed) {
+      _events.add(
+        RtMessageEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': msg.id,
+            'channel_id': msg.channelId,
+            'author_id': msg.authorId,
+            'content': msg.content,
+            'created_at': msg.createdAt.toIso8601String(),
+            'webhook': <String, dynamic>{
+              'id': msg.webhook!.id,
+              'name': msg.webhook!.name,
+            },
+          },
+        ),
+      );
+    }
+  }
 
   @override
   Stream<RealtimeEvent> get liveEvents => _events.stream;

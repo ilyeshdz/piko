@@ -1,4 +1,5 @@
 import '../../core/models/channel.dart';
+import '../../core/models/command.dart';
 import '../../core/models/emoji.dart';
 import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
@@ -39,6 +40,7 @@ class WorkspaceState {
     this.serverFolders = const <YapinServerFolder>[],
     this.emojisById = const <String, YapinEmoji>{},
     this.inviteCardsByCode = const <String, YapinInviteCard>{},
+    this.commandsByServer = const <String, List<YapinCommand>>{},
     this.activeServerId,
     this.activeChannelId,
     this.messagesByChannel = const <String, List<YapinMessage>>{},
@@ -78,6 +80,13 @@ class WorkspaceState {
   final List<YapinServerFolder> serverFolders;
   final Map<String, YapinEmoji> emojisById;
   final Map<String, YapinInviteCard> inviteCardsByCode;
+  final Map<String, List<YapinCommand>> commandsByServer;
+
+  List<YapinCommand> get activeServerCommands {
+    final sid = activeServerId;
+    if (sid == null) return const <YapinCommand>[];
+    return commandsByServer[sid] ?? const <YapinCommand>[];
+  }
 
   final String? activeServerId;
   final String? activeChannelId;
@@ -290,6 +299,7 @@ class WorkspaceState {
     List<YapinServerFolder>? serverFolders,
     Map<String, YapinEmoji>? emojisById,
     Map<String, YapinInviteCard>? inviteCardsByCode,
+    Map<String, List<YapinCommand>>? commandsByServer,
     Object? activeServerId = _sentinel,
     Object? activeChannelId = _sentinel,
     Map<String, List<YapinMessage>>? messagesByChannel,
@@ -330,6 +340,7 @@ class WorkspaceState {
       serverFolders: serverFolders ?? this.serverFolders,
       emojisById: emojisById ?? this.emojisById,
       inviteCardsByCode: inviteCardsByCode ?? this.inviteCardsByCode,
+      commandsByServer: commandsByServer ?? this.commandsByServer,
       activeServerId: identical(activeServerId, _sentinel)
           ? this.activeServerId
           : activeServerId as String?,
