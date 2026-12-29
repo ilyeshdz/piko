@@ -98,7 +98,12 @@ abstract class WorkspaceRepository {
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids);
   Future<YapinInviteCard?> fetchInviteCard(String code);
   Future<String> joinServerByInvite(String code);
-  Future<void> pressMessageButton(String messageId, String customId);
+  Future<String?> pressMessageButton(String messageId, String customId);
+  Future<List<YapinInteractionReply>> fetchInteractionReplies(
+    String interactionId,
+  );
+  Future<List<YapinPoll>> fetchChannelPolls(String channelId);
+  Future<YapinPoll?> votePoll(String pollId, List<String> optionIds);
   Future<List<YapinCommand>> fetchServerCommands(String serverId);
   Future<void> runBotCommand({
     required String channelId,
@@ -633,11 +638,97 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
-  Future<void> pressMessageButton(String messageId, String customId) async {
-    await httpClient.rpc(
+  Future<String?> pressMessageButton(String messageId, String customId) async {
+    final raw = await httpClient.rpc(
       'press_button',
       params: <String, dynamic>{'mid': messageId, 'button': customId},
     );
+    if (raw is String && raw.isNotEmpty) return raw;
+    if (raw is Map) {
+      final id =
+          raw['interactionId'] ?? raw['interaction_id'] ?? raw['id'];
+      if (id is String && id.isNotEmpty) return id;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<YapinInteractionReply>> fetchInteractionReplies(
+    String interactionId,
+  ) async {
+    final raw = await httpClient.restGet(
+      'bot_interaction_replies',
+      queryParameters: <String, dynamic>{
+        'interaction_id': 'eq.$interactionId',
+        'order': 'created_at.asc',
+        'limit': '5',
+      },
+    );
+    if (raw is! List) return const <YapinInteractionReply>[];
+    return raw
+        .whereType<Map>()
+        .map(
+          (r) => YapinInteractionReply.fromJson(Map<String, dynamic>.from(r)),
+        )
+        .toList();
+  }
+
+  @override
+  Future<List<YapinPoll>> fetchChannelPolls(String channelId) async {
+    final raw = await httpClient.restGet(
+      'polls',
+      queryParameters: <String, dynamic>{
+        'channel_id': 'eq.$channelId',
+        'select': 'id,message_id,channel_id,question,options,multi,closes_at,'
+            'quiz,anonymous',
+        'order': 'created_at.desc',
+        'limit': '25',
+      },
+    );
+    if (raw is! List) return const <YapinPoll>[];
+    final out = <YapinPoll>[];
+    for (final entry in raw.whereType<Map>()) {
+      final row = Map<String, dynamic>.from(entry);
+      final pollId = row['id']?.toString() ?? '';
+      Map<String, dynamic>? view;
+      if (pollId.isNotEmpty) {
+        try {
+          final rawView = await httpClient.rpc(
+            'poll_view',
+            params: <String, dynamic>{'pid': pollId},
+          );
+          if (rawView is Map) {
+            view = Map<String, dynamic>.from(rawView);
+          }
+        } on Object {
+          // Fallback to base poll metadata when poll_view is unavailable.
+        }
+      }
+      out.add(YapinPoll.fromJson(row, view: view));
+    }
+    return out;
+  }
+
+  @override
+  Future<YapinPoll?> votePoll(String pollId, List<String> optionIds) async {
+    await httpClient.rpc(
+      'vote_poll',
+      params: <String, dynamic>{
+        'pid': pollId,
+        'option_ids': optionIds,
+      },
+    );
+    final rawView = await httpClient.rpc(
+      'poll_view',
+      params: <String, dynamic>{'pid': pollId},
+    );
+    if (rawView is Map) {
+      return YapinPoll.fromJson(
+        Map<String, dynamic>.from(rawView),
+        view: Map<String, dynamic>.from(rawView),
+      );
+    }
+    return null;
   }
 
   @override
@@ -1052,6 +1143,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       <String, List<YapinMessage>>{};
   final Map<String, List<YapinReaction>> _reactions =
       <String, List<YapinReaction>>{};
+  final Map<String, YapinPoll> _polls = <String, YapinPoll>{};
+  final Map<String, List<YapinInteractionReply>> _interactionReplies =
+      <String, List<YapinInteractionReply>>{};
   bool _disposed = false;
 
   @override
@@ -1668,6 +1762,19 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       YapinReaction(id: 'r-4', messageId: 'msg-3', userId: priyaId, emoji: '✨'),
     ];
 
+    _polls['poll-1'] = YapinPoll(
+      id: 'poll-1',
+      messageId: 'msg-2',
+      channelId: 'ch-general',
+      question: 'Which feature should we ship next in Piko?',
+      closesAt: now.add(const Duration(days: 3)),
+      options: const <YapinPollOption>[
+        YapinPollOption(id: 'opt-1', text: 'Voice messages', votes: 4, mine: true),
+        YapinPollOption(id: 'opt-2', text: 'Drag & drop uploads', votes: 6),
+        YapinPollOption(id: 'opt-3', text: 'Full server settings', votes: 5),
+      ],
+    );
+
     _bootstrap = BootstrapPayload(
       profiles: _profiles,
       servers: servers,
@@ -2036,6 +2143,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       code: code,
       serverId: 'srv-piko-hq',
       name: 'Piko HQ',
+      createdAt: DateTime.utc(2026, 11, 1),
       memberCount: 128,
       onlineCount: 42,
       alreadyMember: true,
@@ -2047,7 +2155,50 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   Future<String> joinServerByInvite(String code) async => 'srv-piko-hq';
 
   @override
-  Future<void> pressMessageButton(String messageId, String customId) async {}
+  Future<String?> pressMessageButton(String messageId, String customId) async {
+    final iid = 'demo-interaction-${_uuid.v4()}';
+    _interactionReplies[iid] = <YapinInteractionReply>[
+      YapinInteractionReply(
+        id: _uuid.v4(),
+        interactionId: iid,
+        botName: 'Base',
+        content: 'Triggered `$customId` on message `$messageId`!',
+        createdAt: DateTime.now().toUtc(),
+      ),
+    ];
+    return iid;
+  }
+
+  @override
+  Future<List<YapinInteractionReply>> fetchInteractionReplies(
+    String interactionId,
+  ) async {
+    return _interactionReplies[interactionId] ??
+        const <YapinInteractionReply>[];
+  }
+
+  @override
+  Future<List<YapinPoll>> fetchChannelPolls(String channelId) async {
+    return _polls.values.where((p) => p.channelId == channelId).toList();
+  }
+
+  @override
+  Future<YapinPoll?> votePoll(String pollId, List<String> optionIds) async {
+    final current = _polls[pollId];
+    if (current == null) return null;
+    final updated = current.copyWith(
+      options: current.options.map((opt) {
+        final selected = optionIds.contains(opt.id);
+        final delta = (selected ? 1 : 0) - (opt.mine ? 1 : 0);
+        return opt.copyWith(
+          mine: selected,
+          votes: (opt.votes + delta).clamp(0, 1 << 30),
+        );
+      }).toList(),
+    );
+    _polls[pollId] = updated;
+    return updated;
+  }
 
   @override
   Future<List<YapinCommand>> fetchServerCommands(String serverId) async {

@@ -257,7 +257,22 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<String> joinServerByInvite(String code) async => 's1';
 
   @override
-  Future<void> pressMessageButton(String messageId, String customId) async {}
+  Future<String?> pressMessageButton(String messageId, String customId) async =>
+      null;
+
+  @override
+  Future<List<YapinInteractionReply>> fetchInteractionReplies(
+    String interactionId,
+  ) async =>
+      const <YapinInteractionReply>[];
+
+  @override
+  Future<List<YapinPoll>> fetchChannelPolls(String channelId) async =>
+      const <YapinPoll>[];
+
+  @override
+  Future<YapinPoll?> votePoll(String pollId, List<String> optionIds) async =>
+      null;
 
   @override
   Future<List<YapinCommand>> fetchServerCommands(String serverId) async =>

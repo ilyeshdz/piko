@@ -1004,6 +1004,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         ],
       ];
       unawaited(_hydrateReferencedEntities(texts, _generation));
+      unawaited(_hydrateChannelPolls(channelId, _generation));
     } on Object catch (err) {
       final nextLoading = Set<String>.from(state.loadingChannels)
         ..remove(channelId);
@@ -1108,11 +1109,100 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<void> _hydrateChannelPolls(String channelId, int gen) async {
+    final repo = _repo;
+    if (repo == null || gen != _generation) return;
+    try {
+      final polls = await repo.fetchChannelPolls(channelId);
+      if (gen != _generation || polls.isEmpty) return;
+      final next = Map<String, YapinPoll>.from(state.pollsByMessageId);
+      for (final p in polls) {
+        if (p.messageId.isNotEmpty) {
+          next[p.messageId] = p;
+        }
+      }
+      state = state.copyWith(pollsByMessageId: next);
+    } on Object {
+      // Non-fatal hydration.
+    }
+  }
+
+  Future<void> votePoll(
+    String messageId,
+    String pollId,
+    List<String> optionIds,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final previous = state.pollsByMessageId[messageId];
+    if (previous != null) {
+      final optimistic = previous.copyWith(
+        options: previous.options.map((opt) {
+          final selected = optionIds.contains(opt.id);
+          final delta = (selected ? 1 : 0) - (opt.mine ? 1 : 0);
+          return opt.copyWith(
+            mine: selected,
+            votes: (opt.votes + delta).clamp(0, 1 << 30),
+          );
+        }).toList(),
+      );
+      state = state.copyWith(
+        pollsByMessageId: Map<String, YapinPoll>.from(state.pollsByMessageId)
+          ..[messageId] = optimistic,
+      );
+    }
+    try {
+      final serverPoll = await repo.votePoll(pollId, optionIds);
+      if (serverPoll != null && serverPoll.options.isNotEmpty) {
+        state = state.copyWith(
+          pollsByMessageId: Map<String, YapinPoll>.from(state.pollsByMessageId)
+            ..[messageId] = serverPoll,
+        );
+      }
+    } on Object catch (err) {
+      if (previous != null) {
+        state = state.copyWith(
+          pollsByMessageId: Map<String, YapinPoll>.from(state.pollsByMessageId)
+            ..[messageId] = previous,
+          noticeMessage: 'Could not vote on poll: $err',
+        );
+      } else {
+        state = state.copyWith(noticeMessage: 'Could not vote on poll: $err');
+      }
+    }
+  }
+
+  void dismissEphemeralReplies(String messageId) {
+    if (!state.ephemeralRepliesByMessage.containsKey(messageId)) return;
+    final next = Map<String, List<YapinInteractionReply>>.from(
+      state.ephemeralRepliesByMessage,
+    )..remove(messageId);
+    state = state.copyWith(ephemeralRepliesByMessage: next);
+  }
+
   Future<void> pressMessageButton(String messageId, String customId) async {
     final repo = _repo;
     if (repo == null) return;
+    final gen = _generation;
     try {
-      await repo.pressMessageButton(messageId, customId);
+      final interactionId = await repo.pressMessageButton(messageId, customId);
+      if (interactionId == null || interactionId.isEmpty) return;
+      for (final delayMs in const <int>[300, 900, 1800]) {
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+        if (gen != _generation) return;
+        try {
+          final replies = await repo.fetchInteractionReplies(interactionId);
+          if (replies.isNotEmpty && gen == _generation) {
+            final next = Map<String, List<YapinInteractionReply>>.from(
+              state.ephemeralRepliesByMessage,
+            )..[messageId] = replies;
+            state = state.copyWith(ephemeralRepliesByMessage: next);
+            return;
+          }
+        } on Object {
+          // Keep polling remaining intervals.
+        }
+      }
     } on Object catch (err) {
       state = state.copyWith(noticeMessage: 'Button action failed: $err');
     }

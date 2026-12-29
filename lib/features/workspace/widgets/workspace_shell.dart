@@ -569,6 +569,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               onLinkTap: (url) =>
                   ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
               onPressButton: controller.pressMessageButton,
+              onVotePoll: controller.votePoll,
+              onDismissEphemeral: controller.dismissEphemeralReplies,
               onJoinInvite: controller.joinServerByInvite,
               onRunCommand: controller.runBotCommand,
               onOpenQuickSwitcher: _toggleQuickSwitcher,

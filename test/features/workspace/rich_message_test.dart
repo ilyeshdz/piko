@@ -126,7 +126,7 @@ void main() {
     expect(find.text('#general'), findsOneWidget);
     expect(find.text('@Staff'), findsOneWidget);
     expect(find.text(':cat:'), findsOneWidget);
-    expect(find.text('Join'), findsOneWidget);
+    expect(find.text('Join Server'), findsOneWidget);
     expect(find.text('12 Online'), findsOneWidget);
 
     await tester.tap(find.text('@Alex'));
@@ -166,5 +166,108 @@ void main() {
     expect(find.text('Save image…'), findsOneWidget);
     expect(find.text('Open in browser'), findsOneWidget);
     expect(find.text('Copy image URL'), findsOneWidget);
+  });
+
+  testWidgets(
+      'PikoComponentsView renders V2 container, poll card, ephemeral reply, and invite metadata',
+      (tester) async {
+    var voted = <String>[];
+    var dismissed = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                PikoComponentsView(
+                  messageId: 'm-v2',
+                  rawComponents: const <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'type': 17,
+                      'accent_color': 0x4E5CF6,
+                      'components': <Map<String, dynamic>>[
+                        <String, dynamic>{
+                          'type': 9,
+                          'components': <Map<String, dynamic>>[
+                            <String, dynamic>{
+                              'type': 10,
+                              'content': 'Deployment ready',
+                            },
+                          ],
+                          'accessory': <String, dynamic>{
+                            'type': 2,
+                            'label': 'Inspect',
+                            'style': 1,
+                            'custom_id': 'inspect',
+                          },
+                        },
+                        <String, dynamic>{'type': 14, 'divider': true},
+                        <String, dynamic>{
+                          'type': 10,
+                          'content': 'All checks green',
+                        },
+                      ],
+                    },
+                  ],
+                  onPressButton: (_, _) async {},
+                  onOpenLink: (_) {},
+                ),
+                PikoPollCard(
+                  poll: YapinPoll(
+                    id: 'p-1',
+                    messageId: 'm-p',
+                    channelId: 'c-1',
+                    question: 'Ship tonight?',
+                    options: const <YapinPollOption>[
+                      YapinPollOption(id: 'yes', text: 'Yes', votes: 3, mine: false),
+                      YapinPollOption(id: 'later', text: 'Later', votes: 1, mine: true),
+                    ],
+                  ),
+                  onVote: (ids) => voted = ids,
+                ),
+                PikoEphemeralReplyCard(
+                  reply: const YapinInteractionReply(
+                    id: 'ep-1',
+                    interactionId: 'int-1',
+                    botName: 'Base',
+                    content: 'Done!',
+                  ),
+                  onDismiss: () => dismissed = true,
+                  onPressButton: (_, _) async {},
+                  onOpenLink: (_) {},
+                ),
+                PikoInviteCardView(
+                  card: YapinInviteCard(
+                    code: 'xyz',
+                    serverId: 's-1',
+                    name: 'Builders',
+                    createdAt: DateTime.utc(2026, 5, 1),
+                    memberCount: 20,
+                    onlineCount: 5,
+                  ),
+                  onJoin: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Deployment ready'), findsOneWidget);
+    expect(find.text('Inspect'), findsOneWidget);
+    expect(find.text('All checks green'), findsOneWidget);
+    expect(find.text('Ship tonight?'), findsOneWidget);
+    expect(find.text('4 votes'), findsOneWidget);
+    expect(find.text('Base · Only you can see this'), findsOneWidget);
+    expect(find.text('Created May 2026'), findsOneWidget);
+
+    await tester.tap(find.text('Yes'));
+    expect(voted, <String>['yes']);
+    await tester.tap(find.text('Dismiss'));
+    expect(dismissed, isTrue);
   });
 }

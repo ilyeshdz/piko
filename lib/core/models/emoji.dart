@@ -44,6 +44,10 @@ class YapinInviteCard {
     required this.name,
     this.iconPath,
     this.bannerPath,
+    this.bannerX = 0,
+    this.bannerY = 0,
+    this.bannerZoom = 1,
+    this.createdAt,
     this.memberCount = 0,
     this.onlineCount = 0,
     this.alreadyMember = false,
@@ -55,6 +59,10 @@ class YapinInviteCard {
   final String name;
   final String? iconPath;
   final String? bannerPath;
+  final double bannerX;
+  final double bannerY;
+  final double bannerZoom;
+  final DateTime? createdAt;
   final int memberCount;
   final int onlineCount;
   final bool alreadyMember;
@@ -67,6 +75,10 @@ class YapinInviteCard {
       name: name,
       iconPath: iconPath,
       bannerPath: bannerPath,
+      bannerX: bannerX,
+      bannerY: bannerY,
+      bannerZoom: bannerZoom,
+      createdAt: createdAt,
       memberCount: memberCount,
       onlineCount: onlineCount,
       alreadyMember: alreadyMember ?? this.alreadyMember,
@@ -82,6 +94,13 @@ class YapinInviteCard {
       iconPath: json['icon_path'] is String ? json['icon_path'] as String : null,
       bannerPath:
           json['banner_path'] is String ? json['banner_path'] as String : null,
+      bannerX: json['banner_x'] is num ? (json['banner_x'] as num).toDouble() : 0,
+      bannerY: json['banner_y'] is num ? (json['banner_y'] as num).toDouble() : 0,
+      bannerZoom:
+          json['banner_zoom'] is num ? (json['banner_zoom'] as num).toDouble() : 1,
+      createdAt: json['created_at'] is String
+          ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
+          : null,
       memberCount:
           json['member_count'] is num ? (json['member_count'] as num).toInt() : 0,
       onlineCount:

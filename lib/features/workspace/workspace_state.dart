@@ -46,6 +46,9 @@ class WorkspaceState {
     this.activeChannelId,
     this.messagesByChannel = const <String, List<YapinMessage>>{},
     this.reactionsByMessage = const <String, List<YapinReaction>>{},
+    this.ephemeralRepliesByMessage =
+        const <String, List<YapinInteractionReply>>{},
+    this.pollsByMessageId = const <String, YapinPoll>{},
     this.loadingChannels = const <String>{},
     this.loadingMembersServers = const <String>{},
     this.hasMoreByChannel = const <String, bool>{},
@@ -96,6 +99,8 @@ class WorkspaceState {
 
   final Map<String, List<YapinMessage>> messagesByChannel;
   final Map<String, List<YapinReaction>> reactionsByMessage;
+  final Map<String, List<YapinInteractionReply>> ephemeralRepliesByMessage;
+  final Map<String, YapinPoll> pollsByMessageId;
   final Set<String> loadingChannels;
   final Set<String> loadingMembersServers;
   final Map<String, bool> hasMoreByChannel;
@@ -309,6 +314,8 @@ class WorkspaceState {
     Object? activeChannelId = _sentinel,
     Map<String, List<YapinMessage>>? messagesByChannel,
     Map<String, List<YapinReaction>>? reactionsByMessage,
+    Map<String, List<YapinInteractionReply>>? ephemeralRepliesByMessage,
+    Map<String, YapinPoll>? pollsByMessageId,
     Set<String>? loadingChannels,
     Set<String>? loadingMembersServers,
     Map<String, bool>? hasMoreByChannel,
@@ -356,6 +363,9 @@ class WorkspaceState {
           : activeChannelId as String?,
       messagesByChannel: messagesByChannel ?? this.messagesByChannel,
       reactionsByMessage: reactionsByMessage ?? this.reactionsByMessage,
+      ephemeralRepliesByMessage:
+          ephemeralRepliesByMessage ?? this.ephemeralRepliesByMessage,
+      pollsByMessageId: pollsByMessageId ?? this.pollsByMessageId,
       loadingChannels: loadingChannels ?? this.loadingChannels,
       loadingMembersServers:
           loadingMembersServers ?? this.loadingMembersServers,

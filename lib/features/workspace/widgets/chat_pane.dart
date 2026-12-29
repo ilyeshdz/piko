@@ -43,6 +43,8 @@ class ChatPane extends StatefulWidget {
     this.onRoleMentionTap,
     required this.onLinkTap,
     required this.onPressButton,
+    this.onVotePoll,
+    this.onDismissEphemeral,
     required this.onJoinInvite,
     required this.onRunCommand,
     required this.onOpenQuickSwitcher,
@@ -84,6 +86,12 @@ class ChatPane extends StatefulWidget {
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final ValueChanged<String> onLinkTap;
   final Future<void> Function(String messageId, String customId) onPressButton;
+  final Future<void> Function(
+    String messageId,
+    String pollId,
+    List<String> optionIds,
+  )? onVotePoll;
+  final ValueChanged<String>? onDismissEphemeral;
   final ValueChanged<String> onJoinInvite;
   final Future<void> Function({
     required String channelId,
@@ -782,6 +790,9 @@ class _ChatPaneState extends State<ChatPane> {
                                           onLinkTap: widget.onLinkTap,
                                           onSaveImage: widget.onSaveImage,
                                           onPressButton: widget.onPressButton,
+                                          onVotePoll: widget.onVotePoll,
+                                          onDismissEphemeral:
+                                              widget.onDismissEphemeral,
                                           onJoinInvite: widget.onJoinInvite,
                                           onReplyPreviewTap: replyTarget == null
                                               ? null
@@ -1186,6 +1197,8 @@ class _MessageRow extends StatefulWidget {
     required this.onLinkTap,
     this.onSaveImage,
     required this.onPressButton,
+    this.onVotePoll,
+    this.onDismissEphemeral,
     required this.onJoinInvite,
     this.onReplyPreviewTap,
     required this.onReply,
@@ -1215,6 +1228,12 @@ class _MessageRow extends StatefulWidget {
   final ValueChanged<String> onLinkTap;
   final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
   final Future<void> Function(String messageId, String customId) onPressButton;
+  final Future<void> Function(
+    String messageId,
+    String pollId,
+    List<String> optionIds,
+  )? onVotePoll;
+  final ValueChanged<String>? onDismissEphemeral;
   final ValueChanged<String> onJoinInvite;
   final VoidCallback? onReplyPreviewTap;
   final VoidCallback onReply;
@@ -1334,6 +1353,47 @@ class _MessageRowState extends State<_MessageRow> {
       fontSize: widget.compact ? 13.5 : 14,
       height: widget.compact ? 1.3 : 1.38,
     );
+
+    if (msg.system) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.info_outline_rounded, size: 15, color: colors.textMuted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: PikoRichText(
+                text: msg.content,
+                profiles: widget.state.profiles,
+                channels: widget.state.allChannels,
+                roles: serverRoles,
+                emojisById: widget.state.emojisById,
+                baseStyle: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 12.5,
+                  fontStyle: FontStyle.italic,
+                ),
+                onUserMentionTap: widget.onUserMentionTap,
+                onChannelMentionTap: widget.onChannelMentionTap,
+                onChannelMentionInfoTap: widget.onChannelMentionInfoTap,
+                onRoleMentionTap: widget.onRoleMentionTap,
+                onLinkTap: widget.onLinkTap,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              timeStr,
+              style: TextStyle(color: colors.textMuted, fontSize: 10.5),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final poll = widget.state.pollsByMessageId[msg.id];
+    final ephemeralReplies =
+        widget.state.ephemeralRepliesByMessage[msg.id] ??
+            const <YapinInteractionReply>[];
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -1487,12 +1547,35 @@ class _MessageRowState extends State<_MessageRow> {
                               onRoleMentionTap: widget.onRoleMentionTap,
                               onSaveImage: widget.onSaveImage,
                             ),
-                          if (msg.components.isNotEmpty)
-                            PikoComponentRows(
+                          if (msg.rawComponents.isNotEmpty ||
+                              msg.components.isNotEmpty)
+                            PikoComponentsView(
                               messageId: msg.id,
-                              rows: msg.components,
+                              rawComponents: msg.rawComponents,
+                              fallbackRows: msg.components,
                               onPressButton: widget.onPressButton,
                               onOpenLink: widget.onLinkTap,
+                              profiles: widget.state.profiles,
+                              channels: widget.state.allChannels,
+                              roles: serverRoles,
+                              emojisById: widget.state.emojisById,
+                              onUserMentionTap: widget.onUserMentionTap,
+                              onChannelMentionTap: widget.onChannelMentionTap,
+                              onChannelMentionInfoTap:
+                                  widget.onChannelMentionInfoTap,
+                              onRoleMentionTap: widget.onRoleMentionTap,
+                              onSaveImage: widget.onSaveImage,
+                            ),
+                          if (poll != null)
+                            PikoPollCard(
+                              poll: poll,
+                              onVote: (optionIds) {
+                                widget.onVotePoll?.call(
+                                  msg.id,
+                                  poll.id,
+                                  optionIds,
+                                );
+                              },
                             ),
                           for (final code in inviteCodes)
                             if (widget.state.inviteCardsByCode[code] != null)
@@ -1518,38 +1601,35 @@ class _MessageRowState extends State<_MessageRow> {
                                       onSaveImage: widget.onSaveImage,
                                       onOpenLink: widget.onLinkTap,
                                     )
-                                  : Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
+                                  : PikoFileAttachmentCard(
+                                      name: msg.attachmentName ??
+                                          msg.attachmentPath!.split('/').last,
+                                      url: YapinMediaUrlBuilder.resolve(
+                                        'attachments',
+                                        msg.attachmentPath,
                                       ),
-                                      decoration: BoxDecoration(
-                                        color: colors.composerBg,
-                                        borderRadius:
-                                            BorderRadius.circular(PikoRadii.sm),
-                                        border:
-                                            Border.all(color: colors.border),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: <Widget>[
-                                          Icon(
-                                            Icons.attach_file,
-                                            size: 14,
-                                            color: colors.textSecondary,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            msg.attachmentName ??
-                                                msg.attachmentPath!,
-                                            style: TextStyle(
-                                              color: colors.textSecondary,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                      sizeBytes: msg.attachmentSize,
+                                      onSave: widget.onSaveImage,
+                                      onOpenLink: widget.onLinkTap,
                                     ),
+                            ),
+                          for (final reply in ephemeralReplies)
+                            PikoEphemeralReplyCard(
+                              reply: reply,
+                              onDismiss: () =>
+                                  widget.onDismissEphemeral?.call(msg.id),
+                              onPressButton: widget.onPressButton,
+                              onOpenLink: widget.onLinkTap,
+                              profiles: widget.state.profiles,
+                              channels: widget.state.allChannels,
+                              roles: serverRoles,
+                              emojisById: widget.state.emojisById,
+                              onUserMentionTap: widget.onUserMentionTap,
+                              onChannelMentionTap: widget.onChannelMentionTap,
+                              onChannelMentionInfoTap:
+                                  widget.onChannelMentionInfoTap,
+                              onRoleMentionTap: widget.onRoleMentionTap,
+                              onSaveImage: widget.onSaveImage,
                             ),
                           if (msg.sendStatus == MessageSendStatus.failed)
                             Padding(

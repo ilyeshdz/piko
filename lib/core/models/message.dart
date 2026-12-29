@@ -271,11 +271,15 @@ class YapinMessage {
     this.attachmentSize,
     this.attachmentWidth,
     this.attachmentHeight,
+    this.voiceSecs,
+    this.voiceWave,
+    this.system = false,
     this.replyToId,
     this.pinnedAt,
     this.webhook,
     this.embeds = const <YapinEmbed>[],
     this.components = const <YapinComponentRow>[],
+    this.rawComponents = const <Map<String, dynamic>>[],
     this.sendStatus = MessageSendStatus.sent,
     this.errorMessage,
   });
@@ -291,16 +295,22 @@ class YapinMessage {
   final int? attachmentSize;
   final int? attachmentWidth;
   final int? attachmentHeight;
+  final double? voiceSecs;
+  final String? voiceWave;
+  final bool system;
   final String? replyToId;
   final DateTime? pinnedAt;
   final YapinWebhookInfo? webhook;
   final List<YapinEmbed> embeds;
   final List<YapinComponentRow> components;
+  final List<Map<String, dynamic>> rawComponents;
   final MessageSendStatus sendStatus;
   final String? errorMessage;
 
   bool get isEdited => editedAt != null;
   bool get hasAttachment => attachmentPath != null && attachmentPath!.isNotEmpty;
+  bool get isVoiceMessage =>
+      voiceSecs != null && voiceSecs! > 0 && hasAttachment;
 
   bool get isImageAttachment {
     final path = (attachmentPath ?? '').toLowerCase();
@@ -330,11 +340,15 @@ class YapinMessage {
       attachmentSize: attachmentSize,
       attachmentWidth: attachmentWidth,
       attachmentHeight: attachmentHeight,
+      voiceSecs: voiceSecs,
+      voiceWave: voiceWave,
+      system: system,
       replyToId: replyToId,
       pinnedAt: clearPinned ? null : (pinnedAt ?? this.pinnedAt),
       webhook: webhook,
       embeds: embeds,
       components: components,
+      rawComponents: rawComponents,
       sendStatus: sendStatus ?? this.sendStatus,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
@@ -348,6 +362,7 @@ class YapinMessage {
     final rawSize = json['attachment_size'];
     final rawW = json['attachment_width'];
     final rawH = json['attachment_height'];
+    final rawVoiceSecs = json['voice_secs'];
 
     final embedsList = json['embeds'] is List
         ? (json['embeds'] as List)
@@ -355,6 +370,13 @@ class YapinMessage {
             .map((e) => YapinEmbed.fromJson(Map<String, dynamic>.from(e)))
             .toList()
         : const <YapinEmbed>[];
+
+    final rawComps = json['components'] is List
+        ? (json['components'] as List)
+            .whereType<Map>()
+            .map((c) => Map<String, dynamic>.from(c))
+            .toList()
+        : const <Map<String, dynamic>>[];
 
     return YapinMessage(
       id: (json['id'] ?? '').toString(),
@@ -374,6 +396,10 @@ class YapinMessage {
       attachmentSize: rawSize is num ? rawSize.toInt() : null,
       attachmentWidth: rawW is num ? rawW.toInt() : null,
       attachmentHeight: rawH is num ? rawH.toInt() : null,
+      voiceSecs: rawVoiceSecs is num ? rawVoiceSecs.toDouble() : null,
+      voiceWave:
+          json['voice_wave'] is String ? json['voice_wave'] as String : null,
+      system: json['system'] == true,
       replyToId:
           json['reply_to_id'] is String ? json['reply_to_id'] as String : null,
       pinnedAt: json['pinned_at'] is String
@@ -386,6 +412,207 @@ class YapinMessage {
           : null,
       embeds: embedsList,
       components: YapinComponentRow.parseList(json['components']),
+      rawComponents: rawComps,
+    );
+  }
+}
+
+/// Ephemeral/follow-up reply emitted after pressing a bot component button.
+class YapinInteractionReply {
+  const YapinInteractionReply({
+    required this.id,
+    required this.interactionId,
+    this.content = '',
+    this.embeds = const <YapinEmbed>[],
+    this.rawComponents = const <Map<String, dynamic>>[],
+    this.ephemeral = true,
+    this.botName,
+    this.createdAt,
+  });
+
+  final String id;
+  final String interactionId;
+  final String content;
+  final List<YapinEmbed> embeds;
+  final List<Map<String, dynamic>> rawComponents;
+  final bool ephemeral;
+  final String? botName;
+  final DateTime? createdAt;
+
+  factory YapinInteractionReply.fromJson(Map<String, dynamic> json) {
+    final embeds = json['embeds'] is List
+        ? (json['embeds'] as List)
+            .whereType<Map>()
+            .map((e) => YapinEmbed.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <YapinEmbed>[];
+    final rawComps = json['components'] is List
+        ? (json['components'] as List)
+            .whereType<Map>()
+            .map((c) => Map<String, dynamic>.from(c))
+            .toList()
+        : const <Map<String, dynamic>>[];
+    return YapinInteractionReply(
+      id: (json['id'] ?? '').toString(),
+      interactionId: (json['interaction_id'] ?? '').toString(),
+      content: (json['content'] ?? '').toString(),
+      embeds: embeds,
+      rawComponents: rawComps,
+      ephemeral: json['ephemeral'] != false,
+      botName: json['bot_name'] is String ? json['bot_name'] as String : null,
+      createdAt: json['created_at'] is String
+          ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
+          : null,
+    );
+  }
+}
+
+/// Single option in a [YapinPoll].
+class YapinPollOption {
+  const YapinPollOption({
+    required this.id,
+    required this.text,
+    this.emoji,
+    this.votes = 0,
+    this.mine = false,
+  });
+
+  final String id;
+  final String text;
+  final String? emoji;
+  final int votes;
+  final bool mine;
+
+  YapinPollOption copyWith({int? votes, bool? mine}) {
+    return YapinPollOption(
+      id: id,
+      text: text,
+      emoji: emoji,
+      votes: votes ?? this.votes,
+      mine: mine ?? this.mine,
+    );
+  }
+
+  factory YapinPollOption.fromJson(Map<String, dynamic> json) {
+    return YapinPollOption(
+      id: (json['id'] ?? '').toString(),
+      text: (json['text'] ?? json['label'] ?? '').toString(),
+      emoji: json['emoji'] is String ? json['emoji'] as String : null,
+      votes: json['votes'] is num
+          ? (json['votes'] as num).toInt()
+          : (json['count'] is num ? (json['count'] as num).toInt() : 0),
+      mine: json['mine'] == true || json['voted'] == true,
+    );
+  }
+}
+
+/// Poll metadata from `polls` + live counts from `poll_view`.
+class YapinPoll {
+  const YapinPoll({
+    required this.id,
+    required this.messageId,
+    required this.channelId,
+    required this.question,
+    this.options = const <YapinPollOption>[],
+    this.multi = false,
+    this.closesAt,
+    this.quiz = false,
+    this.anonymous = false,
+  });
+
+  final String id;
+  final String messageId;
+  final String channelId;
+  final String question;
+  final List<YapinPollOption> options;
+  final bool multi;
+  final DateTime? closesAt;
+  final bool quiz;
+  final bool anonymous;
+
+  int get totalVotes => options.fold<int>(0, (sum, o) => sum + o.votes);
+
+  bool get isClosed =>
+      closesAt != null && DateTime.now().toUtc().isAfter(closesAt!);
+
+  YapinPoll copyWith({List<YapinPollOption>? options}) {
+    return YapinPoll(
+      id: id,
+      messageId: messageId,
+      channelId: channelId,
+      question: question,
+      options: options ?? this.options,
+      multi: multi,
+      closesAt: closesAt,
+      quiz: quiz,
+      anonymous: anonymous,
+    );
+  }
+
+  factory YapinPoll.fromJson(
+    Map<String, dynamic> json, {
+    Map<String, dynamic>? view,
+  }) {
+    final rawOptions = view?['options'] ?? json['options'];
+    final countsMap = <String, int>{};
+    if (view?['counts'] is Map) {
+      (view!['counts'] as Map).forEach((k, v) {
+        if (v is num) countsMap[k.toString()] = v.toInt();
+      });
+    }
+    final myVotes = <String>{};
+    final rawMine = view?['my_votes'] ?? view?['mine'];
+    if (rawMine is List) {
+      for (final item in rawMine) {
+        myVotes.add(item.toString());
+      }
+    }
+
+    final parsedOptions = <YapinPollOption>[];
+    if (rawOptions is List) {
+      for (var i = 0; i < rawOptions.length; i++) {
+        final item = rawOptions[i];
+        if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          final opt = YapinPollOption.fromJson(map);
+          final optId = opt.id.isNotEmpty ? opt.id : '$i';
+          parsedOptions.add(
+            YapinPollOption(
+              id: optId,
+              text: opt.text,
+              emoji: opt.emoji,
+              votes: countsMap[optId] ?? opt.votes,
+              mine: myVotes.contains(optId) || opt.mine,
+            ),
+          );
+        } else if (item is String) {
+          final optId = '$i';
+          parsedOptions.add(
+            YapinPollOption(
+              id: optId,
+              text: item,
+              votes: countsMap[optId] ?? 0,
+              mine: myVotes.contains(optId),
+            ),
+          );
+        }
+      }
+    }
+
+    return YapinPoll(
+      id: (json['id'] ?? view?['id'] ?? '').toString(),
+      messageId: (json['message_id'] ?? view?['message_id'] ?? '').toString(),
+      channelId: (json['channel_id'] ?? view?['channel_id'] ?? '').toString(),
+      question: (json['question'] ?? view?['question'] ?? '').toString(),
+      options: parsedOptions,
+      multi: json['multi'] == true || view?['multi'] == true,
+      closesAt: json['closes_at'] is String
+          ? DateTime.tryParse(json['closes_at'] as String)?.toUtc()
+          : (view?['closes_at'] is String
+              ? DateTime.tryParse(view!['closes_at'] as String)?.toUtc()
+              : null),
+      quiz: json['quiz'] == true || view?['quiz'] == true,
+      anonymous: json['anonymous'] == true || view?['anonymous'] == true,
     );
   }
 }
