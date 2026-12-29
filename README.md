@@ -1,26 +1,29 @@
-# Piko
+<div align="center">
+  <img src="assets/branding/piko_app_icon.svg" alt="Piko" width="96" height="96" />
+  <h1>Piko</h1>
+  <p>A standalone desktop client for Yapin'.</p>
+  <p>
+    <a href="https://github.com/ilyeshdz/piko/releases">
+      <img src="https://img.shields.io/github/v/release/ilyeshdz/piko?include_prereleases&label=alpha&color=A855FF&style=flat-square" alt="Latest alpha release" />
+    </a>
+    <img src="https://img.shields.io/badge/status-early%20alpha-F59E0B?style=flat-square" alt="Early alpha" />
+    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-6B18FF?style=flat-square" alt="Platforms: macOS and Windows" />
+    <a href="https://github.com/ilyeshdz/piko/commits/main">
+      <img src="https://img.shields.io/github/last-commit/ilyeshdz/piko?color=8B5CF6&style=flat-square" alt="Last commit" />
+    </a>
+  </p>
+</div>
 
-> Alternative desktop client for Yapin' built with Flutter.
+<p align="center">
+  Piko is an independent desktop application built from the ground up for <a href="https://www.yapin.gg">Yapin'</a>.
+  Unlike browser tabs, web wrappers, or client-side modification software that injects patches into a web client, Piko is its own app with its own look, feel, and desktop experience.
+</p>
 
-## Alpha builds
+> [!WARNING]
+> **Early alpha.** Piko is still very early in development and is not yet ready as a polished daily driver. Expect bugs, missing features, and rough edges — the project is actively worked on every day to improve and become the best experience possible.
 
-Piko is currently in early alpha. It may contain many bugs, unfinished
-features, or unexpected behavior. Use the daily macOS and Windows builds at
-your own discretion. New builds are published as [GitHub pre-releases](https://github.com/ilyeshdz/piko/releases).
+## Download & automatic updates
 
-## Sign-in
+Grab the latest alpha build for **macOS** or **Windows** from [GitHub Releases](https://github.com/ilyeshdz/piko/releases).
 
-Sign-in opens a native authentication WebView window on macOS (`WKWebView`),
-Windows (`WebView2`), and Linux (`WebKitGTK`). It loads Yapin' directly so
-email, username, Google sign-in, bot checks, and 2FA (`aal2`) work natively in
-an ephemeral session. Piko checks that the snapshot originates from an allowed
-Yapin HTTPS origin before capturing the session and closing the window.
-
-### Platform prerequisites
-
-- **macOS**: Uses built-in WebKit; no extra setup required.
-- **Windows**: Requires the Microsoft Edge WebView2 Runtime (included with
-  Windows 11 and most Windows 10 systems). The WebView2 SDK is fetched
-  automatically by CMake during build.
-- **Linux**: Requires WebKitGTK development libraries at build time:
-  `libwebkit2gtk-4.1-dev` on Debian/Ubuntu or `webkit2gtk4.1-devel` on Fedora.
+You only need to install Piko once. Whenever a newer alpha build is published, Piko checks for updates on launch, downloads and verifies them automatically, and lets you restart into the new version so you can follow the project's evolution day by day.
