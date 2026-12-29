@@ -37,6 +37,9 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   bool failNextMute = false;
   bool failNextBlock = false;
   Completer<UploadedAttachment>? attachmentUploadCompleter;
+  BootstrapPayload? bootstrapOverride;
+  Map<String, List<YapinChannelOverride>> channelOverridesFixture =
+      const <String, List<YapinChannelOverride>>{};
   Set<String> lastTopics = <String>{};
   final List<String> markedRead = <String>[];
   final List<String> sentPresences = <String>[];
@@ -52,6 +55,8 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   @override
   Future<BootstrapPayload> bootstrap({String? openServerId}) async {
+    final override = bootstrapOverride;
+    if (override != null) return override;
     return BootstrapPayload(
       profiles: const <String, YapinProfile>{
         'u-me': YapinProfile(id: 'u-me', username: 'me', displayName: 'Me'),
@@ -657,6 +662,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async =>
       const ServerMembersSnapshot(memberIds: <String>['u-me', 'u-2']);
+
+  @override
+  Future<Map<String, List<YapinChannelOverride>>> fetchChannelOverrides(
+    List<String> serverIds,
+  ) async => channelOverridesFixture;
 
   @override
   Future<List<String>> searchServerMembers(
@@ -1374,6 +1384,167 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'allows admin and postRoles in read_only channels, hides private channels, and syncs realtime role updates',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo()
+        ..bootstrapOverride = const BootstrapPayload(
+          profiles: <String, YapinProfile>{
+            'u-me': YapinProfile(id: 'u-me', username: 'me', displayName: 'Me'),
+            'u-owner': YapinProfile(
+              id: 'u-owner',
+              username: 'owner',
+              displayName: 'Owner',
+            ),
+          },
+          servers: <YapinServer>[
+            YapinServer(id: 's1', name: 'One', ownerId: 'u-owner'),
+          ],
+          categories: <ChannelCategory>[],
+          channels: <YapinChannel>[
+            YapinChannel(
+              id: 'c-priv',
+              kind: 'text',
+              name: 'secret',
+              serverId: 's1',
+              isPrivate: true,
+              position: 0,
+            ),
+            YapinChannel(
+              id: 'c-ann',
+              kind: 'text',
+              name: 'announcements',
+              serverId: 's1',
+              readOnly: true,
+              position: 1,
+            ),
+          ],
+          dmChannels: <YapinChannel>[],
+          membersByServer: <String, List<String>>{
+            's1': <String>['u-me', 'u-owner'],
+          },
+          memberNicknames: <String, Map<String, String>>{},
+          rolesByServer: <String, List<YapinRole>>{
+            's1': <YapinRole>[
+              YapinRole(
+                id: 'r-admin',
+                serverId: 's1',
+                name: 'Admin',
+                position: 50,
+                perms: <String, dynamic>{'administrator': true},
+              ),
+              YapinRole(
+                id: 'r-ann',
+                serverId: 's1',
+                name: 'Announcer',
+                position: 10,
+              ),
+            ],
+          },
+          memberRolesByServer: <String, Map<String, List<String>>>{},
+          friends: <String, String>{},
+          blockedIds: <String>{},
+          unreadByChannel: <String, int>{'c-priv': 4, 'c-ann': 2},
+          mentionsByChannel: <String, int>{},
+          mutedChannelIds: <String>{},
+          featureFlags: <String>{},
+        );
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+      final ctrl = container.read(workspaceControllerProvider.notifier);
+
+      // Private channel is hidden and skipped during initial selection.
+      var st = container.read(workspaceControllerProvider);
+      expect(st.activeChannelId, 'c-ann');
+      expect(st.channelsForServer('s1').map((c) => c.id), <String>['c-ann']);
+      expect(st.unreadCountForServer('s1'), 2);
+
+      // Regular member cannot send in read_only #announcements.
+      final ann = st.channels.firstWhere((c) => c.id == 'c-ann');
+      expect(st.canSendInChannel(ann), isFalse);
+      expect(st.canReactInChannel(ann), isTrue);
+      await ctrl.sendMessage('blocked');
+      expect(
+        container.read(workspaceControllerProvider).noticeMessage,
+        'This channel is read-only.',
+      );
+
+      // Realtime channel_post_roles + member_roles unlock posting.
+      fakeRepo.eventCtrl.add(
+        const RtServerOrChannelEvent(
+          eventType: 'roles',
+          table: 'channel_post_roles',
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'channel_id': 'c-ann',
+            'role_id': 'r-ann',
+          },
+        ),
+      );
+      fakeRepo.eventCtrl.add(
+        const RtServerOrChannelEvent(
+          eventType: 'roles',
+          table: 'member_roles',
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'server_id': 's1',
+            'user_id': 'u-me',
+            'role_id': 'r-ann',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+      st = container.read(workspaceControllerProvider);
+      expect(st.canSendInChannel(st.channels.firstWhere((c) => c.id == 'c-ann')), isTrue);
+
+      // Removing announcer and granting administrator still permits posting and reveals private channel.
+      fakeRepo.eventCtrl.add(
+        const RtServerOrChannelEvent(
+          eventType: 'roles',
+          table: 'member_roles',
+          operation: 'DELETE',
+          oldRecord: <String, dynamic>{
+            'server_id': 's1',
+            'user_id': 'u-me',
+            'role_id': 'r-ann',
+          },
+        ),
+      );
+      fakeRepo.eventCtrl.add(
+        const RtServerOrChannelEvent(
+          eventType: 'roles',
+          table: 'member_roles',
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'server_id': 's1',
+            'user_id': 'u-me',
+            'role_id': 'r-admin',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+      st = container.read(workspaceControllerProvider);
+      expect(st.channelsForServer('s1').map((c) => c.id), <String>[
+        'c-priv',
+        'c-ann',
+      ]);
+      expect(st.canSendInChannel(st.channels.firstWhere((c) => c.id == 'c-ann')), isTrue);
+      expect(
+        st.canCreatePollInChannel(st.channels.firstWhere((c) => c.id == 'c-ann')),
+        isTrue,
+      );
+    },
+  );
 }
 
 class _StaticAuthAdapter implements HttpClientAdapter {

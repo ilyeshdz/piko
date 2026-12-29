@@ -216,22 +216,12 @@ class _ChatPaneState extends State<ChatPane> {
 
   bool get _canSendInActiveChannel {
     final channel = widget.state.activeChannel;
-    if (channel == null || !channel.isTextLike || channel.readOnly) {
-      return false;
-    }
-    final serverId = channel.serverId;
-    return serverId == null ||
-        widget.state.hasPermission(serverId, 'send_messages');
+    return channel != null && widget.state.canSendInChannel(channel);
   }
 
   bool get _canCreatePollInActiveChannel {
     final channel = widget.state.activeChannel;
-    if (channel == null || !channel.isTextLike || channel.readOnly) {
-      return false;
-    }
-    final serverId = channel.serverId;
-    return serverId == null ||
-        widget.state.hasPermission(serverId, 'create_polls');
+    return channel != null && widget.state.canCreatePollInChannel(channel);
   }
 
   String? get _emojiQuery {
@@ -1314,14 +1304,10 @@ class _ChatPaneState extends State<ChatPane> {
                                       canManageMessages:
                                           widget.canManageMessages,
                                       canReact:
-                                          state.activeChannel?.isDm == true ||
-                                          (state.activeChannel?.serverId !=
-                                                  null &&
-                                              !state.activeChannel!.readOnly &&
-                                              state.hasPermission(
-                                                state.activeChannel!.serverId!,
-                                                'add_reactions',
-                                              )),
+                                          state.activeChannel != null &&
+                                          state.canReactInChannel(
+                                            state.activeChannel!,
+                                          ),
                                       state: state,
                                       replyTarget: replyTarget,
                                       reactions:
@@ -1420,6 +1406,8 @@ class _ChatPaneState extends State<ChatPane> {
                   editingMessage: _editingMessage,
                   state: state,
                   canSend: _canSendInActiveChannel,
+                  sendRestrictionReason: widget.state
+                      .channelSendRestrictionReason(channel),
                   slashMenu: _isSlashMenuVisible
                       ? SlashCommandMenu(
                           allCommands: _allSlashCommands,
@@ -3127,6 +3115,7 @@ class _Composer extends StatelessWidget {
     required this.editingMessage,
     required this.state,
     required this.canSend,
+    this.sendRestrictionReason,
     required this.onOpenPlusMenu,
     required this.onChanged,
     required this.onCancelContext,
@@ -3155,6 +3144,7 @@ class _Composer extends StatelessWidget {
   final YapinMessage? editingMessage;
   final WorkspaceState state;
   final bool canSend;
+  final String? sendRestrictionReason;
   final Widget? slashMenu;
   final List<_EmojiComposeChoice> emojiSuggestions;
   final int emojiSelectedIndex;
@@ -3349,7 +3339,8 @@ class _Composer extends StatelessWidget {
                 border: Border.all(color: colors.border),
               ),
               child: Text(
-                'You do not have permission to send messages in this channel.',
+                sendRestrictionReason ??
+                    'You do not have permission to send messages in this channel.',
                 style: TextStyle(color: colors.textMuted, fontSize: 12.5),
               ),
             )

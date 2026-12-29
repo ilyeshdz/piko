@@ -333,6 +333,10 @@ class YapinRealtimeClient {
       case 'channel':
       case 'member':
       case 'roles':
+      case 'member_roles':
+      case 'channel_roles':
+      case 'channel_post_roles':
+      case 'channel_overrides':
       case 'unread':
       case 'profiles_changed':
       case 'emoji':

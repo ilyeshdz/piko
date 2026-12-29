@@ -481,7 +481,11 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
   Widget _buildFavoritesView(BuildContext context) {
     final colors = context.pikoColors;
     final favs = widget.state.allChannels
-        .where((c) => widget.favoriteChannelIds.contains(c.id))
+        .where(
+          (c) =>
+              widget.favoriteChannelIds.contains(c.id) &&
+              widget.state.canViewChannel(c),
+        )
         .toList();
 
     return Column(

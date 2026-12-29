@@ -1,5 +1,61 @@
 import 'profile.dart';
 
+/// Role/everyone permission override row from Yapin's `channel_overrides` table.
+class YapinChannelOverride {
+  const YapinChannelOverride({
+    required this.id,
+    required this.serverId,
+    this.channelId,
+    this.categoryId,
+    this.roleId,
+    this.allow = const <String>{},
+    this.deny = const <String>{},
+  });
+
+  final String id;
+  final String serverId;
+  final String? channelId;
+  final String? categoryId;
+  final String? roleId;
+  final Set<String> allow;
+  final Set<String> deny;
+
+  factory YapinChannelOverride.fromJson(Map<String, dynamic> json) {
+    Set<String> parsePermSet(dynamic raw) {
+      if (raw is Iterable) {
+        return raw
+            .map((e) => e?.toString() ?? '')
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      }
+      if (raw is Map) {
+        return raw.entries
+            .where((e) => e.value == true)
+            .map((e) => e.key.toString())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      }
+      return const <String>{};
+    }
+
+    String? nullableString(dynamic raw) {
+      if (raw is! String) return null;
+      final trimmed = raw.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
+    return YapinChannelOverride(
+      id: (json['id'] ?? '').toString(),
+      serverId: (json['server_id'] ?? '').toString(),
+      channelId: nullableString(json['channel_id']),
+      categoryId: nullableString(json['category_id']),
+      roleId: nullableString(json['role_id']),
+      allow: parsePermSet(json['allow']),
+      deny: parsePermSet(json['deny']),
+    );
+  }
+}
+
 /// Channel row from Yapin's `channels` table (server channels, DMs, groups,
 /// voice rooms, forums, and threads).
 class YapinChannel {
@@ -16,6 +72,8 @@ class YapinChannel {
     this.lastMessageAt,
     this.iconPath,
     this.memberIds = const <String>[],
+    this.allowedRoles = const <String>[],
+    this.postRoles = const <String>[],
     this.stage = false,
     this.topic,
     this.ticketBy,
@@ -37,6 +95,8 @@ class YapinChannel {
   final DateTime? lastMessageAt;
   final String? iconPath;
   final List<String> memberIds;
+  final List<String> allowedRoles;
+  final List<String> postRoles;
   final bool stage;
   final String? topic;
   final String? ticketBy;
@@ -84,20 +144,27 @@ class YapinChannel {
 
   YapinChannel copyWith({
     String? name,
+    Object? categoryId = _channelSentinel,
     DateTime? lastMessageAt,
     List<String>? memberIds,
+    List<String>? allowedRoles,
+    List<String>? postRoles,
     bool? isPrivate,
     bool? readOnly,
+    bool? locked,
     int? position,
     String? topic,
     Object? iconPath = _channelSentinel,
+    Object? closedAt = _channelSentinel,
   }) {
     return YapinChannel(
       id: id,
       kind: kind,
       name: name ?? this.name,
       serverId: serverId,
-      categoryId: categoryId,
+      categoryId: identical(categoryId, _channelSentinel)
+          ? this.categoryId
+          : categoryId as String?,
       position: position ?? this.position,
       isPrivate: isPrivate ?? this.isPrivate,
       readOnly: readOnly ?? this.readOnly,
@@ -107,23 +174,45 @@ class YapinChannel {
           ? this.iconPath
           : iconPath as String?,
       memberIds: memberIds ?? this.memberIds,
+      allowedRoles: allowedRoles ?? this.allowedRoles,
+      postRoles: postRoles ?? this.postRoles,
       stage: stage,
       topic: topic ?? this.topic,
       ticketBy: ticketBy,
       ticketPanel: ticketPanel,
-      locked: locked,
+      locked: locked ?? this.locked,
       parentId: parentId,
-      closedAt: closedAt,
+      closedAt: identical(closedAt, _channelSentinel)
+          ? this.closedAt
+          : closedAt as DateTime?,
     );
   }
 
   factory YapinChannel.fromJson(
     Map<String, dynamic> json, {
     List<String> memberIds = const <String>[],
+    List<String>? allowedRoles,
+    List<String>? postRoles,
   }) {
+    List<String> parseRoleList(dynamic raw) {
+      if (raw is! List) return const <String>[];
+      final result = <String>[];
+      final seen = <String>{};
+      for (final item in raw) {
+        final id = item?.toString() ?? '';
+        if (id.isNotEmpty && seen.add(id)) result.add(id);
+      }
+      return result;
+    }
+
     final rawPos = json['position'];
     final rawSlow = json['slowmode'];
     final rawTopic = json['topic'] ?? json['guidelines'];
+    final resolvedAllowedRoles =
+        allowedRoles ??
+        parseRoleList(json['allowed_roles'] ?? json['allowedRoles']);
+    final resolvedPostRoles =
+        postRoles ?? parseRoleList(json['post_roles'] ?? json['postRoles']);
     return YapinChannel(
       id: (json['id'] ?? '').toString(),
       kind: (json['kind'] ?? 'text').toString(),
@@ -142,6 +231,8 @@ class YapinChannel {
       iconPath:
           json['icon_path'] is String ? json['icon_path'] as String : null,
       memberIds: memberIds,
+      allowedRoles: resolvedAllowedRoles,
+      postRoles: resolvedPostRoles,
       stage: json['stage'] == true,
       topic: rawTopic is String && rawTopic.trim().isNotEmpty
           ? rawTopic.trim()

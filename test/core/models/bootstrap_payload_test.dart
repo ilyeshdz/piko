@@ -194,6 +194,121 @@ void main() {
       expect(payload.mentionsByChannel['c-1'], 1);
       expect(payload.featureFlags, <String>{'boot_pack'});
     });
+
+    test(
+      'parses channel_roles, post_roles, map member_roles, server flags, and string roles.auto',
+      () {
+        final payload = BootstrapPayload.fromJson(
+          <String, dynamic>{
+            'servers': <Map<String, dynamic>>[
+              <String, dynamic>{'id': 's-1', 'name': 'One', 'owner_id': 'u-2'},
+              <String, dynamic>{'id': 's-2', 'name': 'Two', 'owner_id': 'u-2'},
+            ],
+            'channels': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'c-ann',
+                'server_id': 's-1',
+                'kind': 'text',
+                'name': 'announcements',
+                'read_only': true,
+              },
+              <String, dynamic>{
+                'id': 'c-priv',
+                'server_id': 's-1',
+                'kind': 'text',
+                'name': 'staff',
+                'private': true,
+              },
+            ],
+            'channel_roles': <List<String>>[
+              <String>['c-priv', 'r-staff'],
+              <String>['c-priv', 'r-staff'],
+            ],
+            'post_roles': <Map<String, String>>[
+              <String, String>{'channel_id': 'c-ann', 'role_id': 'r-ann'},
+              <String, String>{'channel_id': 'c-ann', 'role_id': 'r-ann'},
+            ],
+            'roles': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'r-staff',
+                'server_id': 's-1',
+                'name': 'Staff',
+                'auto': 'none',
+                'position': 10,
+              },
+              <String, dynamic>{
+                'id': 'r-boost',
+                'server_id': 's-1',
+                'name': 'Booster',
+                'auto': 'booster',
+                'position': 50,
+              },
+            ],
+            'member_roles': <Map<String, String>>[
+              <String, String>{
+                'server_id': 's-1',
+                'user_id': 'u-me',
+                'role_id': 'r-staff',
+              },
+              <String, String>{
+                'server_id': 's-1',
+                'user_id': 'u-me',
+                'role_id': 'r-staff',
+              },
+            ],
+            'flags': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'key': 'channel_perms',
+                'mode': 'servers',
+                'servers': <String>['s-1'],
+              },
+              <String, dynamic>{
+                'key': 'rules_channel',
+                'mode': 'allowlist',
+                'users': <String>['u-me'],
+              },
+            ],
+          },
+          currentUserId: 'u-me',
+        );
+
+        expect(payload.channels.first.postRoles, <String>['r-ann']);
+        expect(payload.channels.last.allowedRoles, <String>['r-staff']);
+        expect(payload.memberRolesByServer['s-1']?['u-me'], <String>['r-staff']);
+        final staff = payload.rolesByServer['s-1']!.firstWhere(
+          (r) => r.id == 'r-staff',
+        );
+        final booster = payload.rolesByServer['s-1']!.firstWhere(
+          (r) => r.id == 'r-boost',
+        );
+        expect(staff.auto, isFalse);
+        expect(staff.autoMode, 'none');
+        expect(staff.isManualRole, isTrue);
+        expect(booster.auto, isTrue);
+        expect(booster.autoMode, 'booster');
+        expect(booster.isManualRole, isFalse);
+        expect(booster.toJson()['auto'], 'booster');
+        expect(
+          payload.featureFlagsByKey['channel_perms']?.isEnabledFor(
+            serverId: 's-1',
+          ),
+          isTrue,
+        );
+        expect(
+          payload.featureFlagsByKey['channel_perms']?.isEnabledFor(
+            serverId: 's-2',
+          ),
+          isFalse,
+        );
+        expect(
+          payload.featureFlagsByKey['rules_channel']?.isEnabledFor(
+            userId: 'u-me',
+          ),
+          isTrue,
+        );
+        expect(payload.featureFlags, isNot(contains('channel_perms')));
+      },
+    );
   });
 
   group('ChannelMessagesPage', () {

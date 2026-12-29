@@ -48,7 +48,9 @@ class YapinServer {
 
   YapinServer copyWith({
     String? name,
+    String? ownerId,
     String? description,
+    Object? rulesChannelId = _serverSentinel,
     Map<String, dynamic>? everyonePerms,
     int? verificationLevel,
     bool? joinApply,
@@ -56,7 +58,7 @@ class YapinServer {
     return YapinServer(
       id: id,
       name: name ?? this.name,
-      ownerId: ownerId,
+      ownerId: ownerId ?? this.ownerId,
       iconPath: iconPath,
       bannerPath: bannerPath,
       bannerX: bannerX,
@@ -68,7 +70,9 @@ class YapinServer {
       partnerSince: partnerSince,
       discoverable: discoverable,
       tag: tag,
-      rulesChannelId: rulesChannelId,
+      rulesChannelId: identical(rulesChannelId, _serverSentinel)
+          ? this.rulesChannelId
+          : rulesChannelId as String?,
       everyonePerms: everyonePerms ?? this.everyonePerms,
       verificationLevel: verificationLevel ?? this.verificationLevel,
       joinApply: joinApply ?? this.joinApply,
@@ -127,6 +131,7 @@ class YapinRole {
     this.manageMessages = false,
     this.mentionable = false,
     this.auto = false,
+    this.autoMode,
     this.perms = const <String, dynamic>{},
   });
 
@@ -140,7 +145,10 @@ class YapinRole {
   final bool manageMessages;
   final bool mentionable;
   final bool auto;
+  final String? autoMode;
   final Map<String, dynamic> perms;
+
+  bool get isManualRole => !auto;
 
   YapinRole copyWith({
     String? name,
@@ -153,8 +161,14 @@ class YapinRole {
     bool? manageMessages,
     bool? mentionable,
     bool? auto,
+    String? autoMode,
     Map<String, dynamic>? perms,
   }) {
+    final nextAuto = auto ?? this.auto;
+    final nextAutoMode = autoMode ??
+        ((auto != null && auto != this.auto && this.autoMode != null)
+            ? (auto ? 'join' : 'none')
+            : this.autoMode);
     return YapinRole(
       id: id,
       serverId: serverId,
@@ -165,7 +179,8 @@ class YapinRole {
       manageServer: manageServer ?? this.manageServer,
       manageMessages: manageMessages ?? this.manageMessages,
       mentionable: mentionable ?? this.mentionable,
-      auto: auto ?? this.auto,
+      auto: nextAuto,
+      autoMode: nextAutoMode,
       perms: perms ?? this.perms,
     );
   }
@@ -179,13 +194,23 @@ class YapinRole {
       'manage_server': manageServer,
       'manage_messages': manageMessages,
       'mentionable': mentionable,
-      'auto': auto,
+      'auto': autoMode ?? auto,
       'perms': perms,
     };
   }
 
   factory YapinRole.fromJson(Map<String, dynamic> json) {
     final rawPos = json['position'];
+    final rawAuto = json['auto'];
+    String? autoMode;
+    var isAuto = false;
+    if (rawAuto is String) {
+      autoMode = rawAuto;
+      final normalized = rawAuto.trim().toLowerCase();
+      isAuto = normalized.isNotEmpty && normalized != 'none';
+    } else if (rawAuto is bool) {
+      isAuto = rawAuto;
+    }
     return YapinRole(
       id: (json['id'] ?? '').toString(),
       serverId: (json['server_id'] ?? '').toString(),
@@ -196,7 +221,8 @@ class YapinRole {
       manageServer: json['manage_server'] == true,
       manageMessages: json['manage_messages'] == true,
       mentionable: json['mentionable'] == true,
-      auto: json['auto'] == true,
+      auto: isAuto,
+      autoMode: autoMode,
       perms: json['perms'] is Map
           ? Map<String, dynamic>.from(json['perms'] as Map)
           : const <String, dynamic>{},
@@ -432,3 +458,5 @@ class YapinServerFolder {
     );
   }
 }
+
+const Object _serverSentinel = Object();

@@ -1,3 +1,4 @@
+import '../../core/models/bootstrap_payload.dart';
 import '../../core/models/channel.dart';
 import '../../core/models/command.dart';
 import '../../core/models/emoji.dart';
@@ -29,6 +30,9 @@ class WorkspaceState {
     this.memberNicknames = const <String, Map<String, String>>{},
     this.rolesByServer = const <String, List<YapinRole>>{},
     this.memberRolesByServer = const <String, Map<String, List<String>>>{},
+    this.channelOverridesByServer =
+        const <String, List<YapinChannelOverride>>{},
+    this.featureFlagsByKey = const <String, YapinFeatureFlag>{},
     this.presenceByUser = const <String, String>{},
     this.unreadByChannel = const <String, int>{},
     this.unreadBannerByChannel = const <String, int>{},
@@ -80,6 +84,8 @@ class WorkspaceState {
   final Map<String, Map<String, String>> memberNicknames;
   final Map<String, List<YapinRole>> rolesByServer;
   final Map<String, Map<String, List<String>>> memberRolesByServer;
+  final Map<String, List<YapinChannelOverride>> channelOverridesByServer;
+  final Map<String, YapinFeatureFlag> featureFlagsByKey;
   final Map<String, String> presenceByUser;
   final Map<String, int> unreadByChannel;
   final Map<String, int> unreadBannerByChannel;
@@ -226,6 +232,7 @@ class WorkspaceState {
     final query = channelFilter.trim().toLowerCase();
     return channels.where((c) {
       if (c.serverId != serverId) return false;
+      if (!canViewChannel(c)) return false;
       if (query.isEmpty) return true;
       return (c.name ?? '').toLowerCase().contains(query);
     }).toList()..sort((a, b) => a.position.compareTo(b.position));
@@ -259,7 +266,9 @@ class WorkspaceState {
     if (mutedServerIds.contains(serverId)) return 0;
     var total = 0;
     for (final c in channels) {
-      if (c.serverId == serverId && !mutedChannelIds.contains(c.id)) {
+      if (c.serverId == serverId &&
+          !mutedChannelIds.contains(c.id) &&
+          canViewChannel(c)) {
         total += unreadByChannel[c.id] ?? 0;
       }
     }
@@ -273,6 +282,21 @@ class WorkspaceState {
     return null;
   }
 
+  YapinChannel? _parentChannelFor(YapinChannel channel) {
+    final pid = channel.parentId;
+    if (!channel.isThread || pid == null || pid.isEmpty) return null;
+    for (final c in channels) {
+      if (c.id == pid) return c;
+    }
+    return null;
+  }
+
+  bool isFeatureFlagEnabled(String key, {String? serverId}) {
+    final flag = featureFlagsByKey[key];
+    if (flag == null) return false;
+    return flag.isEnabledFor(serverId: serverId, userId: currentUserId);
+  }
+
   bool hasPermission(String serverId, String perm) {
     final server = _serverById(serverId);
     if (server == null) return false;
@@ -281,6 +305,195 @@ class WorkspaceState {
       rolesForMember(serverId, currentUserId),
       currentUserId,
       perm,
+    );
+  }
+
+  bool hasChannelPermission(YapinChannel channel, String perm) {
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = _serverById(sid);
+    if (server == null) return false;
+    return perms.hasChannelPermission(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      perm,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      parentChannel: _parentChannelFor(channel),
+    );
+  }
+
+  bool canViewChannel(YapinChannel channel) {
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = _serverById(sid);
+    if (server == null) return false;
+    return perms.canViewChannel(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      parentChannel: _parentChannelFor(channel),
+    );
+  }
+
+  bool canSendInChannel(YapinChannel channel) {
+    if (!channel.isTextLike) return false;
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = _serverById(sid);
+    if (server == null) return false;
+    return perms.canSendMessagesInChannel(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      rulesChannelEnabled: isFeatureFlagEnabled('rules_channel', serverId: sid),
+      parentChannel: _parentChannelFor(channel),
+    );
+  }
+
+  bool canCreatePollInChannel(YapinChannel channel) {
+    if (!channel.isTextLike) return false;
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = _serverById(sid);
+    if (server == null) return false;
+    return perms.canCreatePollInChannel(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      rulesChannelEnabled: isFeatureFlagEnabled('rules_channel', serverId: sid),
+      parentChannel: _parentChannelFor(channel),
+    );
+  }
+
+  bool canAttachFilesInChannel(YapinChannel channel) {
+    if (!channel.isTextLike) return false;
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = _serverById(sid);
+    if (server == null) return false;
+    return perms.canAttachFilesInChannel(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      rulesChannelEnabled: isFeatureFlagEnabled('rules_channel', serverId: sid),
+      parentChannel: _parentChannelFor(channel),
+    );
+  }
+
+  bool canSendVoiceInChannel(YapinChannel channel) {
+    if (!channel.isTextLike) return false;
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = _serverById(sid);
+    if (server == null) return false;
+    return perms.canSendVoiceInChannel(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      rulesChannelEnabled: isFeatureFlagEnabled('rules_channel', serverId: sid),
+      parentChannel: _parentChannelFor(channel),
+    );
+  }
+
+  bool canReactInChannel(YapinChannel channel) {
+    if (!channel.isTextLike) return false;
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = _serverById(sid);
+    if (server == null) return false;
+    return perms.canReactInChannel(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      parentChannel: _parentChannelFor(channel),
+    );
+  }
+
+  bool canManageMessagesInChannel(YapinChannel channel) {
+    if (channel.isDm) return true;
+    return hasChannelPermission(channel, 'manage_messages');
+  }
+
+  String? channelSendRestrictionReason(YapinChannel channel) {
+    if (!channel.isTextLike) {
+      return 'You cannot send messages in this channel.';
+    }
+    if (channel.isDm) return null;
+    final sid = channel.serverId;
+    if (sid == null) return null;
+    final server = _serverById(sid);
+    if (server == null) {
+      return 'You do not have permission to send messages in this channel.';
+    }
+    return perms.channelSendRestrictionReason(
+      server,
+      channel,
+      rolesForMember(sid, currentUserId),
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      rulesChannelEnabled: isFeatureFlagEnabled('rules_channel', serverId: sid),
+      parentChannel: _parentChannelFor(channel),
     );
   }
 
@@ -354,6 +567,8 @@ class WorkspaceState {
     Map<String, Map<String, String>>? memberNicknames,
     Map<String, List<YapinRole>>? rolesByServer,
     Map<String, Map<String, List<String>>>? memberRolesByServer,
+    Map<String, List<YapinChannelOverride>>? channelOverridesByServer,
+    Map<String, YapinFeatureFlag>? featureFlagsByKey,
     Map<String, String>? presenceByUser,
     Map<String, int>? unreadByChannel,
     Map<String, int>? unreadBannerByChannel,
@@ -404,6 +619,9 @@ class WorkspaceState {
       memberNicknames: memberNicknames ?? this.memberNicknames,
       rolesByServer: rolesByServer ?? this.rolesByServer,
       memberRolesByServer: memberRolesByServer ?? this.memberRolesByServer,
+      channelOverridesByServer:
+          channelOverridesByServer ?? this.channelOverridesByServer,
+      featureFlagsByKey: featureFlagsByKey ?? this.featureFlagsByKey,
       presenceByUser: presenceByUser ?? this.presenceByUser,
       unreadByChannel: unreadByChannel ?? this.unreadByChannel,
       unreadBannerByChannel:

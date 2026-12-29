@@ -248,6 +248,9 @@ abstract class WorkspaceRepository {
   });
   Future<void> leaveGroupDm({required String channelId, bool block = false});
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId);
+  Future<Map<String, List<YapinChannelOverride>>> fetchChannelOverrides(
+    List<String> serverIds,
+  );
   Future<List<String>> searchServerMembers(String serverId, String query);
 
   Stream<RealtimeEvent> get liveEvents;
@@ -1667,7 +1670,12 @@ class LiveYapinRepository implements WorkspaceRepository {
     final nicknames = <String, String>{};
     final memberRoles = <String, List<String>>{};
     final roles = <YapinRole>[];
-    var loaded = false;
+
+    void addRoleAssignment(String sid, String uid, String rid) {
+      if (sid != serverId || uid.isEmpty || rid.isEmpty) return;
+      final list = memberRoles.putIfAbsent(uid, () => <String>[]);
+      if (!list.contains(rid)) list.add(rid);
+    }
 
     try {
       final rawMembers = await httpClient.rpc(
@@ -1677,7 +1685,6 @@ class LiveYapinRepository implements WorkspaceRepository {
         },
       );
       if (rawMembers is List) {
-        loaded = rawMembers.isNotEmpty;
         for (final row in rawMembers) {
           if (row is Map) {
             final uid = (row['user_id'] ?? '').toString();
@@ -1695,6 +1702,7 @@ class LiveYapinRepository implements WorkspaceRepository {
       // Fall back to keeping any bootstrap members.
     }
 
+    var assignmentsLoaded = false;
     try {
       final rawAssigns = await httpClient.rpc(
         'server_role_assignments',
@@ -1703,19 +1711,50 @@ class LiveYapinRepository implements WorkspaceRepository {
         },
       );
       if (rawAssigns is List) {
+        assignmentsLoaded = true;
         for (final entry in rawAssigns) {
           if (entry is List && entry.length >= 3) {
-            final sid = entry[0]?.toString() ?? '';
-            final uid = entry[1]?.toString() ?? '';
-            final rid = entry[2]?.toString() ?? '';
-            if (sid == serverId && uid.isNotEmpty && rid.isNotEmpty) {
-              memberRoles.putIfAbsent(uid, () => <String>[]).add(rid);
-            }
+            addRoleAssignment(
+              entry[0]?.toString() ?? '',
+              entry[1]?.toString() ?? '',
+              entry[2]?.toString() ?? '',
+            );
+          } else if (entry is Map) {
+            addRoleAssignment(
+              entry['server_id']?.toString() ?? serverId,
+              entry['user_id']?.toString() ?? '',
+              entry['role_id']?.toString() ?? '',
+            );
           }
         }
       }
     } on Object {
-      // Optional role assignments enrichment.
+      // Fall back to REST member_roles below.
+    }
+
+    if (!assignmentsLoaded) {
+      try {
+        final rawRows = await httpClient.restGet(
+          'member_roles',
+          queryParameters: <String, dynamic>{
+            'server_id': 'eq.$serverId',
+            'select': 'server_id,user_id,role_id',
+          },
+        );
+        if (rawRows is List) {
+          for (final entry in rawRows) {
+            if (entry is Map) {
+              addRoleAssignment(
+                entry['server_id']?.toString() ?? serverId,
+                entry['user_id']?.toString() ?? '',
+                entry['role_id']?.toString() ?? '',
+              );
+            }
+          }
+        }
+      } on Object {
+        // Optional role assignments enrichment.
+      }
     }
 
     try {
@@ -1741,6 +1780,8 @@ class LiveYapinRepository implements WorkspaceRepository {
       // Optional roles refresh.
     }
 
+    final loaded =
+        memberIds.isNotEmpty || memberRoles.isNotEmpty || roles.isNotEmpty;
     return ServerMembersSnapshot(
       loaded: loaded,
       memberIds: memberIds,
@@ -1748,6 +1789,40 @@ class LiveYapinRepository implements WorkspaceRepository {
       memberRoles: memberRoles,
       roles: roles,
     );
+  }
+
+  @override
+  Future<Map<String, List<YapinChannelOverride>>> fetchChannelOverrides(
+    List<String> serverIds,
+  ) async {
+    final unique = serverIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) {
+      return const <String, List<YapinChannelOverride>>{};
+    }
+    final raw = await httpClient.restGet(
+      'channel_overrides',
+      queryParameters: <String, dynamic>{
+        'server_id': 'in.(${unique.join(',')})',
+        'select': 'id,server_id,channel_id,category_id,role_id,allow,deny',
+      },
+    );
+    if (raw is! List) {
+      return const <String, List<YapinChannelOverride>>{};
+    }
+    final grouped = <String, List<YapinChannelOverride>>{};
+    for (final item in raw) {
+      if (item is Map) {
+        final ov = YapinChannelOverride.fromJson(
+          Map<String, dynamic>.from(item),
+        );
+        if (ov.id.isNotEmpty && ov.serverId.isNotEmpty) {
+          grouped
+              .putIfAbsent(ov.serverId, () => <YapinChannelOverride>[])
+              .add(ov);
+        }
+      }
+    }
+    return grouped;
   }
 
   @override
@@ -3941,6 +4016,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         _bootstrap.rolesByServer[serverId] ?? const <YapinRole>[],
       ),
     );
+  }
+
+  @override
+  Future<Map<String, List<YapinChannelOverride>>> fetchChannelOverrides(
+    List<String> serverIds,
+  ) async {
+    return const <String, List<YapinChannelOverride>>{};
   }
 
   @override

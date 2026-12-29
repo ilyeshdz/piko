@@ -192,19 +192,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       String? initialChannelId;
       if (payload.servers.isNotEmpty) {
         initialServerId = payload.servers.first.id;
-        final textChannels =
-            payload.channels
-                .where((c) => c.serverId == initialServerId && c.isTextLike)
-                .toList()
-              ..sort((a, b) => a.position.compareTo(b.position));
-        if (textChannels.isNotEmpty) {
-          initialChannelId = textChannels.first.id;
-        }
       } else if (payload.dmChannels.isNotEmpty) {
         initialChannelId = payload.dmChannels.first.id;
       }
 
-      state = WorkspaceState(
+      var initialState = WorkspaceState(
         isBootstrapping: false,
         isDemo: repo.isDemo,
         currentUserId: repo.currentUserId,
@@ -220,6 +212,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         memberNicknames: payload.memberNicknames,
         rolesByServer: payload.rolesByServer,
         memberRolesByServer: payload.memberRolesByServer,
+        featureFlagsByKey: payload.featureFlagsByKey,
         unreadByChannel: payload.unreadByChannel,
         mentionsByChannel: payload.mentionsByChannel,
         mutedChannelIds: payload.mutedChannelIds,
@@ -231,6 +224,20 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         activeServerId: initialServerId,
         activeChannelId: initialChannelId,
       );
+      if (initialServerId != null) {
+        final visibleTextChannels = initialState
+            .channelsForServer(initialServerId)
+            .where((c) => c.isTextLike)
+            .toList();
+        if (visibleTextChannels.isNotEmpty) {
+          initialChannelId = visibleTextChannels.first.id;
+          initialState = initialState.copyWith(
+            activeChannelId: initialChannelId,
+            showingFriendsView: false,
+          );
+        }
+      }
+      state = initialState;
       final friendAndBlockIds = <String>{
         ...payload.friends.keys,
         ...payload.blockedIds,
@@ -313,6 +320,15 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         ], gen),
       );
 
+      final overrideServerIds = payload.servers
+          .where(
+            (s) => state.isFeatureFlagEnabled('channel_perms', serverId: s.id),
+          )
+          .map((s) => s.id)
+          .toList();
+      if (overrideServerIds.isNotEmpty) {
+        unawaited(_hydrateChannelOverrides(overrideServerIds, gen));
+      }
       if (initialChannelId != null) {
         await loadMessages(initialChannelId);
       }
@@ -416,6 +432,46 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<void> _hydrateChannelOverrides(List<String> serverIds, int gen) async {
+    final repo = _repo;
+    if (repo == null || serverIds.isEmpty || gen != _generation) return;
+    try {
+      final fetched = await repo.fetchChannelOverrides(serverIds);
+      if (gen != _generation || !ref.mounted) return;
+      final next = Map<String, List<YapinChannelOverride>>.from(
+        state.channelOverridesByServer,
+      );
+      for (final sid in serverIds) {
+        next[sid] = fetched[sid] ?? const <YapinChannelOverride>[];
+      }
+      state = state.copyWith(channelOverridesByServer: next);
+      _ensureActiveChannelVisible();
+    } on Object {
+      // Non-fatal: fall back to base server and channel flags.
+    }
+  }
+
+  void _ensureActiveChannelVisible() {
+    if (state.navSection != WorkspaceNavSection.server) return;
+    final active = state.activeChannel;
+    if (active != null && (active.isDm || state.canViewChannel(active))) {
+      return;
+    }
+    final sid = state.activeServerId ?? active?.serverId;
+    if (sid == null) return;
+    final fallback = state
+        .channelsForServer(sid)
+        .where((c) => c.isTextLike)
+        .firstOrNull;
+    if (active == null && fallback == null) return;
+    if (active?.id == fallback?.id) return;
+    state = state.copyWith(activeChannelId: fallback?.id);
+    _syncTopics();
+    if (fallback != null) {
+      unawaited(_openAndMarkRead(fallback.id));
+    }
+  }
+
   Future<void> _hydrateServerMembers(
     String serverId,
     int gen, {
@@ -463,7 +519,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
           final response = await repo.fetchServerMembers(serverId);
-          if (response.loaded && response.memberIds.isNotEmpty) {
+          if (response.loaded) {
             snap = response;
             break;
           }
@@ -515,6 +571,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         memberLoadErrors: Set<String>.from(state.memberLoadErrors)
           ..remove(serverId),
       );
+      _ensureActiveChannelVisible();
       await _hydrateServerProfiles(serverId, gen);
       if (gen != _generation) return;
       _hydratedMembersServers.add(serverId);
@@ -2428,16 +2485,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         'The active channel changed. Try creating the poll again.',
       );
     }
-    if (!channel.isTextLike || channel.readOnly) {
+    if (!channel.isTextLike) {
       state = state.copyWith(noticeMessage: 'Polls are unavailable here.');
       throw StateError('Polls are unavailable in this channel.');
     }
-    final serverId = channel.serverId;
-    if (serverId != null && !state.hasPermission(serverId, 'create_polls')) {
-      state = state.copyWith(
-        noticeMessage: 'You do not have permission to create polls here.',
-      );
-      throw StateError('You do not have permission to create polls here.');
+    if (!state.canCreatePollInChannel(channel)) {
+      final reason = !state.canSendInChannel(channel)
+          ? (state.channelSendRestrictionReason(channel) ??
+                'Polls are unavailable in this channel.')
+          : 'You do not have permission to create polls here.';
+      state = state.copyWith(noticeMessage: reason);
+      throw StateError(reason);
     }
 
     try {
@@ -2500,10 +2558,15 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final channelId = channelIdOverride ?? state.activeChannelId;
     final content = rawContent.trim();
     if (repo == null || channelId == null || content.isEmpty) return;
-    if (!_allowsChannelAction('send_messages', channelId)) {
-      state = state.copyWith(
-        noticeMessage: 'You cannot send messages in this channel.',
-      );
+    final channel = state.allChannels
+        .where((c) => c.id == channelId)
+        .firstOrNull;
+    if (channel == null || !state.canSendInChannel(channel)) {
+      final reason = channel != null
+          ? (state.channelSendRestrictionReason(channel) ??
+                'You cannot send messages in this channel.')
+          : 'You cannot send messages in this channel.';
+      state = state.copyWith(noticeMessage: reason);
       return;
     }
 
@@ -2714,8 +2777,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final repo = _repo;
     final channelId = state.activeChannelId;
     if (repo == null || channelId == null) return;
-    if (!_allowsChannelAction('send_messages', channelId) ||
-        !_allowsChannelAction('attach_files', channelId)) {
+    final channel = state.activeChannel;
+    if (channel == null ||
+        channel.id != channelId ||
+        !state.canAttachFilesInChannel(channel)) {
       state = state.copyWith(
         noticeMessage: 'You cannot upload files in this channel.',
       );
@@ -2776,8 +2841,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final repo = _repo;
     final channelId = state.activeChannelId;
     if (repo == null || channelId == null) return;
-    if (!_allowsChannelAction('send_messages', channelId) ||
-        !_allowsChannelAction('send_voice_messages', channelId)) {
+    final channel = state.activeChannel;
+    if (channel == null ||
+        channel.id != channelId ||
+        !state.canSendVoiceInChannel(channel)) {
       state = state.copyWith(
         noticeMessage: 'You cannot send voice messages in this channel.',
       );
@@ -2845,8 +2912,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         .expand((messages) => messages)
         .where((item) => item.id == messageId)
         .firstOrNull;
+    final channel = message == null
+        ? null
+        : state.allChannels
+              .where((c) => c.id == message.channelId)
+              .firstOrNull;
     if (message == null ||
-        !_allowsChannelAction('add_reactions', message.channelId)) {
+        channel == null ||
+        !state.canReactInChannel(channel)) {
       state = state.copyWith(
         noticeMessage: 'You cannot add reactions in this channel.',
       );
@@ -2896,20 +2969,6 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         noticeMessage: 'Could not update reaction: $err',
       );
     }
-  }
-
-  bool _allowsChannelAction(String permission, String channelId) {
-    final channel = state.allChannels
-        .where((c) => c.id == channelId)
-        .firstOrNull;
-    if (channel == null ||
-        !channel.isTextLike ||
-        channel.readOnly ||
-        channel.locked) {
-      return false;
-    }
-    final serverId = channel.serverId;
-    return serverId == null || state.hasPermission(serverId, permission);
   }
 
   void notifyTyping() {
@@ -3029,8 +3088,51 @@ class WorkspaceController extends Notifier<WorkspaceState> {
               }
             }
           }
-        } else if (event.eventType == 'channel' && event.record != null) {
-          final cid = event.record!['id']?.toString() ?? '';
+        } else if (event.eventType == 'server' &&
+            event.operation == 'UPDATE' &&
+            event.record != null) {
+          final record = event.record!;
+          final sid = record['id']?.toString() ?? '';
+          if (sid.isNotEmpty && state.servers.any((s) => s.id == sid)) {
+            state = state.copyWith(
+              servers: state.servers.map((s) {
+                if (s.id != sid) return s;
+                return s.copyWith(
+                  name: record['name'] is String
+                      ? record['name'] as String
+                      : null,
+                  ownerId: record['owner_id'] is String
+                      ? record['owner_id'] as String
+                      : null,
+                  description: record['description'] is String
+                      ? record['description'] as String
+                      : null,
+                  rulesChannelId: record.containsKey('rules_channel_id')
+                      ? (record['rules_channel_id'] is String
+                            ? record['rules_channel_id'] as String
+                            : null)
+                      : s.rulesChannelId,
+                  everyonePerms: record['everyone_perms'] is Map
+                      ? Map<String, dynamic>.from(
+                          record['everyone_perms'] as Map,
+                        )
+                      : null,
+                  verificationLevel: record['verification_level'] is num
+                      ? (record['verification_level'] as num).toInt()
+                      : null,
+                  joinApply: record['join_apply'] is bool
+                      ? record['join_apply'] as bool
+                      : null,
+                );
+              }).toList(),
+            );
+            _ensureActiveChannelVisible();
+          }
+        } else if (event.eventType == 'channel' || event.table == 'channels') {
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          final cid = data?['id']?.toString() ?? '';
           if (cid.isNotEmpty && state.dmChannels.any((c) => c.id == cid)) {
             if (event.operation == 'DELETE') {
               final remaining = state.dmChannels
@@ -3042,7 +3144,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
                     ? (remaining.isNotEmpty ? remaining.first.id : null)
                     : state.activeChannelId,
               );
-            } else if (event.operation == 'UPDATE') {
+            } else if (event.operation == 'UPDATE' && event.record != null) {
               final updatedName = event.record!['name'] is String
                   ? event.record!['name'] as String
                   : null;
@@ -3058,6 +3160,149 @@ class WorkspaceController extends Notifier<WorkspaceState> {
                   );
                 }).toList(),
               );
+            }
+          } else if (cid.isNotEmpty &&
+              (data?['server_id'] != null ||
+                  state.channels.any((c) => c.id == cid))) {
+            if (event.operation == 'DELETE') {
+              state = state.copyWith(
+                channels: state.channels.where((c) => c.id != cid).toList(),
+              );
+              _ensureActiveChannelVisible();
+            } else if (data != null) {
+              final existing = state.channels
+                  .where((c) => c.id == cid)
+                  .firstOrNull;
+              final parsed = YapinChannel.fromJson(
+                data,
+                allowedRoles: existing != null &&
+                        !data.containsKey('allowed_roles') &&
+                        !data.containsKey('allowedRoles')
+                    ? existing.allowedRoles
+                    : null,
+                postRoles: existing != null &&
+                        !data.containsKey('post_roles') &&
+                        !data.containsKey('postRoles')
+                    ? existing.postRoles
+                    : null,
+              );
+              final nextChannels = existing == null
+                  ? <YapinChannel>[...state.channels, parsed]
+                  : state.channels
+                        .map((c) => c.id == cid ? parsed : c)
+                        .toList();
+              nextChannels.sort((a, b) => a.position.compareTo(b.position));
+              state = state.copyWith(channels: nextChannels);
+              _ensureActiveChannelVisible();
+            }
+          }
+        } else if (event.table == 'member_roles' ||
+            event.eventType == 'member_roles') {
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          final sid = data?['server_id']?.toString() ?? '';
+          final uid = data?['user_id']?.toString() ?? '';
+          final rid = data?['role_id']?.toString() ?? '';
+          if (sid.isNotEmpty && uid.isNotEmpty && rid.isNotEmpty) {
+            final byServer = Map<String, Map<String, List<String>>>.from(
+              state.memberRolesByServer,
+            );
+            final byUser = Map<String, List<String>>.from(
+              byServer[sid] ?? const <String, List<String>>{},
+            );
+            final list = List<String>.from(byUser[uid] ?? const <String>[]);
+            if (event.operation == 'DELETE') {
+              list.remove(rid);
+            } else if (!list.contains(rid)) {
+              list.add(rid);
+            }
+            if (list.isEmpty) {
+              byUser.remove(uid);
+            } else {
+              byUser[uid] = list;
+            }
+            byServer[sid] = byUser;
+            state = state.copyWith(memberRolesByServer: byServer);
+            _ensureActiveChannelVisible();
+          }
+        } else if (event.table == 'channel_roles' ||
+            event.eventType == 'channel_roles' ||
+            event.table == 'channel_post_roles' ||
+            event.eventType == 'channel_post_roles') {
+          final isPostRole =
+              event.table == 'channel_post_roles' ||
+              event.eventType == 'channel_post_roles';
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          final cid = data?['channel_id']?.toString() ?? '';
+          final rid = data?['role_id']?.toString() ?? '';
+          if (cid.isNotEmpty &&
+              rid.isNotEmpty &&
+              state.channels.any((c) => c.id == cid)) {
+            state = state.copyWith(
+              channels: state.channels.map((c) {
+                if (c.id != cid) return c;
+                final list = List<String>.from(
+                  isPostRole ? c.postRoles : c.allowedRoles,
+                );
+                if (event.operation == 'DELETE') {
+                  list.remove(rid);
+                } else if (!list.contains(rid)) {
+                  list.add(rid);
+                }
+                return isPostRole
+                    ? c.copyWith(postRoles: list)
+                    : c.copyWith(allowedRoles: list);
+              }).toList(),
+            );
+            _ensureActiveChannelVisible();
+          }
+        } else if (event.table == 'channel_overrides' ||
+            event.eventType == 'channel_overrides') {
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          if (data != null) {
+            final ovId = data['id']?.toString() ?? '';
+            final sid = data['server_id']?.toString() ?? '';
+            if (sid.isNotEmpty && ovId.isNotEmpty) {
+              final next = Map<String, List<YapinChannelOverride>>.from(
+                state.channelOverridesByServer,
+              );
+              final list = List<YapinChannelOverride>.from(
+                next[sid] ?? const <YapinChannelOverride>[],
+              )..removeWhere((ov) => ov.id == ovId);
+              if (event.operation != 'DELETE') {
+                list.add(YapinChannelOverride.fromJson(data));
+              }
+              next[sid] = list;
+              state = state.copyWith(channelOverridesByServer: next);
+              _ensureActiveChannelVisible();
+            }
+          }
+        } else if (event.eventType == 'roles' || event.table == 'roles') {
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          if (data != null) {
+            final rid = data['id']?.toString() ?? '';
+            final sid = data['server_id']?.toString() ?? '';
+            if (rid.isNotEmpty && sid.isNotEmpty) {
+              final next = Map<String, List<YapinRole>>.from(
+                state.rolesByServer,
+              );
+              final list = List<YapinRole>.from(
+                next[sid] ?? const <YapinRole>[],
+              )..removeWhere((r) => r.id == rid);
+              if (event.operation != 'DELETE') {
+                list.add(YapinRole.fromJson(data));
+                list.sort((a, b) => b.position.compareTo(a.position));
+              }
+              next[sid] = list;
+              state = state.copyWith(rolesByServer: next);
+              _ensureActiveChannelVisible();
             }
           }
         } else if (event.eventType == 'member' &&

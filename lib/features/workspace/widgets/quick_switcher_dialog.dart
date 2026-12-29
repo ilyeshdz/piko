@@ -56,7 +56,7 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
     final items = <_QuickItem>[];
 
     for (final c in state.channels) {
-      if (!c.isTextLike) continue;
+      if (!c.isTextLike || !state.canViewChannel(c)) continue;
       final title = c.resolveTitle(state.currentUserId, state.profiles);
       final serverName = state.serverNameFor(c.serverId);
       if (query.isEmpty ||

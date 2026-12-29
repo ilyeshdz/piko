@@ -835,14 +835,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           ),
                       onSaveImage: controller.saveRemoteImage,
                       canManageMessages:
-                          state.activeChannel?.isDm == true ||
-                          (() {
-                            final sid =
-                                state.activeServerId ??
-                                state.activeChannel?.serverId;
-                            return sid != null &&
-                                state.hasPermission(sid, 'manage_messages');
-                          })(),
+                          state.activeChannel != null &&
+                          state.canManageMessagesInChannel(
+                            state.activeChannel!,
+                          ),
                       onRetryMessage: controller.retryMessage,
                       onDiscardMessage: controller.discardFailedMessage,
                       onToggleReaction: (messageId, emoji) => controller

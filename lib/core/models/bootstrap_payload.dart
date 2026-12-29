@@ -4,6 +4,66 @@ import 'message.dart';
 import 'profile.dart';
 import 'server.dart';
 
+/// Feature flag entry parsed from Yapin's `flags` bootstrap payload.
+class YapinFeatureFlag {
+  const YapinFeatureFlag({
+    required this.key,
+    this.mode,
+    this.enabled = false,
+    this.serverIds = const <String>{},
+    this.userIds = const <String>{},
+  });
+
+  final String key;
+  final String? mode;
+  final bool enabled;
+  final Set<String> serverIds;
+  final Set<String> userIds;
+
+  bool isEnabledFor({String? serverId, String? userId}) {
+    if (enabled) return true;
+    final normalized = mode?.trim().toLowerCase();
+    if (normalized == null || normalized.isEmpty) return false;
+    if (normalized == 'everyone' ||
+        normalized == 'on' ||
+        normalized == 'all') {
+      return true;
+    }
+    if (normalized == 'off' ||
+        normalized == 'none' ||
+        normalized == 'disabled') {
+      return false;
+    }
+    if (serverId != null && serverIds.contains(serverId)) return true;
+    if (userId != null && userIds.contains(userId)) return true;
+    return false;
+  }
+
+  factory YapinFeatureFlag.fromJson(Map<String, dynamic> json) {
+    Set<String> parseIdSet(dynamic raw) {
+      if (raw is! List) return const <String>{};
+      return raw
+          .map((e) => e?.toString() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toSet();
+    }
+
+    final mode = json['mode']?.toString();
+    final serverIds = parseIdSet(json['servers']);
+    final userIds = parseIdSet(json['users']);
+    final hasTargets = serverIds.isNotEmpty || userIds.isNotEmpty;
+    final enabled =
+        json['enabled'] == true || (mode == null && !hasTargets);
+    return YapinFeatureFlag(
+      key: (json['key'] ?? '').toString(),
+      mode: mode,
+      enabled: enabled,
+      serverIds: serverIds,
+      userIds: userIds,
+    );
+  }
+}
+
 /// Parsed output of Yapin's `bootstrap_v5` / `bootstrap_lazy` / `bootstrap`
 /// RPCs.
 class BootstrapPayload {
@@ -26,6 +86,7 @@ class BootstrapPayload {
     this.mutedServerIds = const <String>{},
     this.emojis = const <YapinEmoji>[],
     required this.featureFlags,
+    this.featureFlagsByKey = const <String, YapinFeatureFlag>{},
   });
 
   final Map<String, YapinProfile> profiles;
@@ -45,6 +106,7 @@ class BootstrapPayload {
   final Set<String> mutedServerIds;
   final List<YapinEmoji> emojis;
   final Set<String> featureFlags;
+  final Map<String, YapinFeatureFlag> featureFlagsByKey;
 
   factory BootstrapPayload.fromJson(
     Map<String, dynamic> json, {
@@ -106,10 +168,18 @@ class BootstrapPayload {
         .toList()
       ..sort((a, b) => a.position.compareTo(b.position));
 
-    final channels = unpackTable(json['channels'])
-        .map(YapinChannel.fromJson)
-        .toList()
-      ..sort((a, b) => a.position.compareTo(b.position));
+    final allowedRolesByChannel = _parseChannelRoleMap(json['channel_roles']);
+    final postRolesByChannel = _parseChannelRoleMap(
+      json['post_roles'] ?? json['channel_post_roles'],
+    );
+    final channels = unpackTable(json['channels']).map((raw) {
+      final id = (raw['id'] ?? '').toString();
+      return YapinChannel.fromJson(
+        raw,
+        allowedRoles: allowedRolesByChannel[id],
+        postRoles: postRolesByChannel[id],
+      );
+    }).toList()..sort((a, b) => a.position.compareTo(b.position));
 
     final membersByServer = <String, List<String>>{};
     final memberNicknames = <String, Map<String, String>>{};
@@ -153,20 +223,38 @@ class BootstrapPayload {
     }
 
     final memberRolesByServer = <String, Map<String, List<String>>>{};
+    void addMemberRole(String sid, String uid, String rid) {
+      if (sid.isEmpty || uid.isEmpty || rid.isEmpty) return;
+      final list = memberRolesByServer
+          .putIfAbsent(sid, () => <String, List<String>>{})
+          .putIfAbsent(uid, () => <String>[]);
+      if (!list.contains(rid)) list.add(rid);
+    }
+
     final rawMemberRoles = json['member_roles'];
     if (rawMemberRoles is List) {
       for (final entry in rawMemberRoles) {
         if (entry is List && entry.length >= 3) {
-          final sid = entry[0]?.toString() ?? '';
-          final uid = entry[1]?.toString() ?? '';
-          final rid = entry[2]?.toString() ?? '';
-          if (sid.isNotEmpty && uid.isNotEmpty && rid.isNotEmpty) {
-            memberRolesByServer
-                .putIfAbsent(sid, () => <String, List<String>>{})
-                .putIfAbsent(uid, () => <String>[])
-                .add(rid);
-          }
+          addMemberRole(
+            entry[0]?.toString() ?? '',
+            entry[1]?.toString() ?? '',
+            entry[2]?.toString() ?? '',
+          );
+        } else if (entry is Map) {
+          addMemberRole(
+            entry['server_id']?.toString() ?? '',
+            entry['user_id']?.toString() ?? '',
+            entry['role_id']?.toString() ?? '',
+          );
         }
+      }
+    } else if (rawMemberRoles is Map) {
+      for (final row in unpackTable(rawMemberRoles)) {
+        addMemberRole(
+          row['server_id']?.toString() ?? '',
+          row['user_id']?.toString() ?? '',
+          row['role_id']?.toString() ?? '',
+        );
       }
     }
 
@@ -218,25 +306,30 @@ class BootstrapPayload {
         .toList();
 
     final featureFlags = <String>{};
+    final featureFlagsByKey = <String, YapinFeatureFlag>{};
+    void registerFlag(YapinFeatureFlag flag) {
+      if (flag.key.isEmpty) return;
+      featureFlagsByKey[flag.key] = flag;
+      if (flag.isEnabledFor()) {
+        featureFlags.add(flag.key);
+      }
+    }
+
     final rawFlags = json['flags'];
     if (rawFlags is Map) {
       for (final row in unpackTable(rawFlags)) {
-        final key = row['key']?.toString();
-        if (key == null || key.isEmpty) continue;
-        final mode = row['mode']?.toString();
-        if (mode == null || mode == 'everyone' || row['enabled'] == true) {
-          featureFlags.add(key);
-        }
+        registerFlag(YapinFeatureFlag.fromJson(row));
       }
     } else if (rawFlags is List) {
       for (final item in rawFlags) {
-        if (item is String) {
-          featureFlags.add(item);
-        } else if (item is Map && item['key'] is String) {
-          final mode = item['mode']?.toString();
-          if (mode == null || mode == 'everyone' || item['enabled'] == true) {
-            featureFlags.add(item['key'] as String);
-          }
+        if (item is String && item.isNotEmpty) {
+          registerFlag(
+            YapinFeatureFlag(key: item, mode: 'everyone', enabled: true),
+          );
+        } else if (item is Map) {
+          registerFlag(
+            YapinFeatureFlag.fromJson(Map<String, dynamic>.from(item)),
+          );
         }
       }
     }
@@ -259,7 +352,49 @@ class BootstrapPayload {
       mutedServerIds: mutedServerIds,
       emojis: emojis,
       featureFlags: featureFlags,
+      featureFlagsByKey: featureFlagsByKey,
     );
+  }
+
+  static Map<String, List<String>> _parseChannelRoleMap(dynamic raw) {
+    final result = <String, List<String>>{};
+    void addPair(String cid, String rid) {
+      if (cid.isEmpty || rid.isEmpty) return;
+      final list = result.putIfAbsent(cid, () => <String>[]);
+      if (!list.contains(rid)) list.add(rid);
+    }
+
+    if (raw is List) {
+      for (final entry in raw) {
+        if (entry is List && entry.length >= 2) {
+          addPair(entry[0]?.toString() ?? '', entry[1]?.toString() ?? '');
+        } else if (entry is Map) {
+          addPair(
+            entry['channel_id']?.toString() ?? '',
+            entry['role_id']?.toString() ?? '',
+          );
+        }
+      }
+    } else if (raw is Map) {
+      if (raw['c'] is List && raw['r'] is List) {
+        for (final row in unpackTable(raw)) {
+          addPair(
+            row['channel_id']?.toString() ?? '',
+            row['role_id']?.toString() ?? '',
+          );
+        }
+      } else {
+        raw.forEach((key, value) {
+          final cid = key.toString();
+          if (value is List) {
+            for (final rid in value) {
+              addPair(cid, rid?.toString() ?? '');
+            }
+          }
+        });
+      }
+    }
+    return result;
   }
 
   /// Unpacks Yapin's `boot_pack` columnar table format `{c, r, k, d}` as well
