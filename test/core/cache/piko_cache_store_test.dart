@@ -1,0 +1,70 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:piko/core/cache/piko_cache_store.dart';
+import 'package:piko/core/models/profile.dart';
+
+void main() {
+  test('PikoCacheStore persists profiles, emojis, and bootstrap snapshots to disk and clears cleanly',
+      () async {
+    final tempDir = await Directory.systemTemp.createTemp('piko_cache_test_');
+    addTearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    final store = PikoCacheStore(directory: tempDir);
+    await store.putProfiles(const <YapinProfile>[
+      YapinProfile(
+        id: 'u-1',
+        username: 'kari',
+        displayName: 'Kari',
+        bio: 'Testing disk cache',
+      ),
+    ]);
+    await store.putEmojiMaps(const <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'e-1',
+        'name': 'cat',
+        'path': 'emojis/e-1.png',
+        'animated': false,
+      },
+    ]);
+    await store.putBootstrapSnapshot('u-1', <String, dynamic>{
+      'servers': <dynamic>[],
+    });
+
+    final stats = await store.getStats();
+    expect(stats.profileCount, 1);
+    expect(stats.emojiCount, 1);
+    expect(stats.bytesOnDisk, greaterThan(0));
+
+    // Re-open from disk to verify persistence across sessions
+    final reopened = PikoCacheStore(directory: tempDir);
+    final profiles = await reopened.getCachedProfiles();
+    expect(profiles['u-1']?.displayName, 'Kari');
+    final emojis = await reopened.getCachedEmojiMaps();
+    expect(emojis['e-1']?['name'], 'cat');
+    final snap = await reopened.getBootstrapSnapshot('u-1');
+    expect(snap, isNotNull);
+
+    await reopened.clearAll();
+    final afterClear = await reopened.getStats();
+    expect(afterClear.profileCount, 0);
+    expect(afterClear.emojiCount, 0);
+    expect(afterClear.bytesOnDisk, 0);
+  });
+
+  test('PikoCacheStore.inMemory operates without touching disk', () async {
+    final store = PikoCacheStore.inMemory();
+    await store.putProfiles(const <YapinProfile>[
+      YapinProfile(id: 'u-mem', username: 'mem'),
+    ]);
+    final profiles = await store.getCachedProfiles();
+    expect(profiles['u-mem']?.username, 'mem');
+    final stats = await store.getStats();
+    expect(stats.profileCount, 1);
+    expect(stats.bytesOnDisk, 0);
+  });
+}

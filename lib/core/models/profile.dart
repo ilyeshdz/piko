@@ -114,4 +114,22 @@ class YapinProfile {
           : const <String>[],
     );
   }
+
+  Map<String, dynamic> toCacheJson() {
+    return <String, dynamic>{
+      'id': id,
+      'username': username,
+      if (displayName != null) 'display_name': displayName,
+      'bio': bio,
+      if (avatarPath != null) 'avatar_path': avatarPath,
+      if (bannerPath != null) 'banner_path': bannerPath,
+      if (customStatus != null) 'custom_status': customStatus,
+      if (pronouns != null) 'pronouns': pronouns,
+      if (accentColor != null) 'accent_color': accentColor,
+      if (discriminator != null) 'discriminator': discriminator,
+      if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
+      'badges': badges,
+      'server_order': serverOrder,
+    };
+  }
 }

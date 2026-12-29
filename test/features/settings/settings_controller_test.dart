@@ -2,9 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/ui/tokens.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('SettingsController manages theme, chat, favorites, audio, and advanced flags',
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  test('SettingsController manages theme, chat, favorites, folders, audio, and advanced flags',
       () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -21,6 +28,8 @@ void main() {
     expect(state.deafened, isFalse);
     expect(state.presenceStatus, 'online');
     expect(state.favoriteChannelIds, isEmpty);
+    expect(state.hideMutedChannelsServerIds, isEmpty);
+    expect(state.openFolderIds, isEmpty);
     expect(state.useHetznerProxy, isTrue);
     expect(state.useBinaryRealtime, isFalse);
     expect(state.developerMode, isFalse);
@@ -63,10 +72,39 @@ void main() {
     ctrl.setPresenceStatus('dnd');
     expect(container.read(settingsControllerProvider).presenceStatus, 'dnd');
 
-    // Favorites add & remove
+    // Favorites, hide muted, and folder state toggles
     ctrl.toggleFavoriteChannel('c1');
     expect(container.read(settingsControllerProvider).favoriteChannelIds, <String>{'c1'});
     ctrl.toggleFavoriteChannel('c1');
     expect(container.read(settingsControllerProvider).favoriteChannelIds, isEmpty);
+
+    ctrl.toggleHideMutedChannels('s1');
+    expect(container.read(settingsControllerProvider).hideMutedChannelsServerIds, <String>{'s1'});
+    ctrl.toggleHideMutedChannels('s1');
+    expect(container.read(settingsControllerProvider).hideMutedChannelsServerIds, isEmpty);
+
+    ctrl.toggleFolderOpen('f1');
+    expect(container.read(settingsControllerProvider).openFolderIds, <String>{'f1'});
+    ctrl.toggleFolderOpen('f1');
+    expect(container.read(settingsControllerProvider).openFolderIds, isEmpty);
+  });
+
+  test('SettingsController persists settings across container rebuilds', () async {
+    final c1 = ProviderContainer();
+    final ctrl1 = c1.read(settingsControllerProvider.notifier);
+    ctrl1.setThemePreset(PikoThemePreset.obsidian);
+    ctrl1.toggleFavoriteChannel('ch-1');
+    ctrl1.toggleCompactMode();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    c1.dispose();
+
+    final c2 = ProviderContainer();
+    addTearDown(c2.dispose);
+    c2.read(settingsControllerProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final restored = c2.read(settingsControllerProvider);
+    expect(restored.themePreset, PikoThemePreset.obsidian);
+    expect(restored.favoriteChannelIds, <String>{'ch-1'});
+    expect(restored.compactMode, isTrue);
   });
 }

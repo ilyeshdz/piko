@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/tokens.dart';
 
@@ -12,6 +15,8 @@ class PikoSettingsState {
     this.deafened = false,
     this.presenceStatus = 'online',
     this.favoriteChannelIds = const <String>{},
+    this.hideMutedChannelsServerIds = const <String>{},
+    this.openFolderIds = const <String>{},
     this.useHetznerProxy = true,
     this.useBinaryRealtime = false,
     this.developerMode = false,
@@ -25,6 +30,8 @@ class PikoSettingsState {
   final bool deafened;
   final String presenceStatus;
   final Set<String> favoriteChannelIds;
+  final Set<String> hideMutedChannelsServerIds;
+  final Set<String> openFolderIds;
   final bool useHetznerProxy;
   final bool useBinaryRealtime;
   final bool developerMode;
@@ -38,6 +45,8 @@ class PikoSettingsState {
     bool? deafened,
     String? presenceStatus,
     Set<String>? favoriteChannelIds,
+    Set<String>? hideMutedChannelsServerIds,
+    Set<String>? openFolderIds,
     bool? useHetznerProxy,
     bool? useBinaryRealtime,
     bool? developerMode,
@@ -51,6 +60,9 @@ class PikoSettingsState {
       deafened: deafened ?? this.deafened,
       presenceStatus: presenceStatus ?? this.presenceStatus,
       favoriteChannelIds: favoriteChannelIds ?? this.favoriteChannelIds,
+      hideMutedChannelsServerIds:
+          hideMutedChannelsServerIds ?? this.hideMutedChannelsServerIds,
+      openFolderIds: openFolderIds ?? this.openFolderIds,
       useHetznerProxy: useHetznerProxy ?? this.useHetznerProxy,
       useBinaryRealtime: useBinaryRealtime ?? this.useBinaryRealtime,
       developerMode: developerMode ?? this.developerMode,
@@ -64,29 +76,100 @@ final settingsControllerProvider =
 );
 
 class SettingsController extends Notifier<PikoSettingsState> {
+  static const String _kTheme = 'piko.settings.theme';
+  static const String _kCompact = 'piko.settings.compact';
+  static const String _kTyping = 'piko.settings.typing';
+  static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
+  static const String _kFavorites = 'piko.settings.favorites';
+  static const String _kHideMutedServers = 'piko.settings.hideMutedServers';
+  static const String _kOpenFolders = 'piko.settings.openFolders';
+  static const String _kHetzner = 'piko.settings.useHetznerProxy';
+  static const String _kBinaryRt = 'piko.settings.useBinaryRealtime';
+  static const String _kDevMode = 'piko.settings.developerMode';
+
+  SharedPreferences? _prefs;
+
   @override
-  PikoSettingsState build() => const PikoSettingsState();
+  PikoSettingsState build() {
+    Future<void>.microtask(_hydrate);
+    return const PikoSettingsState();
+  }
+
+  Future<void> _hydrate() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!ref.mounted) return;
+      _prefs = prefs;
+      final themeName = prefs.getString(_kTheme);
+      final preset = PikoThemePreset.values
+              .where((p) => p.name == themeName)
+              .firstOrNull ??
+          state.themePreset;
+      state = state.copyWith(
+        themePreset: preset,
+        compactMode: prefs.getBool(_kCompact) ?? state.compactMode,
+        showTypingIndicators:
+            prefs.getBool(_kTyping) ?? state.showTypingIndicators,
+        sendOnEnter: prefs.getBool(_kSendOnEnter) ?? state.sendOnEnter,
+        favoriteChannelIds:
+            prefs.getStringList(_kFavorites)?.toSet() ??
+                state.favoriteChannelIds,
+        hideMutedChannelsServerIds:
+            prefs.getStringList(_kHideMutedServers)?.toSet() ??
+                state.hideMutedChannelsServerIds,
+        openFolderIds:
+            prefs.getStringList(_kOpenFolders)?.toSet() ?? state.openFolderIds,
+        useHetznerProxy: prefs.getBool(_kHetzner) ?? state.useHetznerProxy,
+        useBinaryRealtime:
+            prefs.getBool(_kBinaryRt) ?? state.useBinaryRealtime,
+        developerMode: prefs.getBool(_kDevMode) ?? state.developerMode,
+      );
+    } on Object {
+      // Ignore unavailable SharedPreferences (e.g. unmocked unit tests).
+    }
+  }
+
+  void _save(void Function(SharedPreferences prefs) write) {
+    final prefs = _prefs;
+    if (prefs != null) {
+      unawaited(Future<void>(() => write(prefs)).catchError((_) {}));
+      return;
+    }
+    unawaited(
+      SharedPreferences.getInstance().then((p) {
+        _prefs = p;
+        write(p);
+      }).catchError((_) {}),
+    );
+  }
 
   void setThemePreset(PikoThemePreset preset) {
     state = state.copyWith(themePreset: preset);
+    _save((p) => p.setString(_kTheme, preset.name));
   }
 
   void cycleTheme() {
     const order = PikoThemePreset.values;
     final nextIdx = (order.indexOf(state.themePreset) + 1) % order.length;
-    state = state.copyWith(themePreset: order[nextIdx]);
+    setThemePreset(order[nextIdx]);
   }
 
   void toggleCompactMode() {
-    state = state.copyWith(compactMode: !state.compactMode);
+    final next = !state.compactMode;
+    state = state.copyWith(compactMode: next);
+    _save((p) => p.setBool(_kCompact, next));
   }
 
   void toggleTypingIndicators() {
-    state = state.copyWith(showTypingIndicators: !state.showTypingIndicators);
+    final next = !state.showTypingIndicators;
+    state = state.copyWith(showTypingIndicators: next);
+    _save((p) => p.setBool(_kTyping, next));
   }
 
   void toggleSendOnEnter() {
-    state = state.copyWith(sendOnEnter: !state.sendOnEnter);
+    final next = !state.sendOnEnter;
+    state = state.copyWith(sendOnEnter: next);
+    _save((p) => p.setBool(_kSendOnEnter, next));
   }
 
   void toggleMicMuted() {
@@ -115,17 +198,42 @@ class SettingsController extends Notifier<PikoSettingsState> {
       next.remove(channelId);
     }
     state = state.copyWith(favoriteChannelIds: next);
+    _save((p) => p.setStringList(_kFavorites, next.toList()));
+  }
+
+  void toggleHideMutedChannels(String serverId) {
+    final next = Set<String>.from(state.hideMutedChannelsServerIds);
+    if (!next.add(serverId)) {
+      next.remove(serverId);
+    }
+    state = state.copyWith(hideMutedChannelsServerIds: next);
+    _save((p) => p.setStringList(_kHideMutedServers, next.toList()));
+  }
+
+  void toggleFolderOpen(String folderId) {
+    final next = Set<String>.from(state.openFolderIds);
+    if (!next.add(folderId)) {
+      next.remove(folderId);
+    }
+    state = state.copyWith(openFolderIds: next);
+    _save((p) => p.setStringList(_kOpenFolders, next.toList()));
   }
 
   void toggleHetznerProxy() {
-    state = state.copyWith(useHetznerProxy: !state.useHetznerProxy);
+    final next = !state.useHetznerProxy;
+    state = state.copyWith(useHetznerProxy: next);
+    _save((p) => p.setBool(_kHetzner, next));
   }
 
   void toggleBinaryRealtime() {
-    state = state.copyWith(useBinaryRealtime: !state.useBinaryRealtime);
+    final next = !state.useBinaryRealtime;
+    state = state.copyWith(useBinaryRealtime: next);
+    _save((p) => p.setBool(_kBinaryRt, next));
   }
 
   void toggleDeveloperMode() {
-    state = state.copyWith(developerMode: !state.developerMode);
+    final next = !state.developerMode;
+    state = state.copyWith(developerMode: next);
+    _save((p) => p.setBool(_kDevMode, next));
   }
 }

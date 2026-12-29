@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/profile.dart';
 import '../../core/network/yapin_media_url.dart';
 import '../../ui/piko_ui.dart';
@@ -16,7 +17,6 @@ enum SettingsTab {
   account('Account', 'Your account', Icons.shield_outlined),
   privacy('Privacy', 'Your account', Icons.visibility_outlined),
   appearance('Appearance', 'App settings', Icons.brush_outlined),
-  notifications('Notifications', 'App settings', Icons.notifications_none_rounded),
   chat('Chat', 'App settings', Icons.chat_bubble_outline_rounded),
   keybinds('Keybinds', 'App settings', Icons.keyboard_outlined),
   macos('macOS app', 'App settings', Icons.laptop_mac_rounded),
@@ -75,6 +75,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   bool _saving = false;
   bool _savedFeedback = false;
   String? _saveError;
+  PikoCacheStats? _cacheStats;
 
   @override
   void initState() {
@@ -88,6 +89,17 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _bioController = TextEditingController(text: profile?.bio ?? '');
     _accentHexController =
         TextEditingController(text: profile?.accentColor ?? '#4E5CF6');
+    _refreshCacheStats();
+  }
+
+  Future<void> _refreshCacheStats() async {
+    final stats = await ref.read(pikoCacheStoreProvider).getStats();
+    if (mounted) setState(() => _cacheStats = stats);
+  }
+
+  Future<void> _clearCache() async {
+    await ref.read(pikoCacheStoreProvider).clearAll();
+    await _refreshCacheStats();
   }
 
   @override
@@ -147,7 +159,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
     final appTabs = <SettingsTab>[
       SettingsTab.appearance,
-      SettingsTab.notifications,
       SettingsTab.chat,
       SettingsTab.keybinds,
       SettingsTab.macos,
@@ -329,7 +340,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.account => _buildAccountTab(context, profile),
       SettingsTab.privacy => _buildPrivacyTab(context),
       SettingsTab.appearance => _buildAppearanceTab(context),
-      SettingsTab.notifications => _buildNotificationsTab(context),
       SettingsTab.chat => _buildChatTab(context),
       SettingsTab.keybinds => _buildKeybindsTab(context),
       SettingsTab.macos => _buildMacosTab(context),
@@ -753,14 +763,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     );
   }
 
-  Widget _buildNotificationsTab(BuildContext context) {
-    final colors = context.pikoColors;
-    return Text(
-      'Native macOS notification badges and quiet hours will plug into Yapin\'s realtime unread stream in a future update.',
-      style: TextStyle(color: colors.textSecondary, fontSize: 13, height: 1.5),
-    );
-  }
-
   Widget _buildChatTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     return Column(
@@ -882,6 +884,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Widget _buildAdvancedTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
+    final colors = context.pikoColors;
+    final stats = _cacheStats;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -916,6 +920,44 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 .read(settingsControllerProvider.notifier)
                 .toggleDeveloperMode(),
           ),
+        ),
+        const SizedBox(height: 12),
+        Divider(color: colors.border),
+        const SizedBox(height: 16),
+        Text(
+          'Local Cache',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        _InfoCard(
+          rows: <Widget>[
+            _InfoRow(
+              label: 'Cached profiles',
+              value: stats == null ? '—' : '${stats.profileCount}',
+              monospace: true,
+            ),
+            _InfoRow(
+              label: 'Cached custom emojis',
+              value: stats == null ? '—' : '${stats.emojiCount}',
+              monospace: true,
+            ),
+            _InfoRow(
+              label: 'Disk usage',
+              value: stats == null ? '—' : stats.formattedSize,
+              monospace: true,
+              trailing: PikoButton(
+                label: 'Clear cache',
+                variant: PikoButtonVariant.danger,
+                size: PikoButtonSize.sm,
+                icon: Icons.delete_outline_rounded,
+                onPressed: _clearCache,
+              ),
+            ),
+          ],
         ),
       ],
     );
