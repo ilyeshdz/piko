@@ -1292,67 +1292,38 @@ class LiveYapinRepository implements WorkspaceRepository {
     if (safeName.isEmpty || safeName.length > 80) {
       throw const YapinApiException('Server name must be 1–80 characters.');
     }
-    final raw = await httpClient.restPost(
-      'servers',
-      body: <String, dynamic>{
-        'name': safeName,
-        'description': description.trim(),
-        'owner_id': currentUserId,
-        ...?iconPath == null ? null : <String, dynamic>{'icon_path': iconPath},
-      },
+    final params = <String, dynamic>{
+      'server_name': safeName,
+      'server_icon': iconPath,
+      if (template != YapinServerTemplate.blank)
+        'p_layout': template.layoutPayload,
+    };
+    final raw = await httpClient.rpc(
+      template == YapinServerTemplate.blank
+          ? 'create_server'
+          : 'create_server_from_layout',
+      params: params,
     );
-    if (raw is List && raw.isNotEmpty && raw.first is Map) {
-      final server = YapinServer.fromJson(
-        Map<String, dynamic>.from(raw.first as Map),
-      );
-      await _createServerTemplate(server.id, template);
-      return server;
+    final id = raw is String
+        ? raw
+        : raw is Map
+        ? (raw['id'] ?? raw['server_id'] ?? '').toString()
+        : raw is List && raw.isNotEmpty && raw.first is Map
+        ? ((raw.first as Map)['id'] ?? (raw.first as Map)['server_id'] ?? '')
+              .toString()
+        : '';
+    if (id.isEmpty) {
+      throw const YapinApiException('The server was created without an ID.');
     }
-    if (raw is Map) {
-      final server = YapinServer.fromJson(Map<String, dynamic>.from(raw));
-      await _createServerTemplate(server.id, template);
-      return server;
-    }
-    throw const YapinApiException(
-      'The server was created without a response row.',
+    return YapinServer(
+      id: id,
+      name: safeName,
+      ownerId: currentUserId,
+      iconPath: iconPath,
+      description: description.trim(),
+      memberCount: 1,
+      createdAt: DateTime.now().toUtc(),
     );
-  }
-
-  Future<void> _createServerTemplate(
-    String serverId,
-    YapinServerTemplate template,
-  ) async {
-    if (template == YapinServerTemplate.blank) return;
-    final category = await httpClient.restPost(
-      'channel_categories',
-      body: <String, dynamic>{
-        'server_id': serverId,
-        'name': template.categoryName,
-        'position': 0,
-      },
-    );
-    final categoryId =
-        category is List && category.isNotEmpty && category.first is Map
-        ? (category.first as Map)['id']?.toString()
-        : category is Map
-        ? category['id']?.toString()
-        : null;
-    if (categoryId == null || categoryId.isEmpty) {
-      throw const YapinApiException('Could not create the starter category.');
-    }
-    for (var index = 0; index < template.channels.length; index++) {
-      final channel = template.channels[index];
-      await httpClient.restPost(
-        'channels',
-        body: <String, dynamic>{
-          'server_id': serverId,
-          'category_id': categoryId,
-          'name': channel,
-          'kind': template.isVoice(channel) ? 'voice' : 'text',
-          'position': index,
-        },
-      );
-    }
   }
 
   @override

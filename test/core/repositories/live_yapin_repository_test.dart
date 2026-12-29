@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/network/yapin_http_client.dart';
 import 'package:piko/core/realtime/yapin_realtime_client.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
@@ -668,5 +669,56 @@ void main() {
       'path': uploaded.path,
       'serverId': 's-1',
     });
+  });
+
+  test('createServer uses Yapin RPCs for blank and template layouts', () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/rpc/create_server')) {
+        return _jsonBody('server-blank');
+      }
+      if (options.path.endsWith('/rpc/create_server_from_layout')) {
+        return _jsonBody('server-gaming');
+      }
+      return _jsonBody(<String, dynamic>{'error': 'unexpected request'}, statusCode: 404);
+    });
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final blank = await repo.createServer(name: '  Blank test  ');
+    final gaming = await repo.createServer(
+      name: 'Gaming test',
+      template: YapinServerTemplate.gaming,
+    );
+
+    expect(blank.id, 'server-blank');
+    expect(blank.name, 'Blank test');
+    expect(gaming.id, 'server-gaming');
+    expect(adapter.requests.map((request) => request.uri.path), <String>[
+      '/rest/v1/rpc/create_server',
+      '/rest/v1/rpc/create_server_from_layout',
+    ]);
+    expect(adapter.requests.first.body, <String, dynamic>{
+      'server_name': 'Blank test',
+      'server_icon': null,
+    });
+    final layoutRequest = Map<String, dynamic>.from(adapter.requests.last.body as Map);
+    expect(layoutRequest.keys.toSet(), <String>{'p_layout', 'server_name', 'server_icon'});
+    expect(layoutRequest['server_name'], 'Gaming test');
+    final layout = Map<String, dynamic>.from(layoutRequest['p_layout'] as Map);
+    expect((layout['categories'] as List).map((value) => (value as Map)['name']),
+        <String>['Info', 'Chat', 'Gaming', 'Voice']);
+    expect((layout['channels'] as List).length, 11);
+    expect((layout['roles'] as List).length, 3);
   });
 }

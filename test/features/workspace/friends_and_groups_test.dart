@@ -97,12 +97,22 @@ void main() {
     state = container.read(workspaceControllerProvider);
     expect(created, isNull);
     expect(state.activeServer?.name, 'My new space');
-    expect(state.activeChannel?.name, 'general');
+    expect(state.activeChannel?.name, 'welcome');
     expect(
       state.allChannels
           .where((channel) => channel.serverId == state.activeServerId)
           .map((channel) => channel.name),
-      containsAll(<String>['general', 'looking-for-group', 'clips', 'voice']),
+      containsAll(<String>[
+        'welcome',
+        'rules',
+        'announcements',
+        'general',
+        'looking-for-group',
+        'clips',
+        'Lobby',
+        'Squad 1',
+        'Squad 2',
+      ]),
     );
   });
 
