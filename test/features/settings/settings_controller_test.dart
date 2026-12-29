@@ -186,10 +186,13 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     controller.setAppZoom(250);
     controller.setChatFontSize(8);
+    controller.setMessageGroupSpacing(50);
+    expect(first.read(settingsControllerProvider).messageGroupSpacing, 24);
     expect(first.read(settingsControllerProvider).appZoom, 200);
     expect(first.read(settingsControllerProvider).chatFontSize, 12);
     controller.setAppZoom(120);
     controller.setChatFontSize(18);
+    controller.setMessageGroupSpacing(16);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     first.dispose();
     final second = ProviderContainer();
@@ -198,5 +201,6 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(second.read(settingsControllerProvider).appZoom, 120);
     expect(second.read(settingsControllerProvider).chatFontSize, 18);
+    expect(second.read(settingsControllerProvider).messageGroupSpacing, 16);
   });
 }

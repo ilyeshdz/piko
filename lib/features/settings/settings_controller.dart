@@ -14,6 +14,7 @@ class PikoSettingsState {
     this.fontFamily = 'Default',
     this.appZoom = 100,
     this.chatFontSize = 14,
+    this.messageGroupSpacing = 9,
     this.compactMode = false,
     this.showTypingIndicators = true,
     this.sendOnEnter = true,
@@ -43,6 +44,7 @@ class PikoSettingsState {
   final String fontFamily;
   final int appZoom;
   final int chatFontSize;
+  final int messageGroupSpacing;
   final bool compactMode;
   final bool showTypingIndicators;
   final bool sendOnEnter;
@@ -82,6 +84,7 @@ class PikoSettingsState {
     String? fontFamily,
     int? appZoom,
     int? chatFontSize,
+    int? messageGroupSpacing,
     bool? compactMode,
     bool? showTypingIndicators,
     bool? sendOnEnter,
@@ -111,6 +114,7 @@ class PikoSettingsState {
       fontFamily: fontFamily ?? this.fontFamily,
       appZoom: appZoom ?? this.appZoom,
       chatFontSize: chatFontSize ?? this.chatFontSize,
+      messageGroupSpacing: messageGroupSpacing ?? this.messageGroupSpacing,
       compactMode: compactMode ?? this.compactMode,
       showTypingIndicators: showTypingIndicators ?? this.showTypingIndicators,
       sendOnEnter: sendOnEnter ?? this.sendOnEnter,
@@ -151,6 +155,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kFontFamily = 'piko.settings.fontFamily';
   static const String _kAppZoom = 'piko.settings.appZoom';
   static const String _kChatFontSize = 'piko.settings.chatFontSize';
+  static const String _kMessageGroupSpacing =
+      'piko.settings.messageGroupSpacing';
   static const String _kCompact = 'piko.settings.compact';
   static const String _kTyping = 'piko.settings.typing';
   static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
@@ -202,6 +208,9 @@ class SettingsController extends Notifier<PikoSettingsState> {
         appZoom: (prefs.getInt(_kAppZoom) ?? state.appZoom).clamp(50, 200),
         chatFontSize: (prefs.getInt(_kChatFontSize) ?? state.chatFontSize)
             .clamp(12, 24),
+        messageGroupSpacing:
+            (prefs.getInt(_kMessageGroupSpacing) ?? state.messageGroupSpacing)
+                .clamp(0, 24),
         compactMode: prefs.getBool(_kCompact) ?? state.compactMode,
         showTypingIndicators:
             prefs.getBool(_kTyping) ?? state.showTypingIndicators,
@@ -282,6 +291,12 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = value.clamp(12, 24);
     state = state.copyWith(chatFontSize: next);
     _save((p) => p.setInt(_kChatFontSize, next));
+  }
+
+  void setMessageGroupSpacing(int value) {
+    final next = value.clamp(0, 24);
+    state = state.copyWith(messageGroupSpacing: next);
+    _save((p) => p.setInt(_kMessageGroupSpacing, next));
   }
 
   void cycleTheme() {

@@ -1335,6 +1335,12 @@ class _ChatPaneState extends State<ChatPane> {
                                             message: message,
                                             grouped: grouped,
                                             compact: widget.compactMode,
+                                            groupSpacing: ref
+                                                .watch(
+                                                  settingsControllerProvider,
+                                                )
+                                                .messageGroupSpacing
+                                                .toDouble(),
                                             isOwn:
                                                 message.authorId ==
                                                 state.currentUserId,
@@ -2121,6 +2127,7 @@ class _MessageRow extends StatefulWidget {
     required this.message,
     required this.grouped,
     required this.compact,
+    required this.groupSpacing,
     required this.isOwn,
     required this.isHighlighted,
     required this.canManageMessages,
@@ -2156,6 +2163,7 @@ class _MessageRow extends StatefulWidget {
   final YapinMessage message;
   final bool grouped;
   final bool compact;
+  final double groupSpacing;
   final bool isOwn;
   final bool isHighlighted;
   final bool canManageMessages;
@@ -2364,7 +2372,9 @@ class _MessageRowState extends State<_MessageRow> {
                 16,
                 widget.grouped
                     ? (widget.compact ? 1 : 2)
-                    : (widget.compact ? 5 : 9),
+                    : (widget.compact
+                          ? math.max(0, widget.groupSpacing - 4)
+                          : widget.groupSpacing),
                 16,
                 widget.compact ? 1 : 2,
               ),

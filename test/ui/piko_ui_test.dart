@@ -927,4 +927,113 @@ void main() {
     expect((menu.left - anchor.left).abs(), lessThan(2));
     expect(menu.top, greaterThanOrEqualTo(anchor.bottom));
   });
+  testWidgets('PikoSlider previews deferred zoom and commits on release', (
+    tester,
+  ) async {
+    var value = 100.0;
+    var commits = 0;
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => SizedBox(
+            width: 360,
+            child: PikoSlider(
+              label: 'Zoom',
+              value: value,
+              min: 50,
+              max: 200,
+              step: 5,
+              defaultValue: 100,
+              commitOnRelease: true,
+              formatValue: (value) => '${value.round()}%',
+              onChanged: (next) => setState(() {
+                value = next;
+                commits++;
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    final track = find
+        .descendant(
+          of: find.byType(PikoSlider),
+          matching: find.byType(GestureDetector),
+        )
+        .last;
+    final origin = tester.getTopLeft(track);
+    final drag = await tester.startGesture(origin + const Offset(120, 15));
+    await drag.moveTo(origin + const Offset(350, 15));
+    await tester.pump();
+    expect(value, 100);
+    expect(commits, 0);
+    expect(tester.getSemantics(find.byType(PikoSlider)).value, '200%');
+    await drag.up();
+    await tester.pump();
+    expect(value, 200);
+    expect(commits, 1);
+    final cancelled = await tester.startGesture(origin + const Offset(350, 15));
+    await cancelled.moveTo(origin + const Offset(10, 15));
+    await tester.pump();
+    await cancelled.cancel();
+    await tester.pump();
+    expect(value, 200);
+    expect(commits, 1);
+    await tester.tap(find.bySemanticsLabel('Reset Zoom'));
+    await tester.pump();
+    expect(value, 100);
+    expect(commits, 2);
+    await tester.tapAt(origin + const Offset(350, 15));
+    await tester.pump();
+    expect(value, 200);
+    expect(commits, 3);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(value, 195);
+    expect(commits, 4);
+    handle.dispose();
+  });
+  testWidgets(
+    'PikoSlider fits narrow layouts at large text sizes in each theme and RTL',
+    (tester) async {
+      for (final preset in PikoThemePreset.values) {
+        for (final direction in TextDirection.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: PikoTheme.forPreset(preset),
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 180,
+                    child: MediaQuery(
+                      data: const MediaQueryData(
+                        textScaler: TextScaler.linear(2),
+                      ),
+                      child: Directionality(
+                        textDirection: direction,
+                        child: PikoSlider(
+                          label: 'Space between message groups',
+                          value: 9,
+                          min: 0,
+                          max: 24,
+                          step: 1,
+                          defaultValue: 9,
+                          marks: const [0, 4, 9, 12, 16, 20, 24],
+                          formatValue: (value) => '${value.round()}px',
+                          onChanged: (_) {},
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+      }
+    },
+  );
 }
