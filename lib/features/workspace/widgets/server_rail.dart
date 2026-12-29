@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -54,8 +55,12 @@ class ServerRail extends StatelessWidget {
   final ValueChanged<String> onJumpToUnread;
   final ValueChanged<String> onInvitePeople;
   final ValueChanged<String> onToggleMuteServer;
-  final void Function(String serverId, {String? folderId, String? newFolderName})
-      onAddToFolder;
+  final void Function(
+    String serverId, {
+    String? folderId,
+    String? newFolderName,
+  })
+  onAddToFolder;
   final ValueChanged<String> onRemoveFromFolder;
   final VoidCallback onResetServerOrder;
   final ValueChanged<String> onLeaveServer;
@@ -69,12 +74,12 @@ class ServerRail extends StatelessWidget {
       for (final f in folders)
         PikoMenuEntry(
           label: 'Move to ${f.name ?? 'Folder'}',
-          icon: Icons.folder_outlined,
+          icon: LucideIcons.folder,
           onTap: () => onAddToFolder(server.id, folderId: f.id),
         ),
       PikoMenuEntry(
         label: 'New folder',
-        icon: Icons.create_new_folder_outlined,
+        icon: LucideIcons.folderPlus,
         onTap: () => onAddToFolder(
           server.id,
           newFolderName: '${server.initials} Folder',
@@ -83,18 +88,18 @@ class ServerRail extends StatelessWidget {
       if (inFolder)
         PikoMenuEntry(
           label: 'Remove from folder',
-          icon: Icons.folder_off_outlined,
+          icon: LucideIcons.folderX,
           onTap: () => onRemoveFromFolder(server.id),
         ),
       const PikoMenuEntry.divider(),
       PikoMenuEntry(
         label: 'Reset server order',
-        icon: Icons.refresh_rounded,
+        icon: LucideIcons.rotateCw,
         onTap: onResetServerOrder,
       ),
       PikoMenuEntry(
         label: 'Copy server ID',
-        icon: Icons.badge_outlined,
+        icon: LucideIcons.badge,
         onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
       ),
     ];
@@ -106,25 +111,23 @@ class ServerRail extends StatelessWidget {
       entries: <PikoMenuEntry>[
         PikoMenuEntry(
           label: 'Mark as read',
-          icon: Icons.done_all_rounded,
+          icon: LucideIcons.listChecks,
           onTap: () => onMarkServerRead(server.id),
         ),
         PikoMenuEntry(
           label: 'Jump to unread',
-          icon: Icons.arrow_forward_rounded,
+          icon: LucideIcons.arrowRight,
           onTap: () => onJumpToUnread(server.id),
         ),
         const PikoMenuEntry.divider(),
         PikoMenuEntry(
           label: 'Invite people',
-          icon: Icons.link_rounded,
+          icon: LucideIcons.link,
           onTap: () => onInvitePeople(server.id),
         ),
         PikoMenuEntry(
           label: isMuted ? 'Unmute server' : 'Mute server',
-          icon: isMuted
-              ? Icons.notifications_active_outlined
-              : Icons.notifications_off_outlined,
+          icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
           onTap: () => onToggleMuteServer(server.id),
         ),
         PikoMenuEntry(
@@ -136,7 +139,7 @@ class ServerRail extends StatelessWidget {
           const PikoMenuEntry.divider(),
           PikoMenuEntry(
             label: 'Leave server',
-            icon: Icons.logout_rounded,
+            icon: LucideIcons.logOut,
             isDanger: true,
             onTap: () => onLeaveServer(server.id),
           ),
@@ -146,9 +149,7 @@ class ServerRail extends StatelessWidget {
   }
 
   List<_RailItem> _buildItems() {
-    final byId = <String, YapinServer>{
-      for (final s in servers) s.id: s,
-    };
+    final byId = <String, YapinServer>{for (final s in servers) s.id: s};
     final folderByServer = <String, YapinServerFolder>{};
     for (final f in folders) {
       for (final sid in f.serverIds) {
@@ -201,7 +202,7 @@ class ServerRail extends StatelessWidget {
             unreadCount: unreadForDms,
             onTap: onSelectDms,
             child: Icon(
-              Icons.chat_bubble_rounded,
+              LucideIcons.messageCircle,
               size: 19,
               color: navSection == WorkspaceNavSection.dms
                   ? Colors.white
@@ -217,7 +218,7 @@ class ServerRail extends StatelessWidget {
               onTap: onSelectFavorites,
               badgeText: '$favoriteCount',
               child: Icon(
-                Icons.star_rounded,
+                LucideIcons.star,
                 size: 21,
                 color: navSection == WorkspaceNavSection.favorites
                     ? Colors.white
@@ -318,54 +319,25 @@ class _ServerIconVisual extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.pikoColors;
     final iconUrl = YapinMediaUrlBuilder.resolve('icons', server.iconPath);
-    final decodePx = (size * 2).round().clamp(32, 128);
     final label = singleLetter && server.initials.isNotEmpty
         ? server.initials.substring(0, 1)
         : server.initials;
 
-    final fallback = Container(
-      width: size,
-      height: size,
-      color: backgroundColor,
-      alignment: Alignment.center,
-      child: Text(
-        label,
-        style: TextStyle(
-          color: selected ? Colors.white : colors.textPrimary,
-          fontWeight: FontWeight.w700,
-          fontSize: fontSize ?? (size >= 36 ? 13.5 : 8.5),
-        ),
-      ),
-    );
-
-    if (iconUrl == null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: fallback,
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
-      child: Image.network(
-        iconUrl,
-        width: size,
-        height: size,
-        cacheWidth: decodePx,
-        cacheHeight: decodePx,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-      ),
+    return PikoServerIcon(
+      initials: label,
+      imageUrl: iconUrl,
+      size: size,
+      borderRadius: borderRadius,
+      selected: selected,
+      fontSize: fontSize,
+      backgroundColor: backgroundColor,
     );
   }
 }
 
 class _RailItem {
-  const _RailItem.server(this.server)
-      : folder = null,
-        folderServers = null;
+  const _RailItem.server(this.server) : folder = null, folderServers = null;
 
   const _RailItem.folder(this.folder, this.folderServers) : server = null;
 
@@ -401,8 +373,10 @@ class _FolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final tint = parseHexColor(folder.color) ?? colors.accent;
-    final totalUnread =
-        servers.fold<int>(0, (sum, s) => sum + unreadForServer(s.id));
+    final totalUnread = servers.fold<int>(
+      0,
+      (sum, s) => sum + unreadForServer(s.id),
+    );
 
     if (!isOpen) {
       return PikoTooltip(
@@ -475,11 +449,7 @@ class _FolderTile extends StatelessWidget {
                 onTap: onToggle,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Icon(
-                    Icons.folder_outlined,
-                    size: 20,
-                    color: tint,
-                  ),
+                  child: Icon(LucideIcons.folder, size: 20, color: tint),
                 ),
               ),
             ),
@@ -489,7 +459,8 @@ class _FolderTile extends StatelessWidget {
             _RailTile(
               tooltip: s.name,
               tooltipLeading: s.isPartner ? const PartnerHomeBadge() : null,
-              selected: navSection == WorkspaceNavSection.server &&
+              selected:
+                  navSection == WorkspaceNavSection.server &&
                   activeServerId == s.id,
               unreadCount: unreadForServer(s.id),
               onTap: () => onSelectServer(s.id),
@@ -498,11 +469,13 @@ class _FolderTile extends StatelessWidget {
               child: _ServerIconVisual(
                 server: s,
                 size: 42,
-                borderRadius: (navSection == WorkspaceNavSection.server &&
+                borderRadius:
+                    (navSection == WorkspaceNavSection.server &&
                         activeServerId == s.id)
                     ? 13
                     : 21,
-                selected: navSection == WorkspaceNavSection.server &&
+                selected:
+                    navSection == WorkspaceNavSection.server &&
                     activeServerId == s.id,
                 fontSize: 12.5,
               ),
@@ -595,24 +568,14 @@ class _RailTileState extends State<_RailTile> {
                   right: 7,
                   bottom: 0,
                   child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: colors.borderStrong),
-                      ),
-                      child: Text(
-                        widget.badgeText!,
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    child: PikoBadgePill(
+                      label: widget.badgeText!,
+                      backgroundColor: colors.surfaceElevated,
+                      foregroundColor: colors.textSecondary,
+                      borderColor: colors.borderStrong,
+                      compact: true,
+                      fontSize: 8.5,
+                      letterSpacing: 0,
                     ),
                   ),
                 ),

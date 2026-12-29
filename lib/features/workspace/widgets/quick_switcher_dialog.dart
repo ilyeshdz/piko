@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,8 +24,9 @@ class QuickSwitcherDialog extends StatefulWidget {
     required ValueChanged<String> onSelectChannel,
     required ValueChanged<String> onSelectServer,
   }) {
-    return showDialog<void>(
+    return showPikoDialog<void>(
       context: context,
+      barrierLabel: 'Quick switcher',
       barrierColor: Colors.black.withValues(alpha: 0.55),
       builder: (_) => QuickSwitcherDialog(
         state: state,
@@ -76,7 +78,7 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
       if (query.isEmpty || title.toLowerCase().contains(query)) {
         items.add(
           _QuickItem(
-            icon: Icons.alternate_email,
+            icon: LucideIcons.atSign,
             title: title,
             subtitle: 'Direct Message',
             onSelect: () => widget.onSelectChannel(dm.id),
@@ -89,7 +91,7 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
       if (query.isEmpty || s.name.toLowerCase().contains(query)) {
         items.add(
           _QuickItem(
-            icon: Icons.dns_outlined,
+            icon: LucideIcons.server,
             title: s.name,
             subtitle: 'Server',
             onSelect: () => widget.onSelectServer(s.id),
@@ -110,24 +112,31 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final results = _buildResults();
-    final safeIdx =
-        results.isEmpty ? 0 : _selectedIndex.clamp(0, results.length - 1);
+    final safeIdx = results.isEmpty
+        ? 0
+        : _selectedIndex.clamp(0, results.length - 1);
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(24),
+    return PikoModalFrame(
+      maxWidth: 520,
+      borderRadius: PikoRadii.lg,
+      padding: const EdgeInsets.all(14),
       child: Focus(
         onKeyEvent: (_, event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
           if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-            setState(() => _selectedIndex =
-                results.isEmpty ? 0 : (safeIdx + 1) % results.length);
+            setState(
+              () => _selectedIndex = results.isEmpty
+                  ? 0
+                  : (safeIdx + 1) % results.length,
+            );
             return KeyEventResult.handled;
           }
           if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-            setState(() => _selectedIndex = results.isEmpty
-                ? 0
-                : (safeIdx - 1 + results.length) % results.length);
+            setState(
+              () => _selectedIndex = results.isEmpty
+                  ? 0
+                  : (safeIdx - 1 + results.length) % results.length,
+            );
             return KeyEventResult.handled;
           }
           if (event.logicalKey == LogicalKeyboardKey.enter &&
@@ -137,25 +146,20 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
           }
           return KeyEventResult.ignored;
         },
-        child: PikoPopoverSurface(
-          width: 520,
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
               PikoInput(
                 controller: _controller,
                 autofocus: true,
                 hintText: 'Jump to a server, channel, or DM…',
-                prefixIcon: Icons.search_rounded,
+                prefixIcon: LucideIcons.search,
                 suffix: const Padding(
                   padding: EdgeInsets.only(right: 8),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      PikoKeycap('ESC'),
-                    ],
+                    children: <Widget>[PikoKeycap('ESC')],
                   ),
                 ),
                 onChanged: (_) => setState(() => _selectedIndex = 0),
@@ -197,8 +201,9 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
                                   color: selected
                                       ? colors.activeItemBg
                                       : Colors.transparent,
-                                  borderRadius:
-                                      BorderRadius.circular(PikoRadii.sm),
+                                  borderRadius: BorderRadius.circular(
+                                    PikoRadii.sm,
+                                  ),
                                 ),
                                 child: Row(
                                   children: <Widget>[
@@ -237,7 +242,6 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
                       ),
               ),
             ],
-          ),
         ),
       ),
     );

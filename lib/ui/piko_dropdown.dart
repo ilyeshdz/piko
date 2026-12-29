@@ -1,0 +1,120 @@
+import 'dart:math' as math;
+
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'piko_popover_menu.dart';
+import 'tokens.dart';
+
+/// Desktop dropdown select backed by [showPikoPopoverMenu].
+class PikoDropdown<T> extends StatefulWidget {
+  const PikoDropdown({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.labelBuilder,
+    required this.onChanged,
+    this.width,
+    this.enabled = true,
+  });
+
+  final T value;
+  final List<T> items;
+  final String Function(T value) labelBuilder;
+  final ValueChanged<T>? onChanged;
+  final double? width;
+  final bool enabled;
+
+  @override
+  State<PikoDropdown<T>> createState() => _PikoDropdownState<T>();
+}
+
+class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
+  bool _hovered = false;
+
+  void _openMenu() {
+    final onChanged = widget.onChanged;
+    if (!widget.enabled || onChanged == null) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box != null
+        ? box.localToGlobal(Offset(0, box.size.height + 6))
+        : Offset.zero;
+    final menuWidth = widget.width ?? math.max(box?.size.width ?? 180, 180.0);
+
+    showPikoPopoverMenu(
+      context: context,
+      position: origin,
+      width: menuWidth,
+      entries: widget.items
+          .map(
+            (item) => PikoMenuEntry(
+              label: widget.labelBuilder(item),
+              icon: item == widget.value ? LucideIcons.check : null,
+              onTap: () => onChanged(item),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final interactive = widget.enabled && widget.onChanged != null;
+
+    return Semantics(
+      button: true,
+      enabled: interactive,
+      label: 'Choose ${widget.labelBuilder(widget.value)}',
+      child: MouseRegion(
+        cursor: interactive
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onEnter: interactive ? (_) => setState(() => _hovered = true) : null,
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: interactive ? _openMenu : null,
+          child: AnimatedOpacity(
+            opacity: interactive ? 1 : 0.5,
+            duration: const Duration(milliseconds: 120),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 100),
+              width: widget.width,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: _hovered && interactive
+                    ? colors.hoverBg
+                    : colors.composerBg,
+                borderRadius: BorderRadius.circular(PikoRadii.md),
+                border: Border.all(
+                  color: _hovered && interactive
+                      ? colors.accent
+                      : colors.borderStrong,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Flexible(
+                    child: Text(
+                      widget.labelBuilder(widget.value),
+                      style: TextStyle(color: colors.textPrimary, fontSize: 13),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    LucideIcons.chevronDown,
+                    size: 16,
+                    color: colors.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

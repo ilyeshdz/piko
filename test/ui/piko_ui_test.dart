@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/models/channel.dart';
@@ -71,14 +72,14 @@ void main() {
             child: const SizedBox(
               width: 40,
               height: 40,
-              child: Icon(Icons.mic_rounded),
+              child: Icon(LucideIcons.mic),
             ),
           ),
         ),
       );
 
       expect(find.text('Mute microphone'), findsNothing);
-      await gesture.moveTo(tester.getCenter(find.byIcon(Icons.mic_rounded)));
+      await gesture.moveTo(tester.getCenter(find.byIcon(LucideIcons.mic)));
       await tester.pumpAndSettle();
 
       final labelFinder = find.text('Mute microphone');
@@ -114,15 +115,15 @@ void main() {
           child: SizedBox(
             width: 40,
             height: 40,
-            child: Icon(Icons.push_pin_outlined),
+            child: Icon(LucideIcons.pin),
           ),
         ),
       ),
     );
-    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.push_pin_outlined)));
+    await gesture.moveTo(tester.getCenter(find.byIcon(LucideIcons.pin)));
     await tester.pumpAndSettle();
     expect(find.text('Pinned messages'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.push_pin_outlined));
+    await tester.tap(find.byIcon(LucideIcons.pin));
     await tester.pumpAndSettle();
     expect(find.text('Pinned messages'), findsNothing);
   });
@@ -144,7 +145,7 @@ void main() {
               child: SizedBox(
                 width: 32,
                 height: 32,
-                child: Icon(Icons.push_pin_outlined),
+                child: Icon(LucideIcons.pin),
               ),
             ),
           ),
@@ -156,7 +157,7 @@ void main() {
     await gesture.addPointer(location: Offset.zero);
     addTearDown(gesture.removePointer);
 
-    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.push_pin_outlined)));
+    await gesture.moveTo(tester.getCenter(find.byIcon(LucideIcons.pin)));
     await tester.pumpAndSettle();
 
     final rect = tester.getRect(find.text('Pinned messages'));
@@ -216,43 +217,194 @@ void main() {
   test('PikoChannelIcon maps distinct icons for each channel type', () {
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '1', kind: 'text', name: 'rules')),
-      Icons.gavel_rounded,
+      LucideIcons.gavel,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '2', kind: 'voice', name: 'stage', stage: true)),
-      Icons.podcasts_rounded,
+      LucideIcons.radio,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '3', kind: 'voice', name: 'lounge')),
-      Icons.volume_up_rounded,
+      LucideIcons.volume2,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '4', kind: 'forum', name: 'help')),
-      Icons.forum_outlined,
+      LucideIcons.messagesSquare,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '5', kind: 'thread', name: 'bug')),
-      Icons.subdirectory_arrow_right_rounded,
+      LucideIcons.cornerDownRight,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '6', kind: 'text', name: 'ticket-1', ticketBy: 'u1')),
-      Icons.confirmation_number_outlined,
+      LucideIcons.ticket,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '7', kind: 'text', name: 'announcements')),
-      Icons.campaign_rounded,
+      LucideIcons.megaphone,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '8', kind: 'text', name: 'guide', readOnly: true)),
-      Icons.menu_book_outlined,
+      LucideIcons.bookOpen,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '9', kind: 'text', name: 'staff', isPrivate: true)),
-      Icons.lock_outline_rounded,
+      LucideIcons.lock,
     );
     expect(
       PikoChannelIcon.iconFor(const YapinChannel(id: '10', kind: 'text', name: 'general')),
-      Icons.tag_rounded,
+      LucideIcons.tag,
     );
+  });
+
+  testWidgets('PikoDialog opens via showPikoDialog and closes cleanly',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        Builder(
+          builder: (context) => PikoButton(
+            label: 'Open',
+            onPressed: () => showPikoDialog<void>(
+              context: context,
+              builder: (ctx) => PikoDialog(
+                title: 'Sample dialog',
+                subtitle: 'Helpful subtitle',
+                content: const Text('Dialog body'),
+                actions: <Widget>[
+                  PikoButton(
+                    label: 'Done',
+                    size: PikoButtonSize.sm,
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample dialog'), findsOneWidget);
+    expect(find.text('Helpful subtitle'), findsOneWidget);
+    expect(find.text('Dialog body'), findsOneWidget);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample dialog'), findsNothing);
+  });
+
+  testWidgets('PikoDropdown opens custom popover menu and selects item',
+      (tester) async {
+    var selected = 'Alpha';
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => PikoDropdown<String>(
+            value: selected,
+            items: const <String>['Alpha', 'Beta', 'Gamma'],
+            labelBuilder: (v) => v,
+            onChanged: (v) => setState(() => selected = v),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Alpha'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PikoPopoverSurface), findsOneWidget);
+
+    await tester.tap(find.text('Beta'));
+    await tester.pumpAndSettle();
+    expect(selected, 'Beta');
+    expect(find.text('Beta'), findsOneWidget);
+  });
+
+  testWidgets('PikoBanner, showPikoToast, and disabled PikoSwitch behave cleanly',
+      (tester) async {
+    var dismissed = false;
+    var switched = false;
+
+    await tester.pumpWidget(
+      _wrap(
+        Builder(
+          builder: (context) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              PikoBanner(
+                message: 'Heads up!',
+                variant: PikoBannerVariant.danger,
+                onDismiss: () => dismissed = true,
+              ),
+              PikoSwitch(value: switched, onChanged: null),
+              PikoButton(
+                label: 'Toast',
+                onPressed: () => showPikoToast(
+                  context: context,
+                  message: 'Saved cleanly',
+                  variant: PikoToastVariant.success,
+                  duration: const Duration(seconds: 5),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Heads up!'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Dismiss'));
+    expect(dismissed, isTrue);
+
+    await tester.tap(find.byType(PikoSwitch));
+    expect(switched, isFalse);
+
+    await tester.tap(find.text('Toast'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved cleanly'), findsOneWidget);
+
+    // Dismissing replaces / cancels timer cleanly.
+    await tester.tap(find.bySemanticsLabel('Dismiss').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Saved cleanly'), findsNothing);
+  });
+
+  testWidgets(
+      'PikoInput, PikoColorSwatchPicker, PikoSpinner, PikoProgressBar, and PikoServerIcon render properly',
+      (tester) async {
+    String? pickedHex;
+    await tester.pumpWidget(
+      _wrap(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const PikoInput(
+              hintText: 'Borderless',
+              borderless: true,
+              prefix: Text('#'),
+              maxLength: 20,
+              showCounter: true,
+            ),
+            PikoColorSwatchPicker(
+              swatches: const <String>['#4E5CF6', '#10B981'],
+              selectedHex: '#4E5CF6',
+              onSelected: (hex) => pickedHex = hex,
+            ),
+            const PikoSpinner(size: 16),
+            const PikoProgressBar(value: 0.6),
+            const PikoServerIcon(initials: 'PK', size: 42),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.text('#'), findsOneWidget);
+    expect(find.text('PK'), findsOneWidget);
+    expect(find.byType(PikoSpinner), findsOneWidget);
+    expect(find.byType(PikoProgressBar), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Color #10B981'));
+    expect(pickedHex, '#10B981');
   });
 }

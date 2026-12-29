@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
-/// Clean dark bordered text field for settings and search inputs.
+/// Clean dark bordered text field for settings, dialogs, search, and composer
+/// inputs.
 class PikoInput extends StatelessWidget {
   const PikoInput({
     super.key,
@@ -13,10 +14,19 @@ class PikoInput extends StatelessWidget {
     this.label,
     this.hintText,
     this.prefixIcon,
+    this.prefix,
     this.suffix,
     this.obscureText = false,
     this.enabled = true,
     this.monospace = false,
+    this.borderless = false,
+    this.fillColor,
+    this.contentPadding,
+    this.fontSize,
+    this.textHeight,
+    this.textInputAction,
+    this.maxLength,
+    this.showCounter = false,
     this.maxLines = 1,
     this.minLines,
     this.onChanged,
@@ -30,10 +40,19 @@ class PikoInput extends StatelessWidget {
   final String? label;
   final String? hintText;
   final IconData? prefixIcon;
+  final Widget? prefix;
   final Widget? suffix;
   final bool obscureText;
   final bool enabled;
   final bool monospace;
+  final bool borderless;
+  final Color? fillColor;
+  final EdgeInsetsGeometry? contentPadding;
+  final double? fontSize;
+  final double? textHeight;
+  final TextInputAction? textInputAction;
+  final int? maxLength;
+  final bool showCounter;
   final int maxLines;
   final int? minLines;
   final ValueChanged<String>? onChanged;
@@ -42,12 +61,26 @@ class PikoInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final resolvedPadding =
+        contentPadding ??
+        EdgeInsets.symmetric(
+          horizontal: isDense ? 10 : 12,
+          vertical: isDense ? 7 : 10,
+        );
+    final resolvedPrefix =
+        prefix ??
+        (prefixIcon != null
+            ? Icon(prefixIcon, size: isDense ? 15 : 16, color: colors.textMuted)
+            : null);
+
     final field = TextField(
       controller: controller,
       focusNode: focusNode,
       autofocus: autofocus,
       enabled: enabled,
       obscureText: obscureText,
+      maxLength: maxLength,
+      textInputAction: textInputAction,
       maxLines: obscureText ? 1 : maxLines,
       minLines: minLines,
       onChanged: onChanged,
@@ -55,35 +88,48 @@ class PikoInput extends StatelessWidget {
       textAlignVertical: TextAlignVertical.center,
       style: TextStyle(
         color: colors.textPrimary,
-        fontSize: monospace ? 12 : (isDense ? 12.5 : 13.5),
+        fontSize: fontSize ?? (monospace ? 12 : (isDense ? 12.5 : 13.5)),
         fontFamily: monospace ? 'monospace' : null,
+        height: textHeight,
       ),
       decoration: InputDecoration(
         isDense: isDense,
         hintText: hintText,
-        fillColor: colors.searchBg,
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: isDense ? 10 : 12,
-          vertical: isDense ? 7 : 10,
-        ),
-        prefixIcon: prefixIcon != null
-            ? Icon(prefixIcon, size: isDense ? 15 : 16, color: colors.textMuted)
+        filled: !borderless,
+        fillColor: borderless ? null : (fillColor ?? colors.searchBg),
+        contentPadding: resolvedPadding,
+        counterText: maxLength != null && !showCounter ? '' : null,
+        counterStyle: showCounter
+            ? TextStyle(color: colors.textMuted, fontSize: 11)
             : null,
-        prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+        prefixIcon: resolvedPrefix,
+        prefixIconConstraints: BoxConstraints(
+          minWidth: isDense ? 30 : 34,
+          minHeight: isDense ? 30 : 34,
+        ),
         suffixIcon: suffix,
-        suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(PikoRadii.md),
-          borderSide: BorderSide(color: colors.borderStrong),
+        suffixIconConstraints: BoxConstraints(
+          minWidth: isDense ? 26 : 28,
+          minHeight: isDense ? 26 : 28,
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(PikoRadii.md),
-          borderSide: BorderSide(color: colors.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(PikoRadii.md),
-          borderSide: BorderSide(color: colors.accent, width: 1.4),
-        ),
+        border: borderless
+            ? InputBorder.none
+            : OutlineInputBorder(
+                borderRadius: BorderRadius.circular(PikoRadii.md),
+                borderSide: BorderSide(color: colors.borderStrong),
+              ),
+        enabledBorder: borderless
+            ? InputBorder.none
+            : OutlineInputBorder(
+                borderRadius: BorderRadius.circular(PikoRadii.md),
+                borderSide: BorderSide(color: colors.border),
+              ),
+        focusedBorder: borderless
+            ? InputBorder.none
+            : OutlineInputBorder(
+                borderRadius: BorderRadius.circular(PikoRadii.md),
+                borderSide: BorderSide(color: colors.accent, width: 1.4),
+              ),
       ),
     );
 

@@ -404,6 +404,12 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<String> joinServerByInvite(String code) async => 's1';
 
   @override
+  Future<YapinServer?> fetchPublicServerById(String serverId) async => null;
+
+  @override
+  Future<void> joinPublicServer(String serverId) async {}
+
+  @override
   Future<String?> pressMessageButton(String messageId, String customId) async =>
       null;
 
@@ -416,6 +422,15 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<List<YapinPoll>> fetchChannelPolls(String channelId) async =>
       const <YapinPoll>[];
+
+  @override
+  Future<void> createPoll(
+    String channelId, {
+    required String question,
+    required List<String> options,
+    bool multi = false,
+    int? hours,
+  }) async {}
 
   @override
   Future<YapinPoll?> votePoll(String pollId, List<String> optionIds) async =>

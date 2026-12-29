@@ -26,6 +26,7 @@ class PikoApp extends ConsumerWidget {
         primaryColor:
             parseHexColor(settings.primaryColorHex) ?? const Color(0xFF4E5CF6),
         fontFamily: settings.fontFamily,
+        highContrast: settings.highContrast,
       ),
       home: AlphaNoticeGate(
         child: auth.isSignedIn ? const WorkspaceShell() : const LoginScreen(),

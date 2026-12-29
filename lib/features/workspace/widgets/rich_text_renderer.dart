@@ -353,8 +353,11 @@ class PikoRichText extends StatelessWidget {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: PikoTooltip(
-              label: ':$name:',
+            child: _CustomMediaInteraction(
+              name: emoji?.name ?? name,
+              serverId: emoji?.serverId,
+              imageUrl: url,
+              fallback: ':$name:',
               child: url != null
                   ? Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 1),
@@ -402,9 +405,9 @@ class PikoRichText extends StatelessWidget {
           TextSpan(
             text: label,
             style: effectiveBase.copyWith(
-              color: const Color(0xFF5CAEFF),
+              color: colors.link,
               decoration: TextDecoration.underline,
-              decorationColor: const Color(0xFF5CAEFF),
+              decorationColor: colors.link,
             ),
             recognizer: onLinkTap != null
                 ? (TapGestureRecognizer()..onTap = () => onLinkTap!(url))
@@ -437,9 +440,7 @@ class PikoRichText extends StatelessWidget {
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Text(
                         url,
-                        style: effectiveBase.copyWith(
-                          color: const Color(0xFF5CAEFF),
-                        ),
+                        style: effectiveBase.copyWith(color: colors.link),
                       ),
                     ),
                   ),
@@ -452,9 +453,9 @@ class PikoRichText extends StatelessWidget {
             TextSpan(
               text: url,
               style: effectiveBase.copyWith(
-                color: const Color(0xFF5CAEFF),
+                color: colors.link,
                 decoration: TextDecoration.underline,
-                decorationColor: const Color(0xFF5CAEFF),
+                decorationColor: colors.link,
               ),
               recognizer: onLinkTap != null
                   ? (TapGestureRecognizer()..onTap = () => onLinkTap!(url))
@@ -503,18 +504,24 @@ class PikoRichText extends StatelessWidget {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: url == null
-                ? Text('[Sticker]', style: effectiveBase)
-                : Image.network(
-                    url,
-                    width: 168,
-                    height: 168,
-                    cacheWidth: 384,
-                    cacheHeight: 384,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) =>
-                        Text(sticker!.name, style: effectiveBase),
-                  ),
+            child: _CustomMediaInteraction(
+              name: sticker?.name ?? 'Sticker',
+              serverId: sticker?.serverId,
+              imageUrl: url,
+              fallback: '[Sticker]',
+              child: url == null
+                  ? Text('[Sticker]', style: effectiveBase)
+                  : Image.network(
+                      url,
+                      width: 168,
+                      height: 168,
+                      cacheWidth: 384,
+                      cacheHeight: 384,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          Text(sticker!.name, style: effectiveBase),
+                    ),
+            ),
           ),
         );
       }
@@ -526,6 +533,70 @@ class PikoRichText extends StatelessWidget {
       spans.add(TextSpan(text: source.substring(cursor), style: effectiveBase));
     }
     return spans;
+  }
+}
+
+class _CustomMediaInteraction extends StatelessWidget {
+  const _CustomMediaInteraction({
+    required this.name,
+    required this.serverId,
+    required this.imageUrl,
+    required this.fallback,
+    required this.child,
+  });
+
+  final String name;
+  final String? serverId;
+  final String? imageUrl;
+  final String fallback;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final contextLabel = serverId == null || serverId!.isEmpty
+        ? 'Global'
+        : 'Server $serverId';
+    return Semantics(
+      button: true,
+      label: '$name, $contextLabel. Open details.',
+      child: PikoTooltip(
+        label: '$name · $contextLabel',
+        leading: imageUrl == null
+            ? null
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.network(
+                  imageUrl!,
+                  width: 22,
+                  height: 22,
+                  fit: BoxFit.contain,
+                ),
+              ),
+        child: GestureDetector(
+          onTap: () => showPikoDialog<void>(
+            context: context,
+            barrierLabel: name,
+            builder: (dialogContext) => PikoDialog(
+              title: name,
+              subtitle: contextLabel,
+              maxWidth: 360,
+              scrollable: false,
+              content: imageUrl != null
+                  ? Center(
+                      child: Image.network(
+                        imageUrl!,
+                        width: 180,
+                        height: 180,
+                        fit: BoxFit.contain,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    );
   }
 }
 

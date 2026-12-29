@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,12 +12,12 @@ import '../workspace_state.dart';
 import 'message_formatters.dart';
 
 enum ServerSettingsTab {
-  overview('Overview', Icons.tune_rounded),
-  roles('Roles', Icons.shield_outlined),
-  members('Members', Icons.people_outline_rounded),
-  invites('Invites', Icons.link_rounded),
-  bans('Bans & Timeouts', Icons.gavel_rounded),
-  auditLog('Audit Log', Icons.history_rounded);
+  overview('Overview', LucideIcons.slidersHorizontal),
+  roles('Roles', LucideIcons.shield),
+  members('Members', LucideIcons.users),
+  invites('Invites', LucideIcons.link),
+  bans('Bans & Timeouts', LucideIcons.gavel),
+  auditLog('Audit Log', LucideIcons.history);
 
   const ServerSettingsTab(this.label, this.icon);
   final String label;
@@ -52,13 +53,11 @@ class ServerSettingsDialog extends ConsumerStatefulWidget {
     required YapinServer server,
     ServerSettingsTab? initialTab,
   }) {
-    return showDialog<void>(
+    return showPikoDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      builder: (_) => ServerSettingsDialog(
-        server: server,
-        initialTab: initialTab,
-      ),
+      barrierLabel: 'Server settings',
+      builder: (_) =>
+          ServerSettingsDialog(server: server, initialTab: initialTab),
     );
   }
 
@@ -112,12 +111,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final allowed = _allowedTabs(ref.read(workspaceControllerProvider));
-      final chosen =
-          (_activeTab != null && allowed.contains(_activeTab))
-              ? _activeTab!
-              : (allowed.isNotEmpty
-                  ? allowed.first
-                  : ServerSettingsTab.overview);
+      final chosen = (_activeTab != null && allowed.contains(_activeTab))
+          ? _activeTab!
+          : (allowed.isNotEmpty ? allowed.first : ServerSettingsTab.overview);
       setState(() => _activeTab = chosen);
       _loadTabData(chosen);
     });
@@ -313,38 +309,24 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final state = ref.watch(workspaceControllerProvider);
-    final server = state.servers
-            .where((s) => s.id == widget.server.id)
-            .firstOrNull ??
+    final server =
+        state.servers.where((s) => s.id == widget.server.id).firstOrNull ??
         widget.server;
     final allowedTabs = _allowedTabs(state);
     final visibleTabs = allowedTabs.where((tab) {
       if (_navQuery.isEmpty) return true;
       return tab.label.toLowerCase().contains(_navQuery);
     }).toList();
-    final currentTab = _activeTab ??
-        (allowedTabs.isNotEmpty ? allowedTabs.first : ServerSettingsTab.overview);
+    final currentTab =
+        _activeTab ??
+        (allowedTabs.isNotEmpty
+            ? allowedTabs.first
+            : ServerSettingsTab.overview);
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 920, maxHeight: 640),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.surfaceElevated,
-            borderRadius: BorderRadius.circular(PikoRadii.xl),
-            border: Border.all(color: colors.borderStrong),
-            boxShadow: const <BoxShadow>[
-              BoxShadow(
-                color: Color(0xAA000000),
-                blurRadius: 36,
-                offset: Offset(0, 12),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Row(
+    return PikoModalFrame(
+      maxWidth: 920,
+      maxHeight: 640,
+      child: Row(
             children: <Widget>[
               // Left sidebar
               Container(
@@ -376,7 +358,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                             controller: _navSearchController,
                             isDense: true,
                             hintText: 'Search settings',
-                            prefixIcon: Icons.search_rounded,
+                            prefixIcon: LucideIcons.search,
                             onChanged: (v) => setState(
                               () => _navQuery = v.trim().toLowerCase(),
                             ),
@@ -412,7 +394,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                       height: 52,
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       decoration: BoxDecoration(
-                        border: Border(bottom: BorderSide(color: colors.border)),
+                        border: Border(
+                          bottom: BorderSide(color: colors.border),
+                        ),
                       ),
                       child: Row(
                         children: <Widget>[
@@ -426,7 +410,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                           ),
                           const Spacer(),
                           PikoIconButton(
-                            icon: Icons.close_rounded,
+                            icon: LucideIcons.x,
                             tooltip: 'Close',
                             shortcuts: const <String>['Esc'],
                             tooltipDirection: PikoTooltipDirection.bottom,
@@ -440,16 +424,26 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                         padding: const EdgeInsets.all(20),
                         child: switch (currentTab) {
                           ServerSettingsTab.overview => _buildOverview(colors),
-                          ServerSettingsTab.roles =>
-                            _buildRoles(colors, state, server),
-                          ServerSettingsTab.members =>
-                            _buildMembers(colors, state, server),
-                          ServerSettingsTab.invites =>
-                            _buildInvites(colors, state, server),
-                          ServerSettingsTab.bans =>
-                            _buildBans(colors, state),
-                          ServerSettingsTab.auditLog =>
-                            _buildAuditLog(colors, state),
+                          ServerSettingsTab.roles => _buildRoles(
+                            colors,
+                            state,
+                            server,
+                          ),
+                          ServerSettingsTab.members => _buildMembers(
+                            colors,
+                            state,
+                            server,
+                          ),
+                          ServerSettingsTab.invites => _buildInvites(
+                            colors,
+                            state,
+                            server,
+                          ),
+                          ServerSettingsTab.bans => _buildBans(colors, state),
+                          ServerSettingsTab.auditLog => _buildAuditLog(
+                            colors,
+                            state,
+                          ),
                         },
                       ),
                     ),
@@ -457,8 +451,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                 ),
               ),
             ],
-          ),
-        ),
       ),
     );
   }
@@ -467,10 +459,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        PikoInput(
-          label: 'Server name',
-          controller: _nameController,
-        ),
+        PikoInput(label: 'Server name', controller: _nameController),
         const SizedBox(height: 14),
         PikoInput(
           label: 'Description',
@@ -505,51 +494,31 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                 variant: _verificationLevel == item.$1
                     ? PikoButtonVariant.primary
                     : PikoButtonVariant.secondary,
-                onPressed: () =>
-                    setState(() => _verificationLevel = item.$1),
+                onPressed: () => setState(() => _verificationLevel = item.$1),
               ),
           ],
         ),
-        const SizedBox(height: 18),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Require application to join',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'New members must apply unless using a skip-apply invite.',
-                    style: TextStyle(color: colors.textMuted, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            PikoSwitch(
-              value: _joinApply,
-              onChanged: (v) => setState(() => _joinApply = v),
-            ),
-          ],
+        const SizedBox(height: 12),
+        PikoSettingTile(
+          title: 'Require application to join',
+          description:
+              'New members must apply unless using a skip-apply invite.',
+          trailing: PikoSwitch(
+            value: _joinApply,
+            onChanged: (v) => setState(() => _joinApply = v),
+          ),
         ),
         if (_overviewError != null) ...<Widget>[
           const SizedBox(height: 12),
-          Text(
-            _overviewError!,
-            style: TextStyle(color: colors.danger, fontSize: 12),
+          PikoBanner(
+            message: _overviewError!,
+            variant: PikoBannerVariant.danger,
           ),
         ],
         const SizedBox(height: 20),
         PikoButton(
           label: _overviewSaved ? 'Saved!' : 'Save changes',
-          icon: _overviewSaved ? Icons.check_rounded : Icons.save_outlined,
+          icon: _overviewSaved ? LucideIcons.check : LucideIcons.save,
           loading: _savingOverview,
           onPressed: _savingOverview ? null : _saveOverview,
         ),
@@ -569,7 +538,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     final activeRole = isEveryone
         ? null
         : (roles.where((r) => r.id == _selectedRoleId).firstOrNull ??
-            _draftRole);
+              _draftRole);
     final activePerms = isEveryone
         ? _draftEveryonePerms
         : (activeRole?.perms ?? const <String, dynamic>{});
@@ -584,7 +553,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             children: <Widget>[
               PikoButton(
                 label: 'New Role',
-                icon: Icons.add_rounded,
+                icon: LucideIcons.plus,
                 size: PikoButtonSize.sm,
                 expand: true,
                 onPressed: _createRole,
@@ -617,10 +586,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               if (!isEveryone && activeRole != null) ...<Widget>[
-                PikoInput(
-                  label: 'Role name',
-                  controller: _roleNameController,
-                ),
+                PikoInput(label: 'Role name', controller: _roleNameController),
                 const SizedBox(height: 12),
                 Text(
                   'ROLE COLOR',
@@ -633,36 +599,23 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                 ),
                 const SizedBox(height: 6),
                 Wrap(
-                  spacing: 6,
+                  spacing: 8,
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
-                    for (final hex in _roleColorSwatches)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: () {
-                          _roleColorController.text = hex;
-                          setState(
-                            () => _draftRole =
-                                (_draftRole ?? activeRole).copyWith(color: hex),
-                          );
-                        },
-                        child: Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            color: parseHexColor(hex),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: _roleColorController.text.toUpperCase() ==
-                                      hex
-                                  ? Colors.white
-                                  : Colors.transparent,
-                              width: 2,
-                            ),
-                          ),
-                        ),
-                      ),
+                    PikoColorSwatchPicker(
+                      swatches: _roleColorSwatches,
+                      selectedHex: _roleColorController.text,
+                      swatchSize: 22,
+                      spacing: 6,
+                      onSelected: (hex) {
+                        _roleColorController.text = hex;
+                        setState(
+                          () => _draftRole = (_draftRole ?? activeRole)
+                              .copyWith(color: hex),
+                        );
+                      },
+                    ),
                     SizedBox(
                       width: 110,
                       child: PikoInput(
@@ -673,49 +626,32 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        'Allow anyone to @mention this role',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                    PikoSwitch(
-                      value: (_draftRole ?? activeRole).mentionable,
-                      onChanged: (v) => setState(
-                        () => _draftRole = (_draftRole ?? activeRole)
-                            .copyWith(mentionable: v),
-                      ),
-                    ),
-                  ],
-                ),
                 const SizedBox(height: 8),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        'Assign automatically to new members',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 12.5,
-                        ),
+                PikoSettingTile(
+                  compact: true,
+                  title: 'Allow anyone to @mention this role',
+                  trailing: PikoSwitch(
+                    value: (_draftRole ?? activeRole).mentionable,
+                    onChanged: (v) => setState(
+                      () => _draftRole = (_draftRole ?? activeRole).copyWith(
+                        mentionable: v,
                       ),
                     ),
-                    PikoSwitch(
-                      value: (_draftRole ?? activeRole).auto,
-                      onChanged: (v) => setState(
-                        () => _draftRole =
-                            (_draftRole ?? activeRole).copyWith(auto: v),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 14),
+                PikoSettingTile(
+                  compact: true,
+                  title: 'Assign automatically to new members',
+                  trailing: PikoSwitch(
+                    value: (_draftRole ?? activeRole).auto,
+                    onChanged: (v) => setState(
+                      () => _draftRole = (_draftRole ?? activeRole).copyWith(
+                        auto: v,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Divider(height: 1, color: colors.border),
                 const SizedBox(height: 14),
               ],
@@ -729,61 +665,34 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                     letterSpacing: 0.4,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 for (final perm in group.permissions)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                perm.label,
-                                style: TextStyle(
-                                  color: perm.dangerous
-                                      ? colors.danger
-                                      : colors.textPrimary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
-                                perm.description,
-                                style: TextStyle(
-                                  color: colors.textMuted,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        PikoSwitch(
-                          value: isEveryone
-                              ? (basicPerms.contains(perm.key)
-                                  ? activePerms[perm.key] != false
-                                  : activePerms[perm.key] == true)
-                              : activePerms[perm.key] == true,
-                          onChanged: (v) {
-                            setState(() {
-                              if (isEveryone) {
-                                _draftEveryonePerms = Map<String, dynamic>.from(
-                                  _draftEveryonePerms,
-                                )..[perm.key] = v;
-                              } else if (_draftRole != null ||
-                                  activeRole != null) {
-                                final base = _draftRole ?? activeRole!;
-                                final nextPerms =
-                                    Map<String, dynamic>.from(base.perms)
-                                      ..[perm.key] = v;
-                                _draftRole = base.copyWith(perms: nextPerms);
-                              }
-                            });
-                          },
-                        ),
-                      ],
+                  PikoSettingTile(
+                    compact: true,
+                    danger: perm.dangerous,
+                    title: perm.label,
+                    description: perm.description,
+                    trailing: PikoSwitch(
+                      value: isEveryone
+                          ? (basicPerms.contains(perm.key)
+                                ? activePerms[perm.key] != false
+                                : activePerms[perm.key] == true)
+                          : activePerms[perm.key] == true,
+                      onChanged: (v) {
+                        setState(() {
+                          if (isEveryone) {
+                            _draftEveryonePerms = Map<String, dynamic>.from(
+                              _draftEveryonePerms,
+                            )..[perm.key] = v;
+                          } else if (_draftRole != null || activeRole != null) {
+                            final base = _draftRole ?? activeRole!;
+                            final nextPerms = Map<String, dynamic>.from(
+                              base.perms,
+                            )..[perm.key] = v;
+                            _draftRole = base.copyWith(perms: nextPerms);
+                          }
+                        });
+                      },
                     ),
                   ),
                 const SizedBox(height: 8),
@@ -850,7 +759,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           controller: _memberSearchController,
           isDense: true,
           hintText: 'Search members',
-          prefixIcon: Icons.search_rounded,
+          prefixIcon: LucideIcons.search,
           onChanged: (v) =>
               setState(() => _memberQuery = v.trim().toLowerCase()),
         ),
@@ -904,7 +813,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                               for (final role in memberRoles)
                                 PikoRolePill(
                                   name: role.name,
-                                  color: parseHexColor(role.color) ??
+                                  color:
+                                      parseHexColor(role.color) ??
                                       colors.accent,
                                 ),
                               if (canRoles && outranks && roles.isNotEmpty)
@@ -913,7 +823,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                   onTap: () {
                                     final box =
                                         rowCtx.findRenderObject() as RenderBox?;
-                                    final pos = box?.localToGlobal(
+                                    final pos =
+                                        box?.localToGlobal(
                                           Offset(box.size.width - 200, 32),
                                         ) ??
                                         const Offset(480, 260);
@@ -928,14 +839,15 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                         for (final role in roles)
                                           PikoMenuEntry(
                                             label: role.name,
-                                            checked:
-                                                assignedIds.contains(role.id),
-                                            onTap: () =>
-                                                controller.toggleMemberRole(
-                                              server.id,
-                                              uid,
+                                            checked: assignedIds.contains(
                                               role.id,
                                             ),
+                                            onTap: () =>
+                                                controller.toggleMemberRole(
+                                                  server.id,
+                                                  uid,
+                                                  role.id,
+                                                ),
                                           ),
                                       ],
                                     );
@@ -955,7 +867,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                     ),
                     if (outranks && canTimeout)
                       PikoIconButton(
-                        icon: Icons.timer_outlined,
+                        icon: LucideIcons.timer,
                         tooltip: 'Timeout 10 min',
                         size: 28,
                         iconSize: 15,
@@ -967,7 +879,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                       ),
                     if (outranks && canKick)
                       PikoIconButton(
-                        icon: Icons.person_remove_outlined,
+                        icon: LucideIcons.userMinus,
                         tooltip: 'Kick',
                         danger: true,
                         size: 28,
@@ -976,7 +888,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                       ),
                     if (outranks && canBan)
                       PikoIconButton(
-                        icon: Icons.gavel_rounded,
+                        icon: LucideIcons.gavel,
                         tooltip: 'Ban',
                         danger: true,
                         size: 28,
@@ -1009,7 +921,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           children: <Widget>[
             PikoButton(
               label: 'Generate invite',
-              icon: Icons.add_link_rounded,
+              icon: LucideIcons.link2,
               size: PikoButtonSize.sm,
               onPressed: () async {
                 final inv = await controller.createServerInviteLink(server.id);
@@ -1065,7 +977,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         ],
         const SizedBox(height: 16),
         if (_loadingInvites)
-          const Center(child: CircularProgressIndicator(strokeWidth: 2))
+          const Center(child: PikoSpinner())
         else if (_invites.isEmpty)
           Text(
             'No active invites.',
@@ -1108,8 +1020,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                           const SizedBox(width: 6),
                           PikoBadgePill(
                             label: 'SKIP APPLY',
-                            backgroundColor:
-                                colors.online.withValues(alpha: 0.16),
+                            backgroundColor: colors.online.withValues(
+                              alpha: 0.16,
+                            ),
                             foregroundColor: colors.online,
                             compact: true,
                           ),
@@ -1123,7 +1036,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                   ),
                   const SizedBox(width: 8),
                   PikoIconButton(
-                    icon: Icons.copy_rounded,
+                    icon: LucideIcons.copy,
                     tooltip: 'Copy URL',
                     size: 26,
                     iconSize: 14,
@@ -1131,7 +1044,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                         Clipboard.setData(ClipboardData(text: inv.url)),
                   ),
                   PikoIconButton(
-                    icon: Icons.delete_outline_rounded,
+                    icon: LucideIcons.trash2,
                     tooltip: 'Revoke',
                     danger: true,
                     size: 26,
@@ -1157,7 +1070,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   Widget _buildBans(PikoColors colors, WorkspaceState state) {
     final controller = ref.read(workspaceControllerProvider.notifier);
     if (_loadingBans) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      return const Center(child: PikoSpinner());
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1326,7 +1239,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             ),
             const SizedBox(width: 8),
             PikoIconButton(
-              icon: Icons.refresh_rounded,
+              icon: LucideIcons.rotateCw,
               tooltip: 'Refresh audit log',
               size: 28,
               iconSize: 16,
@@ -1336,7 +1249,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         ),
         const SizedBox(height: 10),
         if (_loadingAudit)
-          const Center(child: CircularProgressIndicator(strokeWidth: 2))
+          const Center(child: PikoSpinner())
         else if (_auditEntries.isEmpty)
           Text(
             'No audit log entries yet.',
@@ -1455,8 +1368,9 @@ class _SidebarTabTileState extends State<_SidebarTabTile> {
                         ? colors.textPrimary
                         : colors.textSecondary,
                     fontSize: 13,
-                    fontWeight:
-                        widget.selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: widget.selected
+                        ? FontWeight.w600
+                        : FontWeight.w500,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1518,22 +1432,20 @@ class _RoleListTile extends StatelessWidget {
               ),
             ),
             if (onMoveUp != null)
-              InkWell(
-                onTap: onMoveUp,
-                child: Icon(
-                  Icons.arrow_upward_rounded,
-                  size: 13,
-                  color: colors.textMuted,
-                ),
+              PikoIconButton(
+                icon: LucideIcons.arrowUp,
+                tooltip: 'Move up',
+                size: 22,
+                iconSize: 13,
+                onPressed: onMoveUp,
               ),
             if (onMoveDown != null)
-              InkWell(
-                onTap: onMoveDown,
-                child: Icon(
-                  Icons.arrow_downward_rounded,
-                  size: 13,
-                  color: colors.textMuted,
-                ),
+              PikoIconButton(
+                icon: LucideIcons.arrowDown,
+                tooltip: 'Move down',
+                size: 22,
+                iconSize: 13,
+                onPressed: onMoveDown,
               ),
           ],
         ),

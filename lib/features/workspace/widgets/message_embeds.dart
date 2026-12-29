@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,7 +38,8 @@ class PikoEmbedCard extends StatelessWidget {
   final ValueChanged<String>? onLinkTap;
   final void Function(String userId, Offset position)? onUserMentionTap;
   final ValueChanged<String>? onChannelMentionTap;
-  final void Function(String channelId, Offset position)? onChannelMentionInfoTap;
+  final void Function(String channelId, Offset position)?
+  onChannelMentionInfoTap;
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
 
@@ -100,7 +102,8 @@ class PikoEmbedCard extends StatelessWidget {
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: <Widget>[
-                                      if (embed.authorIconUrl != null) ...<Widget>[
+                                      if (embed.authorIconUrl !=
+                                          null) ...<Widget>[
                                         ClipOval(
                                           child: Image.network(
                                             embed.authorIconUrl!,
@@ -137,7 +140,8 @@ class PikoEmbedCard extends StatelessWidget {
                                         ? SystemMouseCursors.click
                                         : SystemMouseCursors.basic,
                                     child: GestureDetector(
-                                      onTap: embed.url != null && onLinkTap != null
+                                      onTap:
+                                          embed.url != null && onLinkTap != null
                                           ? () => onLinkTap!(embed.url!)
                                           : null,
                                       child: Text(
@@ -183,9 +187,11 @@ class PikoEmbedCard extends StatelessWidget {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: <Widget>[
-                                          for (var i = 0;
-                                              i < row.length;
-                                              i++) ...<Widget>[
+                                          for (
+                                            var i = 0;
+                                            i < row.length;
+                                            i++
+                                          ) ...<Widget>[
                                             if (i > 0)
                                               const SizedBox(width: 12),
                                             Expanded(
@@ -346,7 +352,8 @@ class PikoComponentsView extends StatefulWidget {
   final Map<String, YapinEmoji> emojisById;
   final void Function(String userId, Offset position)? onUserMentionTap;
   final ValueChanged<String>? onChannelMentionTap;
-  final void Function(String channelId, Offset position)? onChannelMentionInfoTap;
+  final void Function(String channelId, Offset position)?
+  onChannelMentionInfoTap;
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
 
@@ -381,7 +388,7 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
         'danger' => PikoButtonVariant.danger,
         _ => PikoButtonVariant.secondary,
       },
-      icon: btn.isLink ? Icons.open_in_new_rounded : null,
+      icon: btn.isLink ? LucideIcons.externalLink : null,
       loading: btn.customId != null && _pending.contains(btn.customId),
       onPressed: btn.disabled ? null : () => _press(btn),
     );
@@ -416,8 +423,8 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
         final cmap = Map<String, dynamic>.from(c);
         final ct = cmap['type'];
         if (ct == 3 || ct == 'select') {
-          final placeholder =
-              (cmap['placeholder'] ?? 'Select an option…').toString();
+          final placeholder = (cmap['placeholder'] ?? 'Select an option…')
+              .toString();
           widgets.add(
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -435,7 +442,7 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
                   ),
                   const SizedBox(width: 6),
                   Icon(
-                    Icons.expand_more_rounded,
+                    LucideIcons.chevronDown,
                     size: 14,
                     color: colors.textMuted,
                   ),
@@ -523,10 +530,10 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
     if (type == 9 || type == 'section') {
       final inner = node['components'] is List
           ? (node['components'] as List)
-              .whereType<Map>()
-              .map((c) => _buildNode(context, Map<String, dynamic>.from(c)))
-              .whereType<Widget>()
-              .toList()
+                .whereType<Map>()
+                .map((c) => _buildNode(context, Map<String, dynamic>.from(c)))
+                .whereType<Widget>()
+                .toList()
           : const <Widget>[];
       final accessory = node['accessory'] is Map
           ? Map<String, dynamic>.from(node['accessory'] as Map)
@@ -588,10 +595,10 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
           : (rawColor is String ? parseHexColor(rawColor) : null);
       final inner = node['components'] is List
           ? (node['components'] as List)
-              .whereType<Map>()
-              .map((c) => _buildNode(context, Map<String, dynamic>.from(c)))
-              .whereType<Widget>()
-              .toList()
+                .whereType<Map>()
+                .map((c) => _buildNode(context, Map<String, dynamic>.from(c)))
+                .whereType<Widget>()
+                .toList()
           : const <Widget>[];
       if (inner.isEmpty) return null;
       return ConstrainedBox(
@@ -636,9 +643,9 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
     }
     final nodes = widget.rawComponents.isNotEmpty
         ? widget.rawComponents
-            .map((c) => _buildNode(context, c))
-            .whereType<Widget>()
-            .toList()
+              .map((c) => _buildNode(context, c))
+              .whereType<Widget>()
+              .toList()
         : <Widget>[
             for (final row in widget.fallbackRows)
               Padding(
@@ -719,7 +726,8 @@ class PikoEphemeralReplyCard extends StatelessWidget {
   final Map<String, YapinEmoji> emojisById;
   final void Function(String userId, Offset position)? onUserMentionTap;
   final ValueChanged<String>? onChannelMentionTap;
-  final void Function(String channelId, Offset position)? onChannelMentionInfoTap;
+  final void Function(String channelId, Offset position)?
+  onChannelMentionInfoTap;
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
 
@@ -741,8 +749,7 @@ class PikoEphemeralReplyCard extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(Icons.visibility_off_outlined,
-                    size: 13, color: colors.accent),
+                Icon(LucideIcons.eyeOff, size: 13, color: colors.accent),
                 const SizedBox(width: 5),
                 Text(
                   reply.botName != null && reply.botName!.isNotEmpty
@@ -755,21 +762,11 @@ class PikoEphemeralReplyCard extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                InkWell(
-                  borderRadius: BorderRadius.circular(4),
-                  onTap: onDismiss,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                    child: Text(
-                      'Dismiss',
-                      style: TextStyle(
-                        color: colors.textMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                PikoButton(
+                  label: 'Dismiss',
+                  variant: PikoButtonVariant.ghost,
+                  size: PikoButtonSize.sm,
+                  onPressed: onDismiss,
                 ),
               ],
             ),
@@ -832,11 +829,7 @@ class PikoEphemeralReplyCard extends StatelessWidget {
 
 /// Interactive poll card with animated vote distribution bars.
 class PikoPollCard extends StatelessWidget {
-  const PikoPollCard({
-    super.key,
-    required this.poll,
-    required this.onVote,
-  });
+  const PikoPollCard({super.key, required this.poll, required this.onVote});
 
   final YapinPoll poll;
   final ValueChanged<List<String>> onVote;
@@ -844,8 +837,10 @@ class PikoPollCard extends StatelessWidget {
   void _toggleOption(YapinPollOption opt) {
     if (poll.isClosed) return;
     if (poll.multi) {
-      final selected =
-          poll.options.where((o) => o.mine).map((o) => o.id).toSet();
+      final selected = poll.options
+          .where((o) => o.mine)
+          .map((o) => o.id)
+          .toSet();
       if (!selected.add(opt.id)) selected.remove(opt.id);
       onVote(selected.toList());
     } else {
@@ -941,8 +936,9 @@ class PikoPollCard extends StatelessWidget {
                                   duration: const Duration(milliseconds: 220),
                                   color: opt.mine
                                       ? colors.accent.withValues(alpha: 0.25)
-                                      : colors.textMuted
-                                          .withValues(alpha: 0.12),
+                                      : colors.textMuted.withValues(
+                                          alpha: 0.12,
+                                        ),
                                 ),
                               ),
                             ),
@@ -956,12 +952,11 @@ class PikoPollCard extends StatelessWidget {
                                   Icon(
                                     opt.mine
                                         ? (poll.multi
-                                            ? Icons.check_box_rounded
-                                            : Icons.check_circle_rounded)
+                                              ? LucideIcons.squareCheck
+                                              : LucideIcons.checkCircle)
                                         : (poll.multi
-                                            ? Icons
-                                                .check_box_outline_blank_rounded
-                                            : Icons.circle_outlined),
+                                              ? LucideIcons.square
+                                              : LucideIcons.circle),
                                     size: 16,
                                     color: opt.mine
                                         ? colors.accent
@@ -1065,11 +1060,7 @@ class PikoFileAttachmentCard extends StatelessWidget {
                 color: colors.accentSoft,
                 borderRadius: BorderRadius.circular(PikoRadii.sm),
               ),
-              child: Icon(
-                Icons.insert_drive_file_outlined,
-                size: 18,
-                color: colors.accent,
-              ),
+              child: Icon(LucideIcons.file, size: 18, color: colors.accent),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1098,7 +1089,7 @@ class PikoFileAttachmentCard extends StatelessWidget {
             if (url != null) ...<Widget>[
               const SizedBox(width: 8),
               PikoIconButton(
-                icon: Icons.download_rounded,
+                icon: LucideIcons.download,
                 tooltip: 'Save file',
                 size: 28,
                 iconSize: 16,
@@ -1182,9 +1173,8 @@ class PikoInviteCardView extends StatelessWidget {
                     card.bannerX.clamp(-1.0, 1.0),
                     card.bannerY.clamp(-1.0, 1.0),
                   ),
-                  errorBuilder: (_, _, _) => Container(
-                    color: colors.composerBg,
-                  ),
+                  errorBuilder: (_, _, _) =>
+                      Container(color: colors.composerBg),
                 ),
               ),
             Padding(
@@ -1204,42 +1194,14 @@ class PikoInviteCardView extends StatelessWidget {
                   const SizedBox(height: 10),
                   Row(
                     children: <Widget>[
-                      Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: colors.composerBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colors.border),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: iconUrl != null
-                            ? Image.network(
-                                iconUrl,
-                                cacheWidth: 128,
-                                cacheHeight: 128,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => Center(
-                                  child: Text(
-                                    initials,
-                                    style: TextStyle(
-                                      color: colors.textPrimary,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 18,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : Center(
-                                child: Text(
-                                  initials,
-                                  style: TextStyle(
-                                    color: colors.textPrimary,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 18,
-                                  ),
-                                ),
-                              ),
+                      PikoServerIcon(
+                        initials: initials,
+                        imageUrl: iconUrl,
+                        size: 52,
+                        borderRadius: 14,
+                        fontSize: 18,
+                        backgroundColor: colors.composerBg,
+                        borderColor: colors.border,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -1369,21 +1331,40 @@ class PikoImagePreview extends StatelessWidget {
   final double maxHeight;
 
   void _openLightbox(BuildContext context) {
-    showDialog<void>(
+    showPikoDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.85),
-      builder: (dlgCtx) => GestureDetector(
-        onTap: () => Navigator.of(dlgCtx).pop(),
-        onSecondaryTapDown: (d) =>
-            _openImageMenu(dlgCtx, d.globalPosition, inLightbox: true),
-        child: InteractiveViewer(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Image.network(imageUrl, fit: BoxFit.contain),
+      barrierLabel: 'Close image preview',
+      builder: (dlgCtx) => Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () => Navigator.of(dlgCtx).pop(),
+              onSecondaryTapDown: (d) =>
+                  _openImageMenu(dlgCtx, d.globalPosition, inLightbox: true),
+              child: InteractiveViewer(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Image.network(imageUrl, fit: BoxFit.contain),
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
+          Positioned(
+            top: 20,
+            right: 20,
+            child: PikoIconButton(
+              icon: LucideIcons.x,
+              tooltip: 'Close',
+              shortcuts: const <String>['ESC'],
+              color: Colors.white,
+              tooltipDirection: PikoTooltipDirection.bottom,
+              onPressed: () => Navigator.of(dlgCtx).pop(),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1401,25 +1382,25 @@ class PikoImagePreview extends StatelessWidget {
         if (!inLightbox)
           PikoMenuEntry(
             label: 'View full size',
-            icon: Icons.zoom_in_rounded,
+            icon: LucideIcons.zoomIn,
             onTap: () => _openLightbox(context),
           ),
         if (onSaveImage != null)
           PikoMenuEntry(
             label: 'Save image…',
-            icon: Icons.download_rounded,
+            icon: LucideIcons.download,
             onTap: () => onSaveImage!(imageUrl, suggestedName: suggestedName),
           ),
         if (onOpenLink != null)
           PikoMenuEntry(
             label: 'Open in browser',
-            icon: Icons.open_in_new_rounded,
+            icon: LucideIcons.externalLink,
             onTap: () => onOpenLink!(imageUrl),
           ),
         const PikoMenuEntry.divider(),
         PikoMenuEntry(
           label: 'Copy image URL',
-          icon: Icons.link_rounded,
+          icon: LucideIcons.link,
           onTap: () => Clipboard.setData(ClipboardData(text: imageUrl)),
         ),
       ],

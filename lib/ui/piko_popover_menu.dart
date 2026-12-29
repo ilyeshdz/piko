@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'piko_tooltip.dart';
@@ -19,16 +22,16 @@ class PikoMenuEntry {
   });
 
   const PikoMenuEntry.divider()
-      : label = '',
-        icon = null,
-        leadingWidget = null,
-        shortcuts = const <String>[],
-        hasSubmenu = false,
-        submenuEntries = null,
-        checked = null,
-        isDanger = false,
-        isDivider = true,
-        onTap = null;
+    : label = '',
+      icon = null,
+      leadingWidget = null,
+      shortcuts = const <String>[],
+      hasSubmenu = false,
+      submenuEntries = null,
+      checked = null,
+      isDanger = false,
+      isDivider = true,
+      onTap = null;
 
   final String label;
   final IconData? icon;
@@ -49,11 +52,23 @@ class PikoPopoverSurface extends StatelessWidget {
     required this.child,
     this.width,
     this.padding = const EdgeInsets.all(6),
+    this.margin,
+    this.borderRadius = PikoRadii.lg,
+    this.borderColor,
+    this.backgroundColor,
+    this.clipBehavior = Clip.none,
+    this.constraints,
   });
 
   final Widget child;
   final double? width;
   final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? margin;
+  final double borderRadius;
+  final Color? borderColor;
+  final Color? backgroundColor;
+  final Clip clipBehavior;
+  final BoxConstraints? constraints;
 
   @override
   Widget build(BuildContext context) {
@@ -62,11 +77,14 @@ class PikoPopoverSurface extends StatelessWidget {
       color: Colors.transparent,
       child: Container(
         width: width,
+        margin: margin,
         padding: padding,
+        constraints: constraints,
+        clipBehavior: clipBehavior,
         decoration: BoxDecoration(
-          color: colors.surfaceElevated,
-          borderRadius: BorderRadius.circular(PikoRadii.lg),
-          border: Border.all(color: colors.borderStrong),
+          color: backgroundColor ?? colors.surfaceElevated,
+          borderRadius: BorderRadius.circular(borderRadius),
+          border: Border.all(color: borderColor ?? colors.borderStrong),
           boxShadow: <BoxShadow>[
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.56),
@@ -84,11 +102,7 @@ class PikoPopoverSurface extends StatelessWidget {
 /// Renders a list of [PikoMenuEntry] rows with optional nested submenu view
 /// (`< More`) and checkbox indicators for floating popover and context menus.
 class PikoMenuList extends StatefulWidget {
-  const PikoMenuList({
-    super.key,
-    required this.entries,
-    this.onItemSelected,
-  });
+  const PikoMenuList({super.key, required this.entries, this.onItemSelected});
 
   final List<PikoMenuEntry> entries;
   final VoidCallback? onItemSelected;
@@ -118,11 +132,14 @@ class _PikoMenuListState extends State<PikoMenuList> {
               behavior: HitTestBehavior.opaque,
               onTap: () => setState(() => _stack.removeLast()),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
                 child: Row(
                   children: <Widget>[
                     Icon(
-                      Icons.chevron_left_rounded,
+                      LucideIcons.chevronLeft,
                       size: 18,
                       color: colors.textSecondary,
                     ),
@@ -202,8 +219,8 @@ class _MenuRowState extends State<_MenuRow> {
           decoration: BoxDecoration(
             color: _hovered
                 ? (entry.isDanger
-                    ? colors.danger.withValues(alpha: 0.14)
-                    : colors.hoverBg)
+                      ? colors.danger.withValues(alpha: 0.14)
+                      : colors.hoverBg)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(PikoRadii.sm),
           ),
@@ -231,9 +248,11 @@ class _MenuRowState extends State<_MenuRow> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          for (var i = 0;
-                              i < entry.shortcuts.length;
-                              i++) ...<Widget>[
+                          for (
+                            var i = 0;
+                            i < entry.shortcuts.length;
+                            i++
+                          ) ...<Widget>[
                             if (i > 0) const SizedBox(width: 3),
                             PikoKeycap(entry.shortcuts[i]),
                           ],
@@ -251,13 +270,14 @@ class _MenuRowState extends State<_MenuRow> {
                     color: entry.checked! ? colors.accent : Colors.transparent,
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
-                      color:
-                          entry.checked! ? colors.accent : colors.borderStrong,
+                      color: entry.checked!
+                          ? colors.accent
+                          : colors.borderStrong,
                     ),
                   ),
                   child: entry.checked!
                       ? const Icon(
-                          Icons.check_rounded,
+                          LucideIcons.check,
                           size: 13,
                           color: Colors.white,
                         )
@@ -273,7 +293,7 @@ class _MenuRowState extends State<_MenuRow> {
                   (entry.submenuEntries != null &&
                       entry.submenuEntries!.isNotEmpty))
                 Icon(
-                  Icons.chevron_right_rounded,
+                  LucideIcons.chevronRight,
                   size: 17,
                   color: colors.textMuted,
                 ),
@@ -285,6 +305,25 @@ class _MenuRowState extends State<_MenuRow> {
   }
 }
 
+/// Shows a dismissible transparent-barrier popover overlay.
+Future<T?> showPikoPopover<T>({
+  required BuildContext context,
+  required Widget Function(BuildContext dialogContext) builder,
+  String barrierLabel = 'Dismiss popover',
+  Duration transitionDuration = const Duration(milliseconds: 110),
+}) {
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: barrierLabel,
+    barrierColor: Colors.transparent,
+    transitionDuration: transitionDuration,
+    transitionBuilder: (_, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+    pageBuilder: (dialogContext, _, _) => builder(dialogContext),
+  );
+}
+
 /// Shows a dismissible floating menu anchored to a screen [position].
 Future<void> showPikoPopoverMenu({
   required BuildContext context,
@@ -293,22 +332,23 @@ Future<void> showPikoPopoverMenu({
   double width = 230,
   bool anchorBottom = false,
 }) {
-  return showGeneralDialog<void>(
+  return showPikoPopover<void>(
     context: context,
-    barrierDismissible: true,
     barrierLabel: 'Dismiss menu',
-    barrierColor: Colors.transparent,
     transitionDuration: const Duration(milliseconds: 90),
-    pageBuilder: (dialogContext, _, _) {
+    builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
-      final left = position.dx.clamp(12.0, size.width - width - 12.0);
+      final maxLeft = math.max(12.0, size.width - width - 12.0);
+      final left = position.dx.clamp(12.0, maxLeft);
+      final maxTop = math.max(38.0, size.height - 290.0);
+      final maxBottom = math.max(16.0, size.height - 48.0);
       return Stack(
         children: <Widget>[
           Positioned(
             left: left,
-            top: anchorBottom ? null : position.dy.clamp(38.0, size.height - 290),
+            top: anchorBottom ? null : position.dy.clamp(38.0, maxTop),
             bottom: anchorBottom
-                ? (size.height - position.dy).clamp(16.0, size.height - 48)
+                ? (size.height - position.dy).clamp(16.0, maxBottom)
                 : null,
             child: PikoPopoverSurface(
               width: width,

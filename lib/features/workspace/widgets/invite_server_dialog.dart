@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,10 +13,7 @@ import 'message_formatters.dart';
 /// Interactive dialog for inviting friends/DM contacts, generating links,
 /// creating skip-apply invites, editing vanity URL, and managing active invites.
 class InviteServerDialog extends ConsumerStatefulWidget {
-  const InviteServerDialog({
-    super.key,
-    required this.server,
-  });
+  const InviteServerDialog({super.key, required this.server});
 
   final YapinServer server;
 
@@ -23,9 +21,9 @@ class InviteServerDialog extends ConsumerStatefulWidget {
     required BuildContext context,
     required YapinServer server,
   }) {
-    return showDialog<void>(
+    return showPikoDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierLabel: 'Invite friends to ${server.name}',
       builder: (_) => InviteServerDialog(server: server),
     );
   }
@@ -198,69 +196,30 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final state = ref.watch(workspaceControllerProvider);
-    final server = state.servers
-            .where((s) => s.id == widget.server.id)
-            .firstOrNull ??
+    final server =
+        state.servers.where((s) => s.id == widget.server.id).firstOrNull ??
         widget.server;
     final canManageServer = state.hasPermission(server.id, 'manage_server');
     final canSkipApply = canManageServer || server.joinApply;
     final contacts = _contactIds(state);
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(24),
-      child: PikoPopoverSurface(
-        width: 520,
-        padding: const EdgeInsets.all(20),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 620),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            'Invite friends to ${server.name}',
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Send a link directly or configure server invites.',
-                            style: TextStyle(
-                              color: colors.textMuted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PikoIconButton(
-                      icon: Icons.close_rounded,
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                PikoInput(
-                  controller: _searchController,
-                  isDense: true,
-                  hintText: 'Search contacts',
-                  prefixIcon: Icons.search_rounded,
-                  onChanged: (v) =>
-                      setState(() => _query = v.trim().toLowerCase()),
-                ),
+    return PikoDialog(
+      title: 'Invite friends to ${server.name}',
+      subtitle: 'Send a link directly or configure server invites.',
+      maxWidth: 520,
+      maxHeight: 620,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          PikoInput(
+            controller: _searchController,
+            isDense: true,
+            hintText: 'Search contacts',
+            prefixIcon: LucideIcons.search,
+            onChanged: (v) =>
+                setState(() => _query = v.trim().toLowerCase()),
+          ),
                 const SizedBox(height: 10),
                 if (contacts.isEmpty)
                   Padding(
@@ -381,7 +340,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                   children: <Widget>[
                     PikoButton(
                       label: 'Generate new link',
-                      icon: Icons.add_link_rounded,
+                      icon: LucideIcons.link2,
                       variant: PikoButtonVariant.secondary,
                       size: PikoButtonSize.sm,
                       loading: _busy,
@@ -390,7 +349,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                     if (canSkipApply)
                       PikoButton(
                         label: 'Skip-apply invite',
-                        icon: Icons.verified_user_outlined,
+                        icon: LucideIcons.badgeCheck,
                         variant: PikoButtonVariant.ghost,
                         size: PikoButtonSize.sm,
                         onPressed: _busy ? null : _createSkipApply,
@@ -437,18 +396,18 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                   ),
                   if (_vanityError != null)
                     Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text(
-                        _vanityError!,
-                        style: TextStyle(color: colors.danger, fontSize: 11.5),
+                      padding: const EdgeInsets.only(top: 6),
+                      child: PikoBanner(
+                        message: _vanityError!,
+                        variant: PikoBannerVariant.danger,
                       ),
                     ),
                   if (_vanitySaved != null)
                     Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text(
-                        _vanitySaved!,
-                        style: TextStyle(color: colors.online, fontSize: 11.5),
+                      padding: const EdgeInsets.only(top: 6),
+                      child: PikoBanner(
+                        message: _vanitySaved!,
+                        variant: PikoBannerVariant.success,
                       ),
                     ),
                 ],
@@ -466,13 +425,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                 if (_loadingInvites)
                   const Padding(
                     padding: EdgeInsets.all(12),
-                    child: Center(
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
+                    child: Center(child: PikoSpinner(size: 18)),
                   )
                 else if (_invites.isEmpty)
                   Text(
@@ -522,8 +475,9 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                                   const SizedBox(width: 6),
                                   PikoBadgePill(
                                     label: 'SKIP APPLY',
-                                    backgroundColor:
-                                        colors.online.withValues(alpha: 0.16),
+                                    backgroundColor: colors.online.withValues(
+                                      alpha: 0.16,
+                                    ),
                                     foregroundColor: colors.online,
                                     compact: true,
                                   ),
@@ -540,7 +494,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                           ),
                           const SizedBox(width: 6),
                           PikoIconButton(
-                            icon: Icons.copy_rounded,
+                            icon: LucideIcons.copy,
                             tooltip: 'Copy invite URL',
                             size: 26,
                             iconSize: 14,
@@ -550,7 +504,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                           if (canManageServer ||
                               inv.createdBy == state.currentUserId)
                             PikoIconButton(
-                              icon: Icons.delete_outline_rounded,
+                              icon: LucideIcons.trash2,
                               tooltip: 'Revoke invite',
                               danger: true,
                               size: 26,
@@ -560,10 +514,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
                         ],
                       ),
                     ),
-              ],
-            ),
-          ),
-        ),
+        ],
       ),
     );
   }

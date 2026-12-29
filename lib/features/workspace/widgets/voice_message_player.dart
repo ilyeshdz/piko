@@ -1,3 +1,5 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -63,7 +65,8 @@ class _PikoVoiceMessagePlayerState extends State<PikoVoiceMessagePlayer> {
     if (oldWidget.waveform != widget.waveform) {
       _bars = decodeWaveform(widget.waveform, targetBars: 36);
     }
-    if (oldWidget.durationSecs != widget.durationSecs && widget.durationSecs > 0) {
+    if (oldWidget.durationSecs != widget.durationSecs &&
+        widget.durationSecs > 0) {
       _totalSecs = widget.durationSecs;
     }
   }
@@ -85,10 +88,7 @@ class _PikoVoiceMessagePlayerState extends State<PikoVoiceMessagePlayer> {
     if (_playing) {
       widget.bridge.pauseAudio();
     } else {
-      widget.bridge.playAudio(
-        key: widget.messageId,
-        url: widget.audioUrl,
-      );
+      widget.bridge.playAudio(key: widget.messageId, url: widget.audioUrl);
     }
   }
 
@@ -103,7 +103,9 @@ class _PikoVoiceMessagePlayerState extends State<PikoVoiceMessagePlayer> {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final progress = _totalSecs > 0 ? (_positionSecs / _totalSecs).clamp(0.0, 1.0) : 0.0;
+    final progress = _totalSecs > 0
+        ? (_positionSecs / _totalSecs).clamp(0.0, 1.0)
+        : 0.0;
 
     return GestureDetector(
       onSecondaryTapDown: widget.onSaveAudio == null
@@ -116,7 +118,7 @@ class _PikoVoiceMessagePlayerState extends State<PikoVoiceMessagePlayer> {
                 entries: <PikoMenuEntry>[
                   PikoMenuEntry(
                     label: 'Save audio…',
-                    icon: Icons.download_rounded,
+                    icon: LucideIcons.download,
                     onTap: () => widget.onSaveAudio!(
                       widget.audioUrl,
                       suggestedName: widget.suggestedName ?? 'voice.m4a',
@@ -148,7 +150,7 @@ class _PikoVoiceMessagePlayerState extends State<PikoVoiceMessagePlayer> {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    _playing ? LucideIcons.pause : LucideIcons.play,
                     size: 18,
                     color: Colors.white,
                   ),
@@ -161,8 +163,9 @@ class _PikoVoiceMessagePlayerState extends State<PikoVoiceMessagePlayer> {
                     final width = constraints.maxWidth;
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) =>
-                          _seekFraction(width > 0 ? d.localPosition.dx / width : 0),
+                      onTapDown: (d) => _seekFraction(
+                        width > 0 ? d.localPosition.dx / width : 0,
+                      ),
                       child: SizedBox(
                         height: 28,
                         child: Row(
@@ -176,7 +179,9 @@ class _PikoVoiceMessagePlayerState extends State<PikoVoiceMessagePlayer> {
                                 decoration: BoxDecoration(
                                   color: (i / _bars.length) <= progress
                                       ? colors.accent
-                                      : colors.textMuted.withValues(alpha: 0.45),
+                                      : colors.textMuted.withValues(
+                                          alpha: 0.45,
+                                        ),
                                   borderRadius: BorderRadius.circular(2),
                                 ),
                               ),

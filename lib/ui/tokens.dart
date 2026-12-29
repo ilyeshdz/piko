@@ -51,6 +51,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
     required this.dnd,
     required this.offline,
     required this.danger,
+    required this.link,
   });
 
   final Color titlebarBg;
@@ -79,6 +80,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
   final Color dnd;
   final Color offline;
   final Color danger;
+  final Color link;
 
   /// Pure OLED pitch-black palette for OLED desktop displays.
   static const PikoColors oled = PikoColors(
@@ -108,6 +110,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
     dnd: Color(0xFFF23F43),
     offline: Color(0xFF6D727D),
     danger: Color(0xFFF23F43),
+    link: Color(0xFF5CAEFF),
   );
 
   /// Softer dark charcoal alternative.
@@ -138,6 +141,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
     dnd: Color(0xFFF23F43),
     offline: Color(0xFF6D727D),
     danger: Color(0xFFF23F43),
+    link: Color(0xFF5CAEFF),
   );
 
   /// Crisp light palette.
@@ -168,6 +172,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
     dnd: Color(0xFFD93337),
     offline: Color(0xFF949BA4),
     danger: Color(0xFFD93337),
+    link: Color(0xFF1D6CE0),
   );
 
   static const PikoColors dark = oled;
@@ -226,6 +231,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
     Color? dnd,
     Color? offline,
     Color? danger,
+    Color? link,
   }) {
     return PikoColors(
       titlebarBg: titlebarBg ?? this.titlebarBg,
@@ -254,6 +260,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
       dnd: dnd ?? this.dnd,
       offline: offline ?? this.offline,
       danger: danger ?? this.danger,
+      link: link ?? this.link,
     );
   }
 
@@ -287,6 +294,7 @@ class PikoColors extends ThemeExtension<PikoColors> {
       dnd: Color.lerp(dnd, other.dnd, t)!,
       offline: Color.lerp(offline, other.offline, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
+      link: Color.lerp(link, other.link, t)!,
     );
   }
 }

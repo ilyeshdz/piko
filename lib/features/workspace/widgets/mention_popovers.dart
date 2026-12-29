@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
@@ -14,17 +15,17 @@ Future<void> showChannelInfoPopover({
   required Offset anchor,
   required VoidCallback onJumpToChannel,
 }) {
-  return showGeneralDialog<void>(
+  return showPikoPopover<void>(
     context: context,
-    barrierDismissible: true,
     barrierLabel: 'Dismiss channel info',
-    barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 110),
-    pageBuilder: (dialogContext, _, _) {
+    builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
       const width = 276.0;
       final left = anchor.dx.clamp(16.0, size.width - width - 16.0);
-      final top = anchor.dy.clamp(48.0, (size.height - 230.0).clamp(48.0, size.height));
+      final top = anchor.dy.clamp(
+        48.0,
+        (size.height - 230.0).clamp(48.0, size.height),
+      );
       final colors = dialogContext.pikoColors;
 
       return Stack(
@@ -68,7 +69,8 @@ Future<void> showChannelInfoPopover({
                       ),
                     ],
                   ),
-                  if (channel.topic != null && channel.topic!.isNotEmpty) ...<Widget>[
+                  if (channel.topic != null &&
+                      channel.topic!.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 8),
                     Text(
                       channel.topic!,
@@ -79,7 +81,9 @@ Future<void> showChannelInfoPopover({
                       ),
                     ),
                   ],
-                  if (channel.isPrivate || channel.slowmode > 0 || channel.readOnly) ...<Widget>[
+                  if (channel.isPrivate ||
+                      channel.slowmode > 0 ||
+                      channel.readOnly) ...<Widget>[
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
@@ -88,7 +92,7 @@ Future<void> showChannelInfoPopover({
                         if (channel.isPrivate)
                           PikoBadgePill(
                             label: 'PRIVATE',
-                            icon: Icons.lock_outline_rounded,
+                            icon: LucideIcons.lock,
                             backgroundColor: colors.composerBg,
                             foregroundColor: colors.textSecondary,
                             borderColor: colors.border,
@@ -116,7 +120,7 @@ Future<void> showChannelInfoPopover({
                   const SizedBox(height: 12),
                   PikoButton(
                     label: 'Jump to channel',
-                    icon: Icons.arrow_forward_rounded,
+                    icon: LucideIcons.arrowRight,
                     size: PikoButtonSize.sm,
                     expand: true,
                     onPressed: () {
@@ -138,22 +142,24 @@ Future<void> showChannelInfoPopover({
 Future<void> showRoleInfoPopover({
   required BuildContext context,
   required YapinRole role,
-  required List<({String id, String name, String initials, String? avatarUrl, String? deco})>
-      members,
+  required List<
+    ({String id, String name, String initials, String? avatarUrl, String? deco})
+  >
+  members,
   required Offset anchor,
   void Function(String userId, Offset pos)? onTapMember,
 }) {
-  return showGeneralDialog<void>(
+  return showPikoPopover<void>(
     context: context,
-    barrierDismissible: true,
     barrierLabel: 'Dismiss role info',
-    barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 110),
-    pageBuilder: (dialogContext, _, _) {
+    builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
       const width = 276.0;
       final left = anchor.dx.clamp(16.0, size.width - width - 16.0);
-      final top = anchor.dy.clamp(48.0, (size.height - 280.0).clamp(48.0, size.height));
+      final top = anchor.dy.clamp(
+        48.0,
+        (size.height - 280.0).clamp(48.0, size.height),
+      );
       final colors = dialogContext.pikoColors;
       final roleColor = parseHexColor(role.color) ?? colors.accent;
 
@@ -232,6 +238,153 @@ Future<void> showRoleInfoPopover({
                     ),
                   ],
                 ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Floating server preview opened by clicking a server tag in chat.
+Future<void> showServerInfoPopover({
+  required BuildContext context,
+  required YapinServer? server,
+  required String fallbackTag,
+  required Offset anchor,
+  required bool isJoined,
+  required int onlineCount,
+  required VoidCallback? onOpenServer,
+  required VoidCallback? onJoinServer,
+}) {
+  return showPikoPopover<void>(
+    context: context,
+    barrierLabel: 'Dismiss server preview',
+    builder: (dialogContext) {
+      final size = MediaQuery.of(dialogContext).size;
+      final width = (size.width - 32).clamp(280.0, 430.0);
+      final height = (size.height - 32).clamp(240.0, 760.0);
+      final left = (anchor.dx - width * 0.25).clamp(
+        16.0,
+        size.width - width - 16.0,
+      );
+      final top = (anchor.dy + 10).clamp(16.0, size.height - height - 16.0);
+      final colors = dialogContext.pikoColors;
+      final current = server;
+      final iconUrl = current == null
+          ? null
+          : YapinMediaUrlBuilder.resolve('icons', current.iconPath);
+      final created = current?.createdAt;
+      final createdLabel = created == null
+          ? null
+          : 'Est. ${created.toLocal().year}';
+
+      return Stack(
+        children: <Widget>[
+          Positioned(
+            left: left,
+            top: top,
+            child: PikoPopoverSurface(
+              width: width,
+              padding: const EdgeInsets.all(18),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height - 36),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      PikoServerIcon(
+                        initials:
+                            current?.initials ?? fallbackTag.toUpperCase(),
+                        imageUrl: iconUrl,
+                        size: 82,
+                        borderRadius: 20,
+                        fontSize: 24,
+                        backgroundColor: colors.composerBg,
+                        borderColor: colors.borderStrong,
+                        borderWidth: 2,
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          Text(
+                            current?.name ?? fallbackTag,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (current?.isPartner == true)
+                            PikoBadgePill(
+                              label: 'PARTNER',
+                              icon: LucideIcons.house,
+                              backgroundColor: colors.composerBg,
+                              foregroundColor: colors.textSecondary,
+                              borderColor: colors.borderStrong,
+                              compact: true,
+                            ),
+                          PikoServerTagBadge(tag: current?.tag ?? fallbackTag),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (current != null)
+                        Text(
+                          '● $onlineCount Online  ·  ${current.memberCount} Members${createdLabel == null ? '' : '\n$createdLabel'}',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 14,
+                            height: 1.5,
+                          ),
+                        ),
+                      if (current != null &&
+                          current.description.trim().isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 14),
+                        Text(
+                          current.description.trim(),
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 14,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                      if (current == null) ...<Widget>[
+                        const SizedBox(height: 8),
+                        Text(
+                          'This server is invite only or no longer available.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                      if (current != null &&
+                          ((isJoined && onOpenServer != null) ||
+                              (!isJoined &&
+                                  current.discoverable &&
+                                  onJoinServer != null))) ...<Widget>[
+                        const SizedBox(height: 16),
+                        PikoButton(
+                          label: isJoined ? 'Open server' : 'Join server',
+                          icon: isJoined
+                              ? LucideIcons.arrowRight
+                              : LucideIcons.userRoundPlus,
+                          expand: true,
+                          onPressed: () {
+                            Navigator.of(dialogContext).pop();
+                            (isJoined ? onOpenServer : onJoinServer)?.call();
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

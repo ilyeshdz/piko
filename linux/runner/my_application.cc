@@ -2,11 +2,13 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "auth_webview_bridge.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  AuthWebviewBridge* auth_webview_bridge;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -55,6 +57,10 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  if (self->auth_webview_bridge != nullptr) {
+    auth_webview_bridge_free(self->auth_webview_bridge);
+  }
+  self->auth_webview_bridge = auth_webview_bridge_new(window, view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -101,6 +107,10 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->auth_webview_bridge != nullptr) {
+    auth_webview_bridge_free(self->auth_webview_bridge);
+    self->auth_webview_bridge = nullptr;
+  }
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

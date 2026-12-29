@@ -1,3 +1,5 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -182,6 +184,15 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         ),
       ];
 
+  static const List<String> _gifCategories = <String>[
+    'Trending',
+    'Reactions',
+    'Animals',
+    'Celebration',
+    'Love',
+    'Work',
+  ];
+
   static Iterable<(String, String)> get emojiAutocompleteCatalog =>
       _emojiSections.expand((section) => section.$2);
 
@@ -189,6 +200,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final List<_PickerEntry> _favorites = <_PickerEntry>[];
+  final Map<String, YapinGif> _gifCategoryPreviews = <String, YapinGif>{};
   List<YapinSticker> _stickers = const <YapinSticker>[];
   List<YapinGif> _gifs = const <YapinGif>[];
   Timer? _searchDebounce;
@@ -207,10 +219,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     _loadFavorites();
     if (_tab == MediaPickerTab.stickers) _loadStickers();
     if (_tab == MediaPickerTab.gifs) {
-      // Start with a useful feed as soon as the picker opens. Klipy requires
-      // a non-empty query, so use the first popular phrase as the default.
-      _searchController.text = 'happy';
-      _searchGifs('happy', immediate: true);
+      unawaited(_loadGifCategoryPreviews());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _searchFocus.requestFocus();
       });
@@ -236,9 +245,28 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     if (tab == MediaPickerTab.stickers) _loadStickers();
     if (tab == MediaPickerTab.gifs) {
       _searchFocus.requestFocus();
-      _searchController.text = 'happy';
-      _searchGifs('happy', immediate: true);
+      unawaited(_loadGifCategoryPreviews());
     }
+  }
+
+  Future<void> _loadGifCategoryPreviews() async {
+    final missing = _gifCategories
+        .where((category) => !_gifCategoryPreviews.containsKey(category))
+        .toList();
+    await Future.wait(
+      missing.map((category) async {
+        try {
+          final gifs = await widget.onSearchGifs(
+            category == 'Trending' ? 'trending' : category,
+          );
+          if (mounted && gifs.isNotEmpty) {
+            setState(() => _gifCategoryPreviews[category] = gifs.first);
+          }
+        } on Object {
+          // Category cards remain selectable when preview lookup is unavailable.
+        }
+      }),
+    );
   }
 
   Future<void> _loadFavorites() async {
@@ -454,23 +482,11 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       MediaPickerTab.emojis => 'Search emojis',
     };
 
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: colors.surfaceElevated,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.borderStrong),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.42),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Column(
+    return PikoPopoverSurface(
+      padding: EdgeInsets.zero,
+      borderRadius: 16,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
           children: <Widget>[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
@@ -494,7 +510,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                         ),
                       const Spacer(),
                       PikoIconButton(
-                        icon: Icons.close_rounded,
+                        icon: LucideIcons.x,
                         tooltip: 'Close picker',
                         size: 30,
                         iconSize: 17,
@@ -503,41 +519,25 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    height: 42,
-                    child: TextField(
-                      controller: _searchController,
-                      focusNode: _searchFocus,
-                      onChanged: _onSearchChanged,
-                      style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: tabLabel,
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          size: 19,
-                          color: colors.textMuted,
-                        ),
-                        filled: true,
-                        fillColor: colors.composerBg,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: colors.borderStrong),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: colors.borderStrong),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: colors.accent),
-                        ),
-                      ),
-                    ),
+                  PikoInput(
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    hintText: tabLabel,
+                    prefixIcon: LucideIcons.search,
+                    fillColor: colors.composerBg,
+                    onChanged: _onSearchChanged,
+                    suffix: _searchController.text.isNotEmpty
+                        ? PikoIconButton(
+                            icon: LucideIcons.x,
+                            tooltip: 'Clear search',
+                            size: 24,
+                            iconSize: 14,
+                            onPressed: () {
+                              _searchController.clear();
+                              _onSearchChanged('');
+                            },
+                          )
+                        : null,
                   ),
                 ],
               ),
@@ -569,7 +569,6 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                 ),
               ),
           ],
-        ),
       ),
     );
   }
@@ -658,20 +657,6 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         query.trim().isEmpty &&
         _gifs.isEmpty &&
         !_gifLoading) {
-      const suggestions = <String>[
-        'happy',
-        'lol',
-        'love',
-        'thank you',
-        'excited',
-        'yes',
-        'no',
-        'sorry',
-        'hugs',
-        'good morning',
-        'clapping',
-        'good night',
-      ];
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         child: Column(
@@ -687,7 +672,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
             ),
             const SizedBox(height: 5),
             Text(
-              'Search Klipy or start with a popular phrase.',
+              'Choose a category or search for a GIF.',
               style: TextStyle(color: colors.textMuted, fontSize: 12),
             ),
             const SizedBox(height: 14),
@@ -698,12 +683,16 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                 crossAxisSpacing: 10,
                 childAspectRatio: 2.45,
                 children: <Widget>[
-                  for (final suggestion in suggestions)
+                  for (final suggestion in _gifCategories)
                     _SuggestionTile(
                       label: suggestion,
+                      imageUrl: _gifCategoryPreviews[suggestion]?.previewUrl,
                       onTap: () {
-                        _searchController.text = suggestion;
-                        _onSearchChanged(suggestion);
+                        final query = suggestion == 'Trending'
+                            ? 'trending'
+                            : suggestion;
+                        _searchController.text = query;
+                        _onSearchChanged(query);
                       },
                     ),
                 ],
@@ -715,15 +704,11 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     }
 
     if (_gifLoading || (_tab == MediaPickerTab.stickers && _stickersLoading)) {
-      return Center(
-        child: CircularProgressIndicator(strokeWidth: 2, color: colors.accent),
-      );
+      return const Center(child: PikoSpinner());
     }
     if (_gifError != null) return _EmptyPickerState(message: _gifError!);
     if (_tab == MediaPickerTab.favorites && !_favoritesLoaded) {
-      return Center(
-        child: CircularProgressIndicator(strokeWidth: 2, color: colors.accent),
-      );
+      return const Center(child: PikoSpinner());
     }
     if (entries.isEmpty) {
       final message = switch (_tab) {
@@ -918,7 +903,7 @@ class _PickerTileState extends State<_PickerTile> {
                             )
                           : widget.entry.imageUrl == null
                           ? Icon(
-                              Icons.image_not_supported_outlined,
+                              LucideIcons.imageOff,
                               size: 22,
                               color: colors.textMuted,
                             )
@@ -930,7 +915,7 @@ class _PickerTileState extends State<_PickerTile> {
                               cacheHeight: isGif ? 300 : 192,
                               fit: BoxFit.contain,
                               errorBuilder: (_, _, _) => Icon(
-                                Icons.broken_image_outlined,
+                                LucideIcons.imageOff,
                                 size: 22,
                                 color: colors.textMuted,
                               ),
@@ -945,22 +930,23 @@ class _PickerTileState extends State<_PickerTile> {
             Positioned(
               top: 1,
               right: 1,
-              child: Material(
-                color: colors.surfaceElevated,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: widget.onToggleFavorite,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      widget.favorite
-                          ? Icons.star_rounded
-                          : Icons.star_outline_rounded,
-                      size: 15,
-                      color: widget.favorite
-                          ? colors.accent
-                          : colors.textSecondary,
+              child: PikoTooltip(
+                label: widget.favorite ? 'Remove favorite' : 'Add favorite',
+                child: Material(
+                  color: colors.surfaceElevated,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: widget.onToggleFavorite,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        LucideIcons.star,
+                        size: 15,
+                        color: widget.favorite
+                            ? colors.accent
+                            : colors.textSecondary,
+                      ),
                     ),
                   ),
                 ),
@@ -997,10 +983,15 @@ class _PickerTileState extends State<_PickerTile> {
 }
 
 class _SuggestionTile extends StatefulWidget {
-  const _SuggestionTile({required this.label, required this.onTap});
+  const _SuggestionTile({
+    required this.label,
+    required this.onTap,
+    this.imageUrl,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final String? imageUrl;
 
   @override
   State<_SuggestionTile> createState() => _SuggestionTileState();
@@ -1022,15 +1013,38 @@ class _SuggestionTileState extends State<_SuggestionTile> {
         child: InkWell(
           onTap: widget.onTap,
           borderRadius: BorderRadius.circular(9),
-          child: Center(
-            child: Text(
-              widget.label,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              if (widget.imageUrl != null)
+                Image.network(
+                  widget.imageUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[
+                      Colors.black.withValues(alpha: .1),
+                      Colors.black.withValues(alpha: .72),
+                    ],
+                  ),
+                ),
               ),
-            ),
+              Center(
+                child: Text(
+                  widget.label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

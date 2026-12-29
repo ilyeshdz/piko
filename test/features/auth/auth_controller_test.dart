@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -8,6 +9,7 @@ import 'package:piko/core/auth/session_models.dart';
 import 'package:piko/core/auth/session_storage.dart';
 import 'package:piko/core/auth/yapin_auth_client.dart';
 import 'package:piko/core/auth/yapper_storage_codec.dart';
+import 'package:piko/core/platform/native_browser_bridge.dart';
 import 'package:piko/features/auth/auth_controller.dart';
 
 String _jwt(String sub, {String aal = 'aal1', int exp = 2000000000}) {
@@ -180,4 +182,130 @@ void main() {
     expect(container.read(authControllerProvider).status, AuthStatus.demo);
     expect(container.read(authControllerProvider).isSignedIn, isTrue);
   });
+
+  test('signInWithWebView persists valid session and authenticates', () async {
+    final session = YapinSession(
+      accessToken: _jwt('u-webview'),
+      refreshToken: 'ref-webview',
+      expiresAt: now.add(const Duration(hours: 1)),
+      user: const YapinUser(id: 'u-webview', email: 'wv@yapin.gg'),
+    );
+    final storage = InMemorySessionStorage();
+    final bridge = _FakeBrowserBridge(result: session);
+    final container = ProviderContainer(
+      overrides: [
+        sessionStorageProvider.overrideWithValue(storage),
+        nativeBrowserBridgeProvider.overrideWithValue(bridge),
+        authClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(authControllerProvider.notifier).signInWithWebView();
+
+    final state = container.read(authControllerProvider);
+    expect(state.status, AuthStatus.authenticated);
+    expect(state.session?.user.id, 'u-webview');
+    expect((await storage.readSession())?.user.id, 'u-webview');
+  });
+
+  test('signInWithWebView returns cleanly without error on cancel', () async {
+    final storage = InMemorySessionStorage();
+    final bridge = _FakeBrowserBridge(result: null);
+    final container = ProviderContainer(
+      overrides: [
+        sessionStorageProvider.overrideWithValue(storage),
+        nativeBrowserBridgeProvider.overrideWithValue(bridge),
+        authClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(authControllerProvider.notifier).signInWithWebView();
+
+    final state = container.read(authControllerProvider);
+    expect(state.status, AuthStatus.unauthenticated);
+    expect(state.errorMessage, isNull);
+  });
+
+  test('signInWithWebView surfaces AuthWindowException message', () async {
+    final storage = InMemorySessionStorage();
+    final bridge = _FakeBrowserBridge(
+      error: const AuthWindowException(
+        'WebView2 is required.',
+        code: 'webview_unavailable',
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        sessionStorageProvider.overrideWithValue(storage),
+        nativeBrowserBridgeProvider.overrideWithValue(bridge),
+        authClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(authControllerProvider.notifier).signInWithWebView();
+
+    final state = container.read(authControllerProvider);
+    expect(state.status, AuthStatus.unauthenticated);
+    expect(state.errorMessage, 'WebView2 is required.');
+  });
+
+  test('cancelSignIn closes auth window and clears authenticating state', () async {
+    final pending = Completer<YapinSession?>();
+    final bridge = _FakeBrowserBridge(completer: pending);
+    final container = ProviderContainer(
+      overrides: [
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        nativeBrowserBridgeProvider.overrideWithValue(bridge),
+        authClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final signInFuture =
+        container.read(authControllerProvider.notifier).signInWithWebView();
+    expect(
+      container.read(authControllerProvider).status,
+      AuthStatus.authenticating,
+    );
+
+    await container.read(authControllerProvider.notifier).cancelSignIn();
+    await signInFuture;
+
+    expect(bridge.closeCalls, 1);
+    final state = container.read(authControllerProvider);
+    expect(state.status, AuthStatus.unauthenticated);
+    expect(state.errorMessage, isNull);
+  });
+}
+
+class _FakeBrowserBridge extends NativeBrowserBridge {
+  _FakeBrowserBridge({this.result, this.error, this.completer});
+
+  final YapinSession? result;
+  final Object? error;
+  final Completer<YapinSession?>? completer;
+  int closeCalls = 0;
+
+  @override
+  Future<YapinSession?> signInWithAuthWindow({
+    String url = 'https://www.yapin.gg/?auth=in',
+    String title = "Sign in to Yapin' — Piko",
+    DateTime Function()? clock,
+  }) async {
+    if (completer != null) return completer!.future;
+    if (error != null) throw error!;
+    return result;
+  }
+
+  @override
+  Future<void> closeAuthWindow() async {
+    closeCalls++;
+    final pending = completer;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(null);
+    }
+  }
 }

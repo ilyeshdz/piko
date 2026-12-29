@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models/channel.dart';
@@ -117,10 +118,7 @@ class PikoRolePill extends StatelessWidget {
           Container(
             width: 8,
             height: 8,
-            decoration: BoxDecoration(
-              color: dotColor,
-              shape: BoxShape.circle,
-            ),
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           const SizedBox(width: 6),
           Text(
@@ -207,7 +205,7 @@ class PikoPlusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return PikoBadgePill(
       label: 'PLUS',
-      icon: Icons.auto_awesome_rounded,
+      icon: LucideIcons.sparkles,
       gradient: const LinearGradient(
         colors: <Color>[Color(0xFFFB6C5B), Color(0xFF9B5CF6)],
         begin: Alignment.centerLeft,
@@ -288,9 +286,9 @@ class PartnerHomeBadge extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
-          Icon(Icons.verified_rounded, size: size, color: Colors.white),
+          Icon(LucideIcons.verified, size: size, color: Colors.white),
           Icon(
-            Icons.home_rounded,
+            LucideIcons.home,
             size: size * 0.56,
             color: const Color(0xFF1A1D24),
           ),
@@ -318,26 +316,26 @@ class PikoChannelIcon extends StatelessWidget {
   final Color? color;
 
   static IconData iconFor(YapinChannel channel, {bool isRules = false}) {
-    if (channel.isDm) return Icons.alternate_email_rounded;
+    if (channel.isDm) return LucideIcons.atSign;
     final lowerName = (channel.name ?? '').toLowerCase();
     if (isRules || lowerName == 'rules' || lowerName == 'rules-and-info') {
-      return Icons.gavel_rounded;
+      return LucideIcons.gavel;
     }
     if (channel.isVoice) {
-      return channel.stage ? Icons.podcasts_rounded : Icons.volume_up_rounded;
+      return channel.stage ? LucideIcons.radio : LucideIcons.volume2;
     }
-    if (channel.isForum) return Icons.forum_outlined;
-    if (channel.isThread) return Icons.subdirectory_arrow_right_rounded;
-    if (channel.isTicket) return Icons.confirmation_number_outlined;
+    if (channel.isForum) return LucideIcons.messagesSquare;
+    if (channel.isThread) return LucideIcons.cornerDownRight;
+    if (channel.isTicket) return LucideIcons.ticket;
     if (lowerName == 'announcements' ||
         lowerName == 'announcement' ||
         lowerName == 'updates' ||
         lowerName == 'news') {
-      return Icons.campaign_rounded;
+      return LucideIcons.megaphone;
     }
-    if (channel.readOnly) return Icons.menu_book_outlined;
-    if (channel.isPrivate) return Icons.lock_outline_rounded;
-    return Icons.tag_rounded;
+    if (channel.readOnly) return LucideIcons.bookOpen;
+    if (channel.isPrivate) return LucideIcons.lock;
+    return LucideIcons.tag;
   }
 
   @override

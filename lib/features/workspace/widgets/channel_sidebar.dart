@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -47,7 +48,8 @@ class ChannelSidebar extends StatefulWidget {
     String serverId, {
     required String name,
     required String description,
-  }) onUpdateServerInfo;
+  })
+  onUpdateServerInfo;
 
   @override
   State<ChannelSidebar> createState() => _ChannelSidebarState();
@@ -68,7 +70,10 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         border: Border(right: BorderSide(color: colors.border)),
       ),
       child: switch (state.navSection) {
-        WorkspaceNavSection.server => _buildServerView(context, state.activeServer),
+        WorkspaceNavSection.server => _buildServerView(
+          context,
+          state.activeServer,
+        ),
         WorkspaceNavSection.dms => _buildDmsView(context),
         WorkspaceNavSection.favorites => _buildFavoritesView(context),
       },
@@ -91,15 +96,13 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       entries: <PikoMenuEntry>[
         PikoMenuEntry(
           label: 'Invite to Server',
-          icon: Icons.person_add_alt_1_outlined,
-          onTap: () => InviteServerDialog.show(
-            context: context,
-            server: server,
-          ),
+          icon: LucideIcons.userPlus,
+          onTap: () =>
+              InviteServerDialog.show(context: context, server: server),
         ),
         PikoMenuEntry(
           label: 'Mark Server as Read',
-          icon: Icons.done_all_rounded,
+          icon: LucideIcons.listChecks,
           onTap: () => widget.onMarkServerRead(server.id),
         ),
         const PikoMenuEntry.divider(),
@@ -110,32 +113,28 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         ),
         PikoMenuEntry(
           label: isMuted ? 'Unmute Server' : 'Mute Server',
-          icon: isMuted
-              ? Icons.notifications_active_outlined
-              : Icons.notifications_off_outlined,
+          icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
           onTap: () => widget.onToggleServerMuted(server.id),
         ),
         if (canManage) ...<PikoMenuEntry>[
           const PikoMenuEntry.divider(),
           PikoMenuEntry(
             label: 'Server Settings',
-            icon: Icons.settings_outlined,
-            onTap: () => ServerSettingsDialog.show(
-              context: context,
-              server: server,
-            ),
+            icon: LucideIcons.settings,
+            onTap: () =>
+                ServerSettingsDialog.show(context: context, server: server),
           ),
         ],
         const PikoMenuEntry.divider(),
         PikoMenuEntry(
           label: 'Copy Server ID',
-          icon: Icons.badge_outlined,
+          icon: LucideIcons.badge,
           onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
         ),
         if (!isOwner)
           PikoMenuEntry(
             label: 'Leave Server',
-            icon: Icons.logout_rounded,
+            icon: LucideIcons.logOut,
             isDanger: true,
             onTap: () => widget.onLeaveServer(server.id),
           ),
@@ -158,25 +157,23 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       entries: <PikoMenuEntry>[
         PikoMenuEntry(
           label: 'Mark as read',
-          icon: Icons.done_all_rounded,
+          icon: LucideIcons.listChecks,
           onTap: () => widget.onMarkChannelRead(channel.id),
         ),
         PikoMenuEntry(
           label: isFav ? 'Remove from Favorites' : 'Add to Favorites',
-          icon: isFav ? Icons.star_rounded : Icons.star_border_rounded,
+          icon: isFav ? LucideIcons.star : LucideIcons.star,
           onTap: () => widget.onToggleFavorite(channel.id),
         ),
         PikoMenuEntry(
           label: isMuted ? 'Unmute channel' : 'Mute channel',
-          icon: isMuted
-              ? Icons.notifications_active_outlined
-              : Icons.notifications_off_outlined,
+          icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
           onTap: () => widget.onToggleChannelMuted(channel.id),
         ),
         const PikoMenuEntry.divider(),
         PikoMenuEntry(
           label: 'Copy channel ID',
-          icon: Icons.badge_outlined,
+          icon: LucideIcons.badge,
           onTap: () => Clipboard.setData(ClipboardData(text: channel.id)),
         ),
       ],
@@ -224,7 +221,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
           child: PikoInput(
             hintText: 'Find a conversation',
-            prefixIcon: Icons.search_rounded,
+            prefixIcon: LucideIcons.search,
             onChanged: widget.onFilterChanged,
           ),
         ),
@@ -237,7 +234,10 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
                   itemCount: dms.length,
                   itemBuilder: (context, index) {
                     final channel = dms[index];
@@ -263,7 +263,8 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                           widget.state.unreadByChannel[channel.id] ?? 0,
                       isVoice: false,
                       leading: PikoAvatar(
-                        initials: otherProfile?.initials ??
+                        initials:
+                            otherProfile?.initials ??
                             (title.isNotEmpty ? title[0].toUpperCase() : '?'),
                         imageUrl: YapinMediaUrlBuilder.resolve(
                           'avatars',
@@ -303,7 +304,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           ),
           child: Row(
             children: <Widget>[
-              Icon(Icons.star_rounded, size: 17, color: colors.idle),
+              Icon(LucideIcons.star, size: 17, color: colors.idle),
               const SizedBox(width: 7),
               Text(
                 'Favorites',
@@ -333,12 +334,16 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
                   itemCount: favs.length,
                   itemBuilder: (context, index) {
                     final channel = favs[index];
-                    final serverLabel =
-                        widget.state.serverNameFor(channel.serverId);
+                    final serverLabel = widget.state.serverNameFor(
+                      channel.serverId,
+                    );
                     final title = channel.resolveTitle(
                       widget.state.currentUserId,
                       widget.state.profiles,
@@ -350,8 +355,8 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                       unreadCount:
                           widget.state.unreadByChannel[channel.id] ?? 0,
                       isVoice: channel.isVoice,
-                      leading: Icon(
-                        channel.isDm ? Icons.alternate_email : Icons.tag,
+                      leading: PikoChannelIcon(
+                        channel: channel,
                         size: 16,
                         color: colors.idle,
                       ),
@@ -371,8 +376,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           !widget.state.mutedChannelIds.contains(c.id);
     }).toList();
     final categories = widget.state.categoriesForServer(serverId);
-    final uncategorized =
-        channels.where((c) => c.categoryId == null).toList();
+    final uncategorized = channels.where((c) => c.categoryId == null).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
@@ -381,8 +385,9 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         for (final cat in categories) ...<Widget>[
           Builder(
             builder: (context) {
-              final catChannels =
-                  channels.where((c) => c.categoryId == cat.id).toList();
+              final catChannels = channels
+                  .where((c) => c.categoryId == cat.id)
+                  .toList();
               if (catChannels.isEmpty) return const SizedBox.shrink();
               final collapsed = _collapsedCategories.contains(cat.id);
               return Column(
@@ -416,8 +421,8 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                           ),
                           Icon(
                             collapsed
-                                ? Icons.chevron_right
-                                : Icons.expand_more,
+                                ? LucideIcons.chevronRight
+                                : LucideIcons.chevronDown,
                             size: 14,
                             color: colors.textMuted,
                           ),
@@ -468,10 +473,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
 }
 
 class _ServerBannerHeader extends StatelessWidget {
-  const _ServerBannerHeader({
-    required this.server,
-    required this.onOpenMenu,
-  });
+  const _ServerBannerHeader({required this.server, required this.onOpenMenu});
 
   final YapinServer server;
   final ValueChanged<Offset> onOpenMenu;
@@ -479,8 +481,10 @@ class _ServerBannerHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final bannerUrl =
-        YapinMediaUrlBuilder.resolve('banners', server.bannerPath);
+    final bannerUrl = YapinMediaUrlBuilder.resolve(
+      'banners',
+      server.bannerPath,
+    );
 
     final headerRow = MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -507,8 +511,9 @@ class _ServerBannerHeader extends StatelessWidget {
                   child: Text(
                     server.name,
                     style: TextStyle(
-                      color:
-                          bannerUrl != null ? Colors.white : colors.textPrimary,
+                      color: bannerUrl != null
+                          ? Colors.white
+                          : colors.textPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                       shadows: bannerUrl != null
@@ -525,10 +530,11 @@ class _ServerBannerHeader extends StatelessWidget {
                   ),
                 ),
                 Icon(
-                  Icons.keyboard_arrow_down_rounded,
+                  LucideIcons.chevronDown,
                   size: 18,
-                  color:
-                      bannerUrl != null ? Colors.white : colors.textSecondary,
+                  color: bannerUrl != null
+                      ? Colors.white
+                      : colors.textSecondary,
                 ),
               ],
             ),
@@ -567,18 +573,12 @@ class _ServerBannerHeader extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: <Color>[
-                  Color(0x8C000000),
-                  Color(0x00000000),
-                ],
+                colors: <Color>[Color(0x8C000000), Color(0x00000000)],
                 stops: <double>[0.0, 0.62],
               ),
             ),
           ),
-          Align(
-            alignment: Alignment.topCenter,
-            child: headerRow,
-          ),
+          Align(alignment: Alignment.topCenter, child: headerRow),
         ],
       ),
     );
@@ -659,10 +659,9 @@ class _ChannelRowState extends State<_ChannelRow> {
                           nameStyle: widget.nameStyle,
                           fallbackColor: fg,
                           fontSize: 13.5,
-                          fontWeight:
-                              widget.selected || widget.unreadCount > 0
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
+                          fontWeight: widget.selected || widget.unreadCount > 0
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                           hoverUnderline: true,
                         )
                       else
@@ -673,8 +672,8 @@ class _ChannelRowState extends State<_ChannelRow> {
                             fontSize: 13.5,
                             fontWeight:
                                 widget.selected || widget.unreadCount > 0
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
+                                ? FontWeight.w600
+                                : FontWeight.w400,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -691,14 +690,14 @@ class _ChannelRowState extends State<_ChannelRow> {
                   ),
                 ),
                 if (widget.isVoice)
-                  Text(
-                    'SOON',
-                    style: TextStyle(
-                      color: colors.textMuted,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.3,
-                    ),
+                  PikoBadgePill(
+                    label: 'SOON',
+                    backgroundColor: colors.composerBg,
+                    foregroundColor: colors.textMuted,
+                    borderColor: colors.border,
+                    compact: true,
+                    fontSize: 9,
+                    letterSpacing: 0.3,
                   )
                 else if (widget.unreadCount > 0)
                   PikoUnreadBadge(count: widget.unreadCount),

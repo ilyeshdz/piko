@@ -1,3 +1,5 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -62,21 +64,58 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     if (event is! KeyDownEvent || !mounted) return false;
 
     final key = event.logicalKey;
+    final keybindOverrides = ref
+        .read(settingsControllerProvider)
+        .keybindOverrides;
+    LogicalKeyboardKey keyFor(String id, LogicalKeyboardKey fallback) =>
+        LogicalKeyboardKey.findKeyByKeyId(
+          keybindOverrides[id] ?? fallback.keyId,
+        ) ??
+        fallback;
     final registry = KeybindRegistry(<PikoKeybind>[
-      PikoKeybind(category: KeybindCategory.navigation, key: LogicalKeyboardKey.keyK,
-          primary: true, action: () => unawaited(_toggleQuickSwitcher())),
-      PikoKeybind(category: KeybindCategory.application, key: LogicalKeyboardKey.comma,
-          primary: true, action: () => unawaited(_toggleSettings())),
-      PikoKeybind(category: KeybindCategory.voice, key: LogicalKeyboardKey.keyM,
-          primary: true, shift: true, action: () => ref.read(settingsControllerProvider.notifier).toggleMicMuted()),
-      PikoKeybind(category: KeybindCategory.voice, key: LogicalKeyboardKey.keyD,
-          primary: true, shift: true, action: () => ref.read(settingsControllerProvider.notifier).toggleDeafened()),
+      PikoKeybind(
+        category: KeybindCategory.navigation,
+        key: keyFor('quickSwitcher', LogicalKeyboardKey.keyK),
+        primary: true,
+        action: () => unawaited(_toggleQuickSwitcher()),
+      ),
+      PikoKeybind(
+        category: KeybindCategory.application,
+        key: keyFor('settings', LogicalKeyboardKey.comma),
+        primary: true,
+        action: () => unawaited(_toggleSettings()),
+      ),
+      PikoKeybind(
+        category: KeybindCategory.voice,
+        key: keyFor('mute', LogicalKeyboardKey.keyM),
+        primary: true,
+        shift: true,
+        action: () =>
+            ref.read(settingsControllerProvider.notifier).toggleMicMuted(),
+      ),
+      PikoKeybind(
+        category: KeybindCategory.voice,
+        key: keyFor('deafen', LogicalKeyboardKey.keyD),
+        primary: true,
+        shift: true,
+        action: () =>
+            ref.read(settingsControllerProvider.notifier).toggleDeafened(),
+      ),
       if (!_isQuickSwitcherOpen && !_isSettingsOpen)
-        PikoKeybind(category: KeybindCategory.voice, key: LogicalKeyboardKey.keyV,
-            primary: true, alt: true, action: () => _voiceShortcutTrigger.value++),
+        PikoKeybind(
+          category: KeybindCategory.voice,
+          key: keyFor('voiceRecording', LogicalKeyboardKey.keyV),
+          primary: true,
+          alt: true,
+          action: () => _voiceShortcutTrigger.value++,
+        ),
       if (!_isQuickSwitcherOpen && !_isSettingsOpen)
-        PikoKeybind(category: KeybindCategory.navigation, key: LogicalKeyboardKey.keyF,
-            primary: true, action: _searchFocusNode.requestFocus),
+        PikoKeybind(
+          category: KeybindCategory.navigation,
+          key: keyFor('search', LogicalKeyboardKey.keyF),
+          primary: true,
+          action: _searchFocusNode.requestFocus,
+        ),
     ]);
     if (registry.handle(event)) return true;
     final primary = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
@@ -85,7 +124,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final alt = HardwareKeyboard.instance.isAltPressed;
 
-    if (primary && !shift && !alt && !_isQuickSwitcherOpen && !_isSettingsOpen) {
+    if (primary &&
+        !shift &&
+        !alt &&
+        !_isQuickSwitcherOpen &&
+        !_isSettingsOpen) {
       const digits = <LogicalKeyboardKey>[
         LogicalKeyboardKey.digit1,
         LogicalKeyboardKey.digit2,
@@ -186,7 +229,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       final outranks = state.outranksMember(serverId, targetUserId);
       final serverRoles = state.rolesByServer[serverId] ?? const [];
       final assignedIds =
-          state.memberRolesByServer[serverId]?[targetUserId] ?? const <String>[];
+          state.memberRolesByServer[serverId]?[targetUserId] ??
+          const <String>[];
 
       if (!isSelf &&
           outranks &&
@@ -195,7 +239,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         entries.add(
           PikoMenuEntry(
             label: 'Roles',
-            icon: Icons.shield_outlined,
+            icon: LucideIcons.shield,
             hasSubmenu: true,
             submenuEntries: <PikoMenuEntry>[
               for (final role in serverRoles)
@@ -218,7 +262,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         entries.add(
           PikoMenuEntry(
             label: 'Change nickname',
-            icon: Icons.edit_outlined,
+            icon: LucideIcons.edit,
             onTap: () => _showNicknameDialog(
               context: context,
               initial: state.memberNicknames[serverId]?[targetUserId] ?? '',
@@ -235,7 +279,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         entries.add(
           PikoMenuEntry(
             label: 'Timeout',
-            icon: Icons.timer_outlined,
+            icon: LucideIcons.timer,
             hasSubmenu: true,
             submenuEntries: <PikoMenuEntry>[
               PikoMenuEntry(
@@ -298,20 +342,18 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         entries.add(
           PikoMenuEntry(
             label: 'Kick member',
-            icon: Icons.person_remove_outlined,
+            icon: LucideIcons.userMinus,
             isDanger: true,
             onTap: () => controller.kickMember(serverId, targetUserId),
           ),
         );
       }
 
-      if (!isSelf &&
-          outranks &&
-          state.hasPermission(serverId, 'ban_members')) {
+      if (!isSelf && outranks && state.hasPermission(serverId, 'ban_members')) {
         entries.add(
           PikoMenuEntry(
             label: 'Ban member',
-            icon: Icons.gavel_rounded,
+            icon: LucideIcons.gavel,
             isDanger: true,
             onTap: () => controller.banMember(serverId, targetUserId),
           ),
@@ -444,7 +486,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            CircularProgressIndicator(color: colors.accent),
+            const PikoSpinner(size: 28),
             const SizedBox(height: 14),
             Text(
               'Loading workspace…',
@@ -462,7 +504,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Icon(Icons.cloud_off, size: 40, color: colors.danger),
+                Icon(LucideIcons.cloudOff, size: 40, color: colors.danger),
                 const SizedBox(height: 12),
                 Text(
                   "Failed to load Yapin' workspace",
@@ -499,8 +541,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       );
     } else {
       final activeCid = state.activeChannelId;
-      final isFavorite = activeCid != null &&
-          settings.favoriteChannelIds.contains(activeCid);
+      final isFavorite =
+          activeCid != null && settings.favoriteChannelIds.contains(activeCid);
 
       body = Row(
         children: <Widget>[
@@ -514,83 +556,87 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       RepaintBoundary(
                         child: ServerRail(
                           servers: state.servers,
-                        folders: state.serverFolders,
-                        openFolderIds: settings.openFolderIds,
-                        mutedServerIds: state.mutedServerIds,
-                        currentUserId: state.currentUserId,
-                        navSection: state.navSection,
-                        activeServerId: state.activeServerId,
-                        unreadForServer: state.unreadCountForServer,
-                        unreadForDms: state.unreadCountForDms,
-                        favoriteCount: settings.favoriteChannelIds.length,
-                        isDemo: state.isDemo,
-                        onSelectDms: () => controller.selectServer(null),
-                        onSelectFavorites: controller.selectFavorites,
-                        onSelectServer: (sid) => controller.selectServer(sid),
-                        onToggleFolder: settingsCtrl.toggleFolderOpen,
-                        onMarkServerRead: controller.markServerRead,
-                        onJumpToUnread: controller.jumpToFirstUnreadInServer,
-                        onInvitePeople: (sid) {
-                          final srv = state.servers
-                              .where((s) => s.id == sid)
-                              .firstOrNull;
-                          if (srv != null) {
-                            InviteServerDialog.show(
-                              context: context,
-                              server: srv,
-                            );
-                          }
-                        },
-                        onToggleMuteServer: controller.toggleServerMuted,
-                        onAddToFolder: (
-                          sid, {
-                          String? folderId,
-                          String? newFolderName,
-                        }) =>
-                            controller.addServerToFolder(
-                          sid,
-                          folderId: folderId,
-                          newFolderName: newFolderName,
-                        ),
-                        onRemoveFromFolder: controller.removeServerFromFolder,
-                        onResetServerOrder: controller.resetServerOrder,
-                        onLeaveServer: controller.leaveServer,
+                          folders: state.serverFolders,
+                          openFolderIds: settings.openFolderIds,
+                          mutedServerIds: state.mutedServerIds,
+                          currentUserId: state.currentUserId,
+                          navSection: state.navSection,
+                          activeServerId: state.activeServerId,
+                          unreadForServer: state.unreadCountForServer,
+                          unreadForDms: state.unreadCountForDms,
+                          favoriteCount: settings.favoriteChannelIds.length,
+                          isDemo: state.isDemo,
+                          onSelectDms: () => controller.selectServer(null),
+                          onSelectFavorites: controller.selectFavorites,
+                          onSelectServer: (sid) => controller.selectServer(sid),
+                          onToggleFolder: settingsCtrl.toggleFolderOpen,
+                          onMarkServerRead: controller.markServerRead,
+                          onJumpToUnread: controller.jumpToFirstUnreadInServer,
+                          onInvitePeople: (sid) {
+                            final srv = state.servers
+                                .where((s) => s.id == sid)
+                                .firstOrNull;
+                            if (srv != null) {
+                              InviteServerDialog.show(
+                                context: context,
+                                server: srv,
+                              );
+                            }
+                          },
+                          onToggleMuteServer: controller.toggleServerMuted,
+                          onAddToFolder:
+                              (
+                                sid, {
+                                String? folderId,
+                                String? newFolderName,
+                              }) => controller.addServerToFolder(
+                                sid,
+                                folderId: folderId,
+                                newFolderName: newFolderName,
+                              ),
+                          onRemoveFromFolder: controller.removeServerFromFolder,
+                          onResetServerOrder: controller.resetServerOrder,
+                          onLeaveServer: controller.leaveServer,
                         ),
                       ),
                       Expanded(
                         child: RepaintBoundary(
                           child: ChannelSidebar(
                             state: state,
-                          favoriteChannelIds: settings.favoriteChannelIds,
-                          hideMutedChannels: state.activeServerId != null &&
-                              settings.hideMutedChannelsServerIds
-                                  .contains(state.activeServerId),
-                          onSelectChannel: (cid) => controller.selectChannel(
-                            cid,
-                            keepFavorites: state.navSection ==
-                                WorkspaceNavSection.favorites,
-                          ),
-                          onFilterChanged: controller.setChannelFilter,
-                          onToggleFavorite: settingsCtrl.toggleFavoriteChannel,
-                          onToggleChannelMuted: controller.toggleChannelMuted,
-                          onMarkChannelRead: controller.selectChannel,
-                          onMarkServerRead: controller.markServerRead,
-                          onToggleHideMutedChannels:
-                              settingsCtrl.toggleHideMutedChannels,
-                          onToggleServerMuted: controller.toggleServerMuted,
-                          onInvitePeople: (sid) =>
-                              controller.createServerInvite(sid),
-                          onLeaveServer: controller.leaveServer,
-                          onUpdateServerInfo: (
-                            sid, {
-                            required String name,
-                            required String description,
-                          }) =>
-                              controller.updateServerInfo(
-                            sid,
-                            name: name,
-                            description: description,
-                          ),
+                            favoriteChannelIds: settings.favoriteChannelIds,
+                            hideMutedChannels:
+                                state.activeServerId != null &&
+                                settings.hideMutedChannelsServerIds.contains(
+                                  state.activeServerId,
+                                ),
+                            onSelectChannel: (cid) => controller.selectChannel(
+                              cid,
+                              keepFavorites:
+                                  state.navSection ==
+                                  WorkspaceNavSection.favorites,
+                            ),
+                            onFilterChanged: controller.setChannelFilter,
+                            onToggleFavorite:
+                                settingsCtrl.toggleFavoriteChannel,
+                            onToggleChannelMuted: controller.toggleChannelMuted,
+                            onMarkChannelRead: controller.selectChannel,
+                            onMarkServerRead: controller.markServerRead,
+                            onToggleHideMutedChannels:
+                                settingsCtrl.toggleHideMutedChannels,
+                            onToggleServerMuted: controller.toggleServerMuted,
+                            onInvitePeople: (sid) =>
+                                controller.createServerInvite(sid),
+                            onLeaveServer: controller.leaveServer,
+                            onUpdateServerInfo:
+                                (
+                                  sid, {
+                                  required String name,
+                                  required String description,
+                                }) => controller.updateServerInfo(
+                                  sid,
+                                  name: name,
+                                  description: description,
+                                ),
                           ),
                         ),
                       ),
@@ -611,6 +657,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           Expanded(
             child: ChatPane(
               state: state,
+              keybindOverrides: settings.keybindOverrides,
               searchFocusNode: _searchFocusNode,
               mediaBridge: ref.read(nativeMediaBridgeProvider),
               onSendAttachment: controller.sendMessageWithAttachment,
@@ -626,21 +673,17 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                   controller.sendMessage(content, replyToId: replyToId),
               onEditMessage: (messageId, channelId, content) =>
                   controller.editMessage(
-                messageId: messageId,
-                channelId: channelId,
-                newContent: content,
-              ),
-              onDeleteMessage: (messageId, channelId) =>
-                  controller.deleteMessage(
-                messageId: messageId,
-                channelId: channelId,
-              ),
-              onTogglePin: (messageId, channelId) => controller.togglePinMessage(
-                messageId: messageId,
-                channelId: channelId,
-              ),
+                    messageId: messageId,
+                    channelId: channelId,
+                    newContent: content,
+                  ),
+              onDeleteMessage: (messageId, channelId) => controller
+                  .deleteMessage(messageId: messageId, channelId: channelId),
+              onTogglePin: (messageId, channelId) => controller
+                  .togglePinMessage(messageId: messageId, channelId: channelId),
               onSaveImage: controller.saveRemoteImage,
-              canManageMessages: state.activeChannel?.isDm == true ||
+              canManageMessages:
+                  state.activeChannel?.isDm == true ||
                   (() {
                     final sid =
                         state.activeServerId ?? state.activeChannel?.serverId;
@@ -650,10 +693,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               onRetryMessage: controller.retryMessage,
               onDiscardMessage: controller.discardFailedMessage,
               onToggleReaction: (messageId, emoji) =>
-                  controller.toggleReaction(
-                messageId: messageId,
-                emoji: emoji,
-              ),
+                  controller.toggleReaction(messageId: messageId, emoji: emoji),
               onLoadOlder: () {
                 final cid = state.activeChannelId;
                 if (cid != null) {
@@ -671,8 +711,9 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               onAuthorTap: openMemberCard,
               onChannelMentionTap: (cid) => controller.selectChannel(cid),
               onChannelMentionInfoTap: (cid, pos) {
-                final target =
-                    state.allChannels.where((c) => c.id == cid).firstOrNull;
+                final target = state.allChannels
+                    .where((c) => c.id == cid)
+                    .firstOrNull;
                 if (target == null) return;
                 final srv = state.servers
                     .where((s) => s.id == target.serverId)
@@ -694,13 +735,16 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                     .firstOrNull;
                 if (role == null) return;
                 final roleMap = state.memberRolesByServer[sid] ?? const {};
-                final members = <({
-                  String id,
-                  String name,
-                  String initials,
-                  String? avatarUrl,
-                  String? deco,
-                })>[];
+                final members =
+                    <
+                      ({
+                        String id,
+                        String name,
+                        String initials,
+                        String? avatarUrl,
+                        String? deco,
+                      })
+                    >[];
                 for (final entry in roleMap.entries) {
                   if (!entry.value.contains(rid)) continue;
                   final profile = state.profiles[entry.key];
@@ -724,6 +768,9 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                   ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
               onPressButton: controller.pressMessageButton,
               onVotePoll: controller.votePoll,
+              onCreatePoll: controller.createPoll,
+              onResolveServerTag: controller.resolveServerTag,
+              onJoinPublicServerTag: controller.joinPublicServerFromTag,
               onDismissEphemeral: controller.dismissEphemeralReplies,
               onJoinInvite: controller.joinServerByInvite,
               onRunCommand: controller.runBotCommand,
@@ -749,13 +796,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                     entries: <PikoMenuEntry>[
                       PikoMenuEntry(
                         label: 'View profile',
-                        icon: Icons.person_outline_rounded,
+                        icon: LucideIcons.userRound,
                         onTap: () => openMemberCard(userId, anchor),
                       ),
                       if (!isSelf)
                         PikoMenuEntry(
                           label: 'Message',
-                          icon: Icons.chat_bubble_outline_rounded,
+                          icon: LucideIcons.messageCircle,
                           onTap: () => controller.openDmWithUser(userId),
                         ),
                       if (modEntries.isNotEmpty) ...<PikoMenuEntry>[
@@ -765,7 +812,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       const PikoMenuEntry.divider(),
                       PikoMenuEntry(
                         label: 'Copy user ID',
-                        icon: Icons.badge_outlined,
+                        icon: LucideIcons.badge,
                         onTap: () =>
                             Clipboard.setData(ClipboardData(text: userId)),
                       ),
@@ -823,8 +870,10 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final profile = widget.state.currentProfile;
-    final avatarUrl =
-        YapinMediaUrlBuilder.resolve('avatars', profile?.avatarPath);
+    final avatarUrl = YapinMediaUrlBuilder.resolve(
+      'avatars',
+      profile?.avatarPath,
+    );
 
     return Container(
       height: 56,
@@ -853,8 +902,9 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color:
-                        _profileHovered ? colors.hoverBg : Colors.transparent,
+                    color: _profileHovered
+                        ? colors.hoverBg
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(PikoRadii.sm),
                   ),
                   child: Row(
@@ -866,8 +916,9 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
                         tint: parseHexColor(profile?.accentColor),
                         decoration: profile?.avatarDeco,
                         presenceStatus: widget.settings.presenceStatus,
-                        cutoutColor:
-                            _profileHovered ? colors.hoverBg : colors.footerBg,
+                        cutoutColor: _profileHovered
+                            ? colors.hoverBg
+                            : colors.footerBg,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -904,8 +955,8 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
           const SizedBox(width: 6),
           PikoIconButton(
             icon: widget.settings.micMuted
-                ? Icons.mic_off_rounded
-                : Icons.mic_rounded,
+                ? LucideIcons.micOff
+                : LucideIcons.mic,
             tooltip: widget.settings.micMuted
                 ? 'Unmute microphone'
                 : 'Mute microphone',
@@ -919,8 +970,8 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
           const SizedBox(width: 3),
           PikoIconButton(
             icon: widget.settings.deafened
-                ? Icons.volume_off_rounded
-                : Icons.volume_up_rounded,
+                ? LucideIcons.volumeOff
+                : LucideIcons.volume2,
             tooltip: widget.settings.deafened
                 ? 'Undeafen audio'
                 : 'Deafen audio',
@@ -933,7 +984,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
           ),
           const SizedBox(width: 3),
           PikoIconButton(
-            icon: Icons.settings_rounded,
+            icon: LucideIcons.settings,
             tooltip: 'User settings',
             shortcuts: const <String>['⌘', ','],
             tooltipDirection: PikoTooltipDirection.top,
@@ -953,61 +1004,37 @@ Future<void> _showNicknameDialog({
   required Future<String?> Function(String nickname) onSave,
 }) async {
   final controller = TextEditingController(text: initial);
-  await showDialog<void>(
+  await showPikoDialog<void>(
     context: context,
+    barrierLabel: 'Change nickname',
     barrierColor: Colors.black.withValues(alpha: 0.55),
-    builder: (dialogCtx) {
-      final colors = dialogCtx.pikoColors;
-      return Dialog(
-        backgroundColor: Colors.transparent,
-        child: PikoPopoverSurface(
-          width: 360,
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                'Change nickname',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 12),
-              PikoInput(
-                controller: controller,
-                hintText: 'Leave empty to reset nickname',
-                autofocus: true,
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: <Widget>[
-                  PikoButton(
-                    label: 'Cancel',
-                    variant: PikoButtonVariant.ghost,
-                    size: PikoButtonSize.sm,
-                    onPressed: () => Navigator.of(dialogCtx).pop(),
-                  ),
-                  const SizedBox(width: 8),
-                  PikoButton(
-                    label: 'Save',
-                    size: PikoButtonSize.sm,
-                    onPressed: () async {
-                      final text = controller.text;
-                      Navigator.of(dialogCtx).pop();
-                      await onSave(text);
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
+    builder: (dialogCtx) => PikoDialog(
+      title: 'Change nickname',
+      maxWidth: 380,
+      scrollable: false,
+      content: PikoInput(
+        controller: controller,
+        hintText: 'Leave empty to reset nickname',
+        autofocus: true,
+      ),
+      actions: <Widget>[
+        PikoButton(
+          label: 'Cancel',
+          variant: PikoButtonVariant.ghost,
+          size: PikoButtonSize.sm,
+          onPressed: () => Navigator.of(dialogCtx).pop(),
         ),
-      );
-    },
+        PikoButton(
+          label: 'Save',
+          size: PikoButtonSize.sm,
+          onPressed: () async {
+            final text = controller.text;
+            Navigator.of(dialogCtx).pop();
+            await onSave(text);
+          },
+        ),
+      ],
+    ),
   );
   controller.dispose();
 }

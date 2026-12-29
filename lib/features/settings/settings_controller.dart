@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,6 +23,8 @@ class PikoSettingsState {
     this.useHetznerProxy = true,
     this.useBinaryRealtime = false,
     this.developerMode = false,
+    this.highContrast = false,
+    this.keybindOverrides = const <String, int>{},
   });
 
   final PikoThemePreset themePreset;
@@ -39,6 +42,8 @@ class PikoSettingsState {
   final bool useHetznerProxy;
   final bool useBinaryRealtime;
   final bool developerMode;
+  final bool highContrast;
+  final Map<String, int> keybindOverrides;
 
   PikoSettingsState copyWith({
     PikoThemePreset? themePreset,
@@ -56,6 +61,8 @@ class PikoSettingsState {
     bool? useHetznerProxy,
     bool? useBinaryRealtime,
     bool? developerMode,
+    bool? highContrast,
+    Map<String, int>? keybindOverrides,
   }) {
     return PikoSettingsState(
       themePreset: themePreset ?? this.themePreset,
@@ -74,6 +81,8 @@ class PikoSettingsState {
       useHetznerProxy: useHetznerProxy ?? this.useHetznerProxy,
       useBinaryRealtime: useBinaryRealtime ?? this.useBinaryRealtime,
       developerMode: developerMode ?? this.developerMode,
+      highContrast: highContrast ?? this.highContrast,
+      keybindOverrides: keybindOverrides ?? this.keybindOverrides,
     );
   }
 }
@@ -96,6 +105,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kHetzner = 'piko.settings.useHetznerProxy';
   static const String _kBinaryRt = 'piko.settings.useBinaryRealtime';
   static const String _kDevMode = 'piko.settings.developerMode';
+  static const String _kHighContrast = 'piko.settings.highContrast';
+  static const String _kKeybinds = 'piko.settings.keybinds';
 
   SharedPreferences? _prefs;
 
@@ -136,6 +147,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
         useHetznerProxy: prefs.getBool(_kHetzner) ?? state.useHetznerProxy,
         useBinaryRealtime: prefs.getBool(_kBinaryRt) ?? state.useBinaryRealtime,
         developerMode: prefs.getBool(_kDevMode) ?? state.developerMode,
+        highContrast: prefs.getBool(_kHighContrast) ?? state.highContrast,
+        keybindOverrides: _readKeybindOverrides(prefs.getString(_kKeybinds)),
       );
     } on Object {
       // Ignore unavailable SharedPreferences (e.g. unmocked unit tests).
@@ -260,5 +273,34 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.developerMode;
     state = state.copyWith(developerMode: next);
     _save((p) => p.setBool(_kDevMode, next));
+  }
+
+  void toggleHighContrast() {
+    final next = !state.highContrast;
+    state = state.copyWith(highContrast: next);
+    _save((p) => p.setBool(_kHighContrast, next));
+  }
+
+  Map<String, int> _readKeybindOverrides(String? encoded) {
+    if (encoded == null) return state.keybindOverrides;
+    try {
+      final decoded = jsonDecode(encoded);
+      if (decoded is Map) {
+        return <String, int>{
+          for (final entry in decoded.entries)
+            if (entry.key is String && entry.value is int)
+              entry.key as String: entry.value as int,
+        };
+      }
+    } on Object {
+      // Corrupt local settings should not prevent startup.
+    }
+    return state.keybindOverrides;
+  }
+
+  void setKeybindOverride(String id, int keyId) {
+    final next = Map<String, int>.from(state.keybindOverrides)..[id] = keyId;
+    state = state.copyWith(keybindOverrides: next);
+    _save((p) => p.setString(_kKeybinds, jsonEncode(next)));
   }
 }

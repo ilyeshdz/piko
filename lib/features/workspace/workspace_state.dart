@@ -9,11 +9,7 @@ import '../../core/permissions/yapin_permissions.dart' as perms;
 import '../../core/realtime/realtime_models.dart';
 
 /// Top-level rail navigation mode.
-enum WorkspaceNavSection {
-  server,
-  dms,
-  favorites,
-}
+enum WorkspaceNavSection { server, dms, favorites }
 
 /// Immutable snapshot of the active Piko desktop workspace.
 class WorkspaceState {
@@ -54,6 +50,7 @@ class WorkspaceState {
     this.pollsByMessageId = const <String, YapinPoll>{},
     this.loadingChannels = const <String>{},
     this.loadingMembersServers = const <String>{},
+    this.memberLoadErrors = const <String>{},
     this.hasMoreByChannel = const <String, bool>{},
     this.typingByChannel = const <String, Map<String, String>>{},
     this.showMembers = true,
@@ -107,6 +104,7 @@ class WorkspaceState {
   final Map<String, YapinPoll> pollsByMessageId;
   final Set<String> loadingChannels;
   final Set<String> loadingMembersServers;
+  final Set<String> memberLoadErrors;
   final Map<String, bool> hasMoreByChannel;
   final Map<String, Map<String, String>> typingByChannel;
 
@@ -128,9 +126,9 @@ class WorkspaceState {
   }
 
   List<YapinChannel> get allChannels => <YapinChannel>[
-        ...channels,
-        ...dmChannels,
-      ];
+    ...channels,
+    ...dmChannels,
+  ];
 
   YapinChannel? get activeChannel {
     final cid = activeChannelId;
@@ -203,8 +201,7 @@ class WorkspaceState {
       if (c.serverId != serverId) return false;
       if (query.isEmpty) return true;
       return (c.name ?? '').toLowerCase().contains(query);
-    }).toList()
-      ..sort((a, b) => a.position.compareTo(b.position));
+    }).toList()..sort((a, b) => a.position.compareTo(b.position));
   }
 
   List<ChannelCategory> categoriesForServer(String serverId) {
@@ -222,10 +219,12 @@ class WorkspaceState {
       });
     if (query.isEmpty) return sorted;
     return sorted
-        .where((c) => c
-            .resolveTitle(currentUserId, profiles)
-            .toLowerCase()
-            .contains(query))
+        .where(
+          (c) => c
+              .resolveTitle(currentUserId, profiles)
+              .toLowerCase()
+              .contains(query),
+        )
         .toList();
   }
 
@@ -350,6 +349,7 @@ class WorkspaceState {
     Map<String, YapinPoll>? pollsByMessageId,
     Set<String>? loadingChannels,
     Set<String>? loadingMembersServers,
+    Set<String>? memberLoadErrors,
     Map<String, bool>? hasMoreByChannel,
     Map<String, Map<String, String>>? typingByChannel,
     bool? showMembers,
@@ -402,6 +402,7 @@ class WorkspaceState {
       loadingChannels: loadingChannels ?? this.loadingChannels,
       loadingMembersServers:
           loadingMembersServers ?? this.loadingMembersServers,
+      memberLoadErrors: memberLoadErrors ?? this.memberLoadErrors,
       hasMoreByChannel: hasMoreByChannel ?? this.hasMoreByChannel,
       typingByChannel: typingByChannel ?? this.typingByChannel,
       showMembers: showMembers ?? this.showMembers,

@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -149,10 +150,7 @@ class PikoAvatar extends StatelessWidget {
             Container(
               width: outerSize,
               height: outerSize,
-              decoration: BoxDecoration(
-                color: ring,
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: ring, shape: BoxShape.circle),
               alignment: Alignment.center,
               child: avatar,
             )
@@ -169,10 +167,7 @@ class PikoAvatar extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: colors.presenceColor(presenceStatus),
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: ring,
-                    width: dotSize >= 14 ? 3 : 2,
-                  ),
+                  border: Border.all(color: ring, width: dotSize >= 14 ? 3 : 2),
                 ),
               ),
             ),
@@ -204,10 +199,7 @@ class PikoAvatar extends StatelessWidget {
             top: radius >= 24 ? -7 : -4,
             child: Container(
               padding: EdgeInsets.all(radius >= 24 ? 2 : 1),
-              decoration: BoxDecoration(
-                color: ring,
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: ring, shape: BoxShape.circle),
               child: Icon(
                 spec.icon,
                 size: radius >= 24 ? 15 : 10,
@@ -223,7 +215,11 @@ class PikoAvatar extends StatelessWidget {
   List<Color>? _effectColors(String name) {
     switch (name) {
       case 'glow':
-        return const <Color>[Color(0xFF60A5FA), Color(0xFF818CF8), Color(0xFF60A5FA)];
+        return const <Color>[
+          Color(0xFF60A5FA),
+          Color(0xFF818CF8),
+          Color(0xFF60A5FA),
+        ];
       case 'rainbow':
         return const <Color>[
           Color(0xFFEF4444),
@@ -234,21 +230,61 @@ class PikoAvatar extends StatelessWidget {
           Color(0xFFEF4444),
         ];
       case 'fire':
-        return const <Color>[Color(0xFFEF4444), Color(0xFFF97316), Color(0xFFFACC15), Color(0xFFEF4444)];
+        return const <Color>[
+          Color(0xFFEF4444),
+          Color(0xFFF97316),
+          Color(0xFFFACC15),
+          Color(0xFFEF4444),
+        ];
       case 'ice':
-        return const <Color>[Color(0xFF06B6D4), Color(0xFFBAE6FD), Color(0xFF38BDF8), Color(0xFF06B6D4)];
+        return const <Color>[
+          Color(0xFF06B6D4),
+          Color(0xFFBAE6FD),
+          Color(0xFF38BDF8),
+          Color(0xFF06B6D4),
+        ];
       case 'gold':
-        return const <Color>[Color(0xFFF59E0B), Color(0xFFFDE68A), Color(0xFFD97706), Color(0xFFF59E0B)];
+        return const <Color>[
+          Color(0xFFF59E0B),
+          Color(0xFFFDE68A),
+          Color(0xFFD97706),
+          Color(0xFFF59E0B),
+        ];
       case 'sparkle':
-        return const <Color>[Color(0xFFF472B6), Color(0xFFFEF08A), Color(0xFFC084FC), Color(0xFFF472B6)];
+        return const <Color>[
+          Color(0xFFF472B6),
+          Color(0xFFFEF08A),
+          Color(0xFFC084FC),
+          Color(0xFFF472B6),
+        ];
       case 'galaxy':
-        return const <Color>[Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFFEC4899), Color(0xFF6366F1)];
+        return const <Color>[
+          Color(0xFF6366F1),
+          Color(0xFFA855F7),
+          Color(0xFFEC4899),
+          Color(0xFF6366F1),
+        ];
       case 'neon':
-        return const <Color>[Color(0xFF22D3EE), Color(0xFF818CF8), Color(0xFFF472B6), Color(0xFF22D3EE)];
+        return const <Color>[
+          Color(0xFF22D3EE),
+          Color(0xFF818CF8),
+          Color(0xFFF472B6),
+          Color(0xFF22D3EE),
+        ];
       case 'hearts':
-        return const <Color>[Color(0xFFFB7185), Color(0xFFF43F5E), Color(0xFFFDA4AF), Color(0xFFFB7185)];
+        return const <Color>[
+          Color(0xFFFB7185),
+          Color(0xFFF43F5E),
+          Color(0xFFFDA4AF),
+          Color(0xFFFB7185),
+        ];
       case 'toxic':
-        return const <Color>[Color(0xFF4ADE80), Color(0xFFA3E635), Color(0xFF16A34A), Color(0xFF4ADE80)];
+        return const <Color>[
+          Color(0xFF4ADE80),
+          Color(0xFFA3E635),
+          Color(0xFF16A34A),
+          Color(0xFF4ADE80),
+        ];
       default:
         return null;
     }
@@ -257,29 +293,29 @@ class PikoAvatar extends StatelessWidget {
   ({IconData icon, Color color})? _builtInDeco(String name) {
     switch (name) {
       case 'flames':
-        return (icon: Icons.local_fire_department_rounded, color: const Color(0xFFF97316));
+        return (icon: LucideIcons.flame, color: const Color(0xFFF97316));
       case 'crown':
-        return (icon: Icons.workspace_premium_rounded, color: const Color(0xFFF59E0B));
+        return (icon: LucideIcons.crown, color: const Color(0xFFF59E0B));
       case 'halo':
-        return (icon: Icons.brightness_7_rounded, color: const Color(0xFFFDE047));
+        return (icon: LucideIcons.sun, color: const Color(0xFFFDE047));
       case 'horns':
-        return (icon: Icons.whatshot_rounded, color: const Color(0xFFEF4444));
+        return (icon: LucideIcons.flame, color: const Color(0xFFEF4444));
       case 'cat':
-        return (icon: Icons.pets_rounded, color: const Color(0xFFF472B6));
+        return (icon: LucideIcons.pawPrint, color: const Color(0xFFF472B6));
       case 'wings':
-        return (icon: Icons.air_rounded, color: const Color(0xFFBAE6FD));
+        return (icon: LucideIcons.wind, color: const Color(0xFFBAE6FD));
       case 'headphones':
-        return (icon: Icons.headphones_rounded, color: const Color(0xFF818CF8));
+        return (icon: LucideIcons.headphones, color: const Color(0xFF818CF8));
       case 'laurel':
-        return (icon: Icons.eco_rounded, color: const Color(0xFF34D399));
+        return (icon: LucideIcons.leaf, color: const Color(0xFF34D399));
       case 'snow':
-        return (icon: Icons.ac_unit_rounded, color: const Color(0xFF7DD3FC));
+        return (icon: LucideIcons.snowflake, color: const Color(0xFF7DD3FC));
       case 'hearts':
-        return (icon: Icons.favorite_rounded, color: const Color(0xFFFB7185));
+        return (icon: LucideIcons.heart, color: const Color(0xFFFB7185));
       case 'stars':
-        return (icon: Icons.auto_awesome_rounded, color: const Color(0xFFFBBF24));
+        return (icon: LucideIcons.sparkles, color: const Color(0xFFFBBF24));
       case 'lightning':
-        return (icon: Icons.bolt_rounded, color: const Color(0xFFFACC15));
+        return (icon: LucideIcons.bolt, color: const Color(0xFFFACC15));
       default:
         return null;
     }

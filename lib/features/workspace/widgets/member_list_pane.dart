@@ -1,3 +1,5 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -24,9 +26,9 @@ class MemberListPane extends StatefulWidget {
   final WorkspaceState state;
   final void Function(String userId, Offset globalPosition) onMemberTap;
   final void Function(String userId, Offset globalPosition)?
-      onMemberSecondaryTap;
+  onMemberSecondaryTap;
   final Future<List<String>> Function(String serverId, String query)?
-      onSearchMembers;
+  onSearchMembers;
 
   @override
   State<MemberListPane> createState() => _MemberListPaneState();
@@ -37,6 +39,9 @@ class _MemberListPaneState extends State<MemberListPane> {
   Timer? _debounce;
   String _query = '';
   List<String> _remoteHitIds = const <String>[];
+  bool _searchLoading = false;
+  String? _searchError;
+  int _searchSerial = 0;
 
   @override
   void didUpdateWidget(covariant MemberListPane oldWidget) {
@@ -46,6 +51,9 @@ class _MemberListPaneState extends State<MemberListPane> {
       _searchController.clear();
       _query = '';
       _remoteHitIds = const <String>[];
+      _searchLoading = false;
+      _searchError = null;
+      _searchSerial++;
     }
   }
 
@@ -60,10 +68,14 @@ class _MemberListPaneState extends State<MemberListPane> {
     final trimmed = raw.trim();
     setState(() {
       _query = trimmed.toLowerCase();
+      _searchError = null;
+      _searchLoading = trimmed.length >= 2 && widget.onSearchMembers != null;
       if (trimmed.length < 2) {
         _remoteHitIds = const <String>[];
+        _searchLoading = false;
       }
     });
+    final serial = ++_searchSerial;
     _debounce?.cancel();
     final sid =
         widget.state.activeServerId ?? widget.state.activeChannel?.serverId;
@@ -71,9 +83,23 @@ class _MemberListPaneState extends State<MemberListPane> {
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 280), () async {
-      final hits = await widget.onSearchMembers!(sid, trimmed);
-      if (mounted && _query == trimmed.toLowerCase()) {
-        setState(() => _remoteHitIds = hits);
+      try {
+        final hits = await widget.onSearchMembers!(sid, trimmed);
+        if (mounted &&
+            serial == _searchSerial &&
+            _query == trimmed.toLowerCase()) {
+          setState(() => _remoteHitIds = hits);
+        }
+      } on Object {
+        if (mounted && serial == _searchSerial) {
+          setState(
+            () => _searchError = 'Member search could not load. Try again.',
+          );
+        }
+      } finally {
+        if (mounted && serial == _searchSerial) {
+          setState(() => _searchLoading = false);
+        }
       }
     });
   }
@@ -88,6 +114,8 @@ class _MemberListPaneState extends State<MemberListPane> {
         : const <String, String>{};
     final isLoading =
         serverId != null && state.loadingMembersServers.contains(serverId);
+    final loadFailed =
+        serverId != null && state.memberLoadErrors.contains(serverId);
 
     final baseIds = <String>{
       ...state.activeMemberIds,
@@ -119,8 +147,9 @@ class _MemberListPaneState extends State<MemberListPane> {
         continue;
       }
 
-      final role =
-          serverId != null ? state.primaryRoleForMember(serverId, uid) : null;
+      final role = serverId != null
+          ? state.primaryRoleForMember(serverId, uid)
+          : null;
       if (role != null) {
         roleGroups
             .putIfAbsent(
@@ -151,97 +180,113 @@ class _MemberListPaneState extends State<MemberListPane> {
               controller: _searchController,
               isDense: true,
               hintText: 'Search members',
-              prefixIcon: Icons.search_rounded,
+              prefixIcon: LucideIcons.search,
               suffix: _query.isNotEmpty
-                  ? InkWell(
-                      onTap: () {
+                  ? PikoIconButton(
+                      icon: LucideIcons.x,
+                      tooltip: 'Clear search',
+                      size: 22,
+                      iconSize: 13,
+                      onPressed: () {
                         _searchController.clear();
                         _onSearchChanged('');
                       },
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 14,
-                        color: colors.textMuted,
-                      ),
                     )
                   : null,
               onChanged: _onSearchChanged,
             ),
           ),
+          if (_searchLoading || _searchError != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Row(
+                children: <Widget>[
+                  if (_searchLoading)
+                    const PikoSpinner(size: 11, strokeWidth: 1.5),
+                  if (_searchLoading) const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      _searchError ?? 'Searching members…',
+                      style: TextStyle(
+                        color: _searchError == null
+                            ? colors.textMuted
+                            : colors.danger,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: isLoading && memberIds.isEmpty
+                ? const Center(child: PikoSpinner(size: 24))
+                : memberIds.isEmpty
                 ? Center(
-                    child: CircularProgressIndicator(
-                      color: colors.accent,
-                      strokeWidth: 2,
+                    child: Text(
+                      _searchError != null
+                          ? _searchError!
+                          : loadFailed
+                          ? 'Members could not load. Try switching servers or reconnecting.'
+                          : _query.isEmpty
+                          ? 'No members loaded'
+                          : 'No matching members',
+                      style: TextStyle(color: colors.textMuted, fontSize: 12.5),
                     ),
                   )
-                : memberIds.isEmpty
-                    ? Center(
-                        child: Text(
-                          _query.isEmpty
-                              ? 'No members loaded'
-                              : 'No matching members',
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 12.5,
-                          ),
+                : ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    children: <Widget>[
+                      _SectionHeader(label: 'Members—${memberIds.length}'),
+                      const SizedBox(height: 6),
+                      for (final group in sortedRoleGroups) ...<Widget>[
+                        _SectionHeader(
+                          label: '${group.role.name}—${group.members.length}',
+                          showRoleIcon: true,
                         ),
-                      )
-                    : ListView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        children: <Widget>[
-                          _SectionHeader(
-                            label: 'Members—${memberIds.length}',
+                        for (final uid in group.members)
+                          _buildMemberRow(
+                            uid: uid,
+                            name:
+                                nicknames[uid] ??
+                                state.profiles[uid]?.effectiveName ??
+                                (isLoading ? 'Loading member…' : 'Member'),
+                            status: state.presenceByUser[uid],
+                            roleColor: parseHexColor(group.role.color),
                           ),
-                          const SizedBox(height: 6),
-                          for (final group in sortedRoleGroups) ...<Widget>[
-                            _SectionHeader(
-                              label: '${group.role.name}—${group.members.length}',
-                              showRoleIcon: true,
-                            ),
-                            for (final uid in group.members)
-                              _buildMemberRow(
-                                uid: uid,
-                                name: nicknames[uid] ??
-                                    state.profiles[uid]?.effectiveName ??
-                                    (isLoading ? 'Loading member…' : 'Member'),
-                                status: state.presenceByUser[uid],
-                                roleColor: parseHexColor(group.role.color),
-                              ),
-                            const SizedBox(height: 12),
-                          ],
-                          if (onlineNoRole.isNotEmpty) ...<Widget>[
-                            _SectionHeader(
-                              label: 'Online—${onlineNoRole.length}',
-                            ),
-                            for (final uid in onlineNoRole)
-                              _buildMemberRow(
-                                uid: uid,
-                                name: nicknames[uid] ??
-                                    state.profiles[uid]?.effectiveName ??
-                                    (isLoading ? 'Loading member…' : 'Member'),
-                                status: state.presenceByUser[uid],
-                              ),
-                            const SizedBox(height: 12),
-                          ],
-                          if (offline.isNotEmpty) ...<Widget>[
-                            _SectionHeader(label: 'Offline—${offline.length}'),
-                            for (final uid in offline)
-                              _buildMemberRow(
-                                uid: uid,
-                                name: nicknames[uid] ??
-                                    state.profiles[uid]?.effectiveName ??
-                                    (isLoading ? 'Loading member…' : 'Member'),
-                                status: 'off',
-                                dimmed: true,
-                              ),
-                          ],
-                        ],
-                      ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (onlineNoRole.isNotEmpty) ...<Widget>[
+                        _SectionHeader(label: 'Online—${onlineNoRole.length}'),
+                        for (final uid in onlineNoRole)
+                          _buildMemberRow(
+                            uid: uid,
+                            name:
+                                nicknames[uid] ??
+                                state.profiles[uid]?.effectiveName ??
+                                (isLoading ? 'Loading member…' : 'Member'),
+                            status: state.presenceByUser[uid],
+                          ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (offline.isNotEmpty) ...<Widget>[
+                        _SectionHeader(label: 'Offline—${offline.length}'),
+                        for (final uid in offline)
+                          _buildMemberRow(
+                            uid: uid,
+                            name:
+                                nicknames[uid] ??
+                                state.profiles[uid]?.effectiveName ??
+                                (isLoading ? 'Loading member…' : 'Member'),
+                            status: 'off',
+                            dimmed: true,
+                          ),
+                      ],
+                    ],
+                  ),
           ),
         ],
       ),
@@ -274,7 +319,7 @@ class _MemberListPaneState extends State<MemberListPane> {
       onSecondaryTapDown: widget.onMemberSecondaryTap == null
           ? null
           : (details) =>
-              widget.onMemberSecondaryTap!(uid, details.globalPosition),
+                widget.onMemberSecondaryTap!(uid, details.globalPosition),
     );
   }
 }
@@ -287,10 +332,7 @@ class _RoleGroup {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.label,
-    this.showRoleIcon = false,
-  });
+  const _SectionHeader({required this.label, this.showRoleIcon = false});
 
   final String label;
   final bool showRoleIcon;
@@ -303,11 +345,7 @@ class _SectionHeader extends StatelessWidget {
       child: Row(
         children: <Widget>[
           if (showRoleIcon) ...<Widget>[
-            Icon(
-              Icons.shield_outlined,
-              size: 12,
-              color: colors.textMuted,
-            ),
+            Icon(LucideIcons.shield, size: 12, color: colors.textMuted),
             const SizedBox(width: 4),
           ],
           Expanded(

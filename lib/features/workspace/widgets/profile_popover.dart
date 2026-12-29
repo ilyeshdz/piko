@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,8 +13,18 @@ import 'message_formatters.dart';
 import 'rich_text_renderer.dart';
 
 const List<String> _monthsShort = <String>[
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 String formatMemberSince(DateTime? date) {
@@ -38,11 +49,17 @@ class _ProfileBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final c1 = parseHexColor(profile.accentColor) ?? colors.accent;
-    final c2 = parseHexColor(profile.accentColor2) ??
+    final parsedC1 = parseHexColor(profile.accentColor);
+    final c1 = parsedC1 == null || parsedC1.computeLuminance() > 0.76
+        ? colors.accent
+        : parsedC1;
+    final c2 =
+        parseHexColor(profile.accentColor2) ??
         Color.lerp(c1, Colors.black, 0.42)!;
-    final bannerUrl =
-        YapinMediaUrlBuilder.resolve('banners', profile.bannerPath);
+    final bannerUrl = YapinMediaUrlBuilder.resolve(
+      'banners',
+      profile.bannerPath,
+    );
 
     final fallback = Container(
       height: height,
@@ -88,10 +105,7 @@ class _ProfileBanner extends StatelessWidget {
 /// other profile badges. `PikoPlusBadge` is strictly rendered here (and never
 /// inline next to chat messages).
 class _ProfileBadgeStrip extends StatelessWidget {
-  const _ProfileBadgeStrip({
-    required this.profile,
-    this.compact = false,
-  });
+  const _ProfileBadgeStrip({required this.profile, this.compact = false});
 
   final YapinProfile profile;
   final bool compact;
@@ -114,7 +128,7 @@ class _ProfileBadgeStrip extends StatelessWidget {
     if (profile.isVerified) {
       chips.add(
         PikoProfileBadgeChip(
-          icon: Icons.verified_rounded,
+          icon: LucideIcons.verified,
           label: 'Verified: ${profile.verifiedAs}',
           color: const Color(0xFF38BDF8),
         ),
@@ -159,15 +173,35 @@ class _ProfileBadgeStrip extends StatelessWidget {
   ({IconData icon, String label, Color color})? _badgeSpec(String key) {
     switch (key) {
       case 'staff':
-        return (icon: Icons.shield_rounded, label: 'Staff', color: const Color(0xFF818CF8));
+        return (
+          icon: LucideIcons.shield,
+          label: 'Staff',
+          color: const Color(0xFF818CF8),
+        );
       case 'partner':
-        return (icon: Icons.home_rounded, label: 'Partner', color: const Color(0xFF60A5FA));
+        return (
+          icon: LucideIcons.home,
+          label: 'Partner',
+          color: const Color(0xFF60A5FA),
+        );
       case 'early':
-        return (icon: Icons.bolt_rounded, label: 'Early Supporter', color: const Color(0xFFFBBF24));
+        return (
+          icon: LucideIcons.bolt,
+          label: 'Early Supporter',
+          color: const Color(0xFFFBBF24),
+        );
       case 'supporter':
-        return (icon: Icons.favorite_rounded, label: 'Supporter', color: const Color(0xFFFB7185));
+        return (
+          icon: LucideIcons.heart,
+          label: 'Supporter',
+          color: const Color(0xFFFB7185),
+        );
       case 'bug_hunter':
-        return (icon: Icons.bug_report_rounded, label: 'Bug Hunter', color: const Color(0xFF34D399));
+        return (
+          icon: LucideIcons.bug,
+          label: 'Bug Hunter',
+          color: const Color(0xFF34D399),
+        );
       default:
         return null;
     }
@@ -175,10 +209,7 @@ class _ProfileBadgeStrip extends StatelessWidget {
 }
 
 class _ProfileLinksList extends StatelessWidget {
-  const _ProfileLinksList({
-    required this.links,
-    this.onLinkTap,
-  });
+  const _ProfileLinksList({required this.links, this.onLinkTap});
 
   final List<YapinProfileLink> links;
   final ValueChanged<String>? onLinkTap;
@@ -193,36 +224,80 @@ class _ProfileLinksList extends StatelessWidget {
       runSpacing: 6,
       children: <Widget>[
         for (final link in links)
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              onTap: onLinkTap == null ? null : () => onLinkTap!(link.url),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: colors.composerBg,
-                  borderRadius: BorderRadius.circular(PikoRadii.sm),
-                  border: Border.all(color: colors.borderStrong),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(Icons.link_rounded, size: 12.5, color: colors.accent),
-                    const SizedBox(width: 5),
-                    Text(
-                      link.label,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
+          PikoTooltip(
+            label: 'Open ${link.url} in your browser',
+            child: Semantics(
+              button: true,
+              label: 'Open ${link.label}, ${link.url}, in external browser',
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: onLinkTap == null ? null : () => onLinkTap!(link.url),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
-                  ],
+                    decoration: BoxDecoration(
+                      color: colors.composerBg,
+                      borderRadius: BorderRadius.circular(PikoRadii.sm),
+                      border: Border.all(color: colors.borderStrong),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _ProfileLinkIcon(url: link.url, color: colors.accent),
+                        const SizedBox(width: 5),
+                        Text(
+                          link.label,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          LucideIcons.externalLink,
+                          size: 11,
+                          color: colors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _ProfileLinkIcon extends StatelessWidget {
+  const _ProfileLinkIcon({required this.url, required this.color});
+
+  final String url;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(url);
+    final favicon = uri == null
+        ? null
+        : 'https://www.google.com/s2/favicons?domain_url=${Uri.encodeComponent(uri.origin)}&sz=64';
+    if (favicon == null) {
+      return Icon(LucideIcons.link, size: 13, color: color);
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: Image.network(
+        favicon,
+        width: 14,
+        height: 14,
+        errorBuilder: (_, _, _) =>
+            Icon(LucideIcons.link, size: 13, color: color),
+      ),
     );
   }
 }
@@ -241,13 +316,10 @@ Future<void> showSelfProfilePopover({
   ValueChanged<String>? onLinkTap,
   VoidCallback? onViewFullProfile,
 }) {
-  return showGeneralDialog<void>(
+  return showPikoPopover<void>(
     context: context,
-    barrierDismissible: true,
     barrierLabel: 'Dismiss profile',
-    barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 110),
-    pageBuilder: (dialogContext, _, _) {
+    builder: (dialogContext) {
       return Stack(
         children: <Widget>[
           Positioned(
@@ -329,8 +401,10 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
-    final avatarUrl =
-        YapinMediaUrlBuilder.resolve('avatars', profile.avatarPath);
+    final avatarUrl = YapinMediaUrlBuilder.resolve(
+      'avatars',
+      profile.avatarPath,
+    );
 
     return PikoPopoverSurface(
       width: 310,
@@ -351,7 +425,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                     top: 10,
                     right: 10,
                     child: PikoIconButton(
-                      icon: Icons.edit_outlined,
+                      icon: LucideIcons.edit,
                       tooltip: 'Edit profile',
                       color: Colors.white,
                       size: 28,
@@ -461,8 +535,9 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                             width: 10,
                             height: 10,
                             decoration: BoxDecoration(
-                              color:
-                                  colors.presenceColor(widget.presenceStatus),
+                              color: colors.presenceColor(
+                                widget.presenceStatus,
+                              ),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -497,7 +572,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                         PikoMenuEntry(
                           label: 'Switch account / Sign out',
                           leadingWidget: Icon(
-                            Icons.switch_account_outlined,
+                            LucideIcons.repeat2,
                             size: 16,
                             color: colors.textSecondary,
                           ),
@@ -506,7 +581,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                         PikoMenuEntry(
                           label: 'Copy user ID',
                           leadingWidget: Icon(
-                            Icons.badge_outlined,
+                            LucideIcons.badge,
                             size: 16,
                             color: colors.textSecondary,
                           ),
@@ -518,7 +593,7 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                   const SizedBox(height: 10),
                   PikoButton(
                     label: 'Edit profile',
-                    icon: Icons.edit_outlined,
+                    icon: LucideIcons.edit,
                     expand: true,
                     onPressed: widget.onEditProfile,
                   ),
@@ -549,20 +624,20 @@ Future<void> showMemberProfilePopover({
   ValueChanged<String>? onLinkTap,
   VoidCallback? onViewFullProfile,
 }) {
-  return showGeneralDialog<void>(
+  return showPikoPopover<void>(
     context: context,
-    barrierDismissible: true,
     barrierLabel: 'Dismiss member profile',
-    barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 110),
-    pageBuilder: (dialogContext, _, _) {
+    builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
       const width = 320.0;
       final left = anchor != null
           ? (anchor.dx - width - 16).clamp(16.0, size.width - width - 16.0)
           : (size.width - width - 252.0).clamp(16.0, size.width - width - 16.0);
       final top = anchor != null
-          ? anchor.dy.clamp(44.0, (size.height - 480.0).clamp(44.0, size.height))
+          ? anchor.dy.clamp(
+              44.0,
+              (size.height - 480.0).clamp(44.0, size.height),
+            )
           : 72.0;
 
       return Stack(
@@ -664,7 +739,7 @@ class _ClickableProfileAvatarState extends State<_ClickableProfileAvatar> {
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
-                    Icons.open_in_full_rounded,
+                    LucideIcons.maximize,
                     size: 18,
                     color: Colors.white,
                   ),
@@ -737,8 +812,10 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
-    final avatarUrl =
-        YapinMediaUrlBuilder.resolve('avatars', profile.avatarPath);
+    final avatarUrl = YapinMediaUrlBuilder.resolve(
+      'avatars',
+      profile.avatarPath,
+    );
 
     return PikoPopoverSurface(
       width: 320,
@@ -896,7 +973,7 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
                     if (widget.isSelf)
                       PikoButton(
                         label: 'Edit profile',
-                        icon: Icons.edit_outlined,
+                        icon: LucideIcons.edit,
                         expand: true,
                         onPressed: widget.onMessage,
                       )
@@ -909,7 +986,7 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
                         suffix: Padding(
                           padding: const EdgeInsets.only(right: 4),
                           child: PikoIconButton(
-                            icon: Icons.send_rounded,
+                            icon: LucideIcons.send,
                             tooltip: 'Send message',
                             color: colors.accent,
                             size: 24,
@@ -950,45 +1027,38 @@ Future<void> showFullProfileModal({
   ValueChanged<String>? onLinkTap,
   List<PikoMenuEntry> extraMenuEntries = const <PikoMenuEntry>[],
 }) {
-  return showGeneralDialog<void>(
+  return showPikoDialog<void>(
     context: context,
-    barrierDismissible: true,
     barrierLabel: 'Close profile modal',
     barrierColor: const Color(0x99000000),
-    transitionDuration: const Duration(milliseconds: 140),
-    pageBuilder: (dialogContext, _, _) {
-      return Center(
-        child: Material(
-          color: Colors.transparent,
-          child: FullProfileModal(
-            profile: profile,
-            presenceStatus: presenceStatus,
-            roles: roles,
-            isSelf: isSelf,
-            isBlocked: isBlocked,
-            profiles: profiles,
-            servers: servers,
-            channels: channels,
-            emojisById: emojisById,
-            onFetchMutuals: onFetchMutuals,
-            onMessage: () {
-              Navigator.of(dialogContext).pop();
-              onMessage();
-            },
-            onToggleBlock: onToggleBlock,
-            onSelectServer: (sid) {
-              Navigator.of(dialogContext).pop();
-              onSelectServer(sid);
-            },
-            onOpenDm: (uid) {
-              Navigator.of(dialogContext).pop();
-              onOpenDm(uid);
-            },
-            onLinkTap: onLinkTap,
-            extraMenuEntries: extraMenuEntries,
-            onClose: () => Navigator.of(dialogContext).pop(),
-          ),
-        ),
+    builder: (dialogContext) {
+      return FullProfileModal(
+        profile: profile,
+        presenceStatus: presenceStatus,
+        roles: roles,
+        isSelf: isSelf,
+        isBlocked: isBlocked,
+        profiles: profiles,
+        servers: servers,
+        channels: channels,
+        emojisById: emojisById,
+        onFetchMutuals: onFetchMutuals,
+        onMessage: () {
+          Navigator.of(dialogContext).pop();
+          onMessage();
+        },
+        onToggleBlock: onToggleBlock,
+        onSelectServer: (sid) {
+          Navigator.of(dialogContext).pop();
+          onSelectServer(sid);
+        },
+        onOpenDm: (uid) {
+          Navigator.of(dialogContext).pop();
+          onOpenDm(uid);
+        },
+        onLinkTap: onLinkTap,
+        extraMenuEntries: extraMenuEntries,
+        onClose: () => Navigator.of(dialogContext).pop(),
       );
     },
   );
@@ -1073,8 +1143,10 @@ class _FullProfileModalState extends State<FullProfileModal> {
   }
 
   void _openMoreMenu(Offset position) {
-    final avatarUrl =
-        YapinMediaUrlBuilder.resolve('avatars', widget.profile.avatarPath);
+    final avatarUrl = YapinMediaUrlBuilder.resolve(
+      'avatars',
+      widget.profile.avatarPath,
+    );
     showPikoPopoverMenu(
       context: context,
       position: position,
@@ -1082,29 +1154,27 @@ class _FullProfileModalState extends State<FullProfileModal> {
       entries: <PikoMenuEntry>[
         PikoMenuEntry(
           label: 'Copy username',
-          icon: Icons.alternate_email_rounded,
-          onTap: () => Clipboard.setData(
-            ClipboardData(text: widget.profile.handle),
-          ),
+          icon: LucideIcons.atSign,
+          onTap: () =>
+              Clipboard.setData(ClipboardData(text: widget.profile.handle)),
         ),
         PikoMenuEntry(
           label: 'Copy user ID',
-          icon: Icons.badge_outlined,
-          onTap: () => Clipboard.setData(
-            ClipboardData(text: widget.profile.id),
-          ),
+          icon: LucideIcons.badge,
+          onTap: () =>
+              Clipboard.setData(ClipboardData(text: widget.profile.id)),
         ),
         if (avatarUrl != null) ...<PikoMenuEntry>[
           const PikoMenuEntry.divider(),
           PikoMenuEntry(
             label: 'Copy avatar URL',
-            icon: Icons.link_rounded,
+            icon: LucideIcons.link,
             onTap: () => Clipboard.setData(ClipboardData(text: avatarUrl)),
           ),
           if (widget.onLinkTap != null)
             PikoMenuEntry(
               label: 'Open avatar in browser',
-              icon: Icons.open_in_new_rounded,
+              icon: LucideIcons.externalLink,
               onTap: () => widget.onLinkTap!(avatarUrl),
             ),
         ],
@@ -1116,7 +1186,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
           const PikoMenuEntry.divider(),
           PikoMenuEntry(
             label: _blocked ? 'Unblock user' : 'Block user',
-            icon: _blocked ? Icons.lock_open_rounded : Icons.block_rounded,
+            icon: _blocked ? LucideIcons.lockOpen : LucideIcons.ban,
             isDanger: !_blocked,
             onTap: () {
               setState(() => _blocked = !_blocked);
@@ -1133,26 +1203,16 @@ class _FullProfileModalState extends State<FullProfileModal> {
     final colors = context.pikoColors;
     final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
-    final avatarUrl =
-        YapinMediaUrlBuilder.resolve('avatars', profile.avatarPath);
+    final avatarUrl = YapinMediaUrlBuilder.resolve(
+      'avatars',
+      profile.avatarPath,
+    );
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 580, maxHeight: 680),
-      child: Container(
-        decoration: BoxDecoration(
-          color: colors.surfaceElevated,
-          borderRadius: BorderRadius.circular(PikoRadii.xl),
-          border: Border.all(color: bannerTint.withValues(alpha: 0.45)),
-          boxShadow: const <BoxShadow>[
-            BoxShadow(
-              color: Color(0xAA000000),
-              blurRadius: 36,
-              offset: Offset(0, 12),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
+    return PikoModalFrame(
+      maxWidth: 580,
+      maxHeight: 680,
+      borderColor: bannerTint.withValues(alpha: 0.45),
+      child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1171,7 +1231,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                       top: 12,
                       right: 12,
                       child: PikoIconButton(
-                        icon: Icons.close_rounded,
+                        icon: LucideIcons.x,
                         tooltip: 'Close',
                         color: Colors.white,
                         size: 30,
@@ -1202,15 +1262,15 @@ class _FullProfileModalState extends State<FullProfileModal> {
                           PikoButton(
                             label: widget.isSelf ? 'Edit profile' : 'Message',
                             icon: widget.isSelf
-                                ? Icons.edit_outlined
-                                : Icons.chat_bubble_rounded,
+                                ? LucideIcons.edit
+                                : LucideIcons.messageCircle,
                             size: PikoButtonSize.sm,
                             onPressed: widget.onMessage,
                           ),
                           const SizedBox(width: 8),
                           Builder(
                             builder: (btnCtx) => PikoIconButton(
-                              icon: Icons.more_horiz_rounded,
+                              icon: LucideIcons.ellipsis,
                               tooltip: 'More actions',
                               size: 32,
                               iconSize: 18,
@@ -1219,7 +1279,10 @@ class _FullProfileModalState extends State<FullProfileModal> {
                                     btnCtx.findRenderObject() as RenderBox?;
                                 final pos = box != null
                                     ? box.localToGlobal(
-                                        Offset(box.size.width - 216, box.size.height + 6),
+                                        Offset(
+                                          box.size.width - 216,
+                                          box.size.height + 6,
+                                        ),
                                       )
                                     : const Offset(400, 260);
                                 _openMoreMenu(pos);
@@ -1335,7 +1398,6 @@ class _FullProfileModalState extends State<FullProfileModal> {
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -1434,10 +1496,10 @@ class _FullProfileModalState extends State<FullProfileModal> {
         );
       case _ProfileModalTab.mutualFriends:
         if (_loadingMutuals) {
-          return Center(
+          return const Center(
             child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: CircularProgressIndicator(color: colors.accent),
+              padding: EdgeInsets.all(20),
+              child: PikoSpinner(size: 24),
             ),
           );
         }
@@ -1451,7 +1513,8 @@ class _FullProfileModalState extends State<FullProfileModal> {
           children: <Widget>[
             for (final uid in _mutuals.friendIds)
               _MutualFriendRow(
-                profile: widget.profiles[uid] ??
+                profile:
+                    widget.profiles[uid] ??
                     YapinProfile(id: uid, username: uid),
                 onTap: () => widget.onOpenDm(uid),
               ),
@@ -1459,10 +1522,10 @@ class _FullProfileModalState extends State<FullProfileModal> {
         );
       case _ProfileModalTab.mutualServers:
         if (_loadingMutuals) {
-          return Center(
+          return const Center(
             child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: CircularProgressIndicator(color: colors.accent),
+              padding: EdgeInsets.all(20),
+              child: PikoSpinner(size: 24),
             ),
           );
         }
@@ -1551,8 +1614,10 @@ class _MutualFriendRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final avatarUrl =
-        YapinMediaUrlBuilder.resolve('avatars', profile.avatarPath);
+    final avatarUrl = YapinMediaUrlBuilder.resolve(
+      'avatars',
+      profile.avatarPath,
+    );
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(PikoRadii.sm),
@@ -1605,32 +1670,13 @@ class _MutualServerRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
         child: Row(
           children: <Widget>[
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: colors.composerBg,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              clipBehavior: Clip.antiAlias,
-              alignment: Alignment.center,
-              child: iconUrl != null
-                  ? Image.network(
-                      iconUrl,
-                      fit: BoxFit.cover,
-                      width: 32,
-                      height: 32,
-                      cacheWidth: 64,
-                      cacheHeight: 64,
-                    )
-                  : Text(
-                      server.initials,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+            PikoServerIcon(
+              initials: server.initials,
+              imageUrl: iconUrl,
+              size: 32,
+              borderRadius: 9,
+              fontSize: 12,
+              backgroundColor: colors.composerBg,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1644,7 +1690,7 @@ class _MutualServerRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            Icon(Icons.chevron_right_rounded, size: 18, color: colors.textMuted),
+            Icon(LucideIcons.chevronRight, size: 18, color: colors.textMuted),
           ],
         ),
       ),

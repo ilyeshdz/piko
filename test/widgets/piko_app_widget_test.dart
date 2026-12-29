@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:piko/app/app.dart';
 import 'package:piko/core/auth/session_storage.dart';
 import 'package:piko/core/cache/piko_cache_store.dart';
@@ -14,6 +16,7 @@ import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/features/workspace/widgets/profile_popover.dart';
 import 'package:piko/features/workspace/widgets/quick_switcher_dialog.dart';
+import 'package:piko/features/workspace/widgets/server_rail.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 import 'package:piko/ui/piko_ui.dart';
 
@@ -46,205 +49,229 @@ class _FailingProfileDemoRepo extends DemoWorkspaceRepository {
 
 void main() {
   testWidgets(
-      'Full Piko desktop flow: titlebar -> tooltips -> shortcuts -> settings -> sign out',
-      (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    await tester.binding.setSurfaceSize(const Size(1280, 820));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    'Full Piko desktop flow: titlebar -> tooltips -> shortcuts -> settings -> sign out',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await tester.binding.setSurfaceSize(const Size(1280, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'piko.alpha_notice.dismissed.v1': true,
+      });
 
-    final demoRepo = _FailingProfileDemoRepo();
-    final container = ProviderContainer(
-      overrides: [
-        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
-        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
-        workspaceRepositoryProvider.overrideWith((ref) {
-          final auth = ref.watch(authControllerProvider);
-          if (auth.status == AuthStatus.demo) {
-            return demoRepo;
-          }
-          return null;
-        }),
-      ],
-    );
-    addTearDown(() {
-      container.dispose();
-      demoRepo.dispose();
-    });
+      final demoRepo = _FailingProfileDemoRepo();
+      final container = ProviderContainer(
+        overrides: [
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+          workspaceRepositoryProvider.overrideWith((ref) {
+            final auth = ref.watch(authControllerProvider);
+            if (auth.status == AuthStatus.demo) {
+              return demoRepo;
+            }
+            return null;
+          }),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        demoRepo.dispose();
+      });
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const PikoApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: const PikoApp()),
+      );
+      await tester.pumpAndSettle();
 
-    // Login screen + integrated titlebar
-    expect(find.text('Piko'), findsWidgets);
-    expect(find.text("Sign in with Yapin'"), findsOneWidget);
-    expect(find.text('Explore Demo Workspace'), findsOneWidget);
+      // Login screen + integrated titlebar
+      expect(find.text('Piko'), findsWidgets);
+      expect(find.text("Sign in to Yapin'"), findsNWidgets(2));
+      expect(find.text('Explore demo workspace'), findsNothing);
 
-    // Enter Demo Workspace
-    await tester.tap(find.text('Explore Demo Workspace'));
-    await tester.pumpAndSettle();
+      // Enter demo workspace through the controller; login no longer offers it.
+      container.read(authControllerProvider.notifier).enterDemoMode();
+      await tester.pumpAndSettle();
 
-    expect(find.text('Piko HQ'), findsWidgets);
-    expect(find.text('DEMO'), findsOneWidget);
-    expect(find.text('welcome'), findsWidgets);
-    expect(find.text('BOT'), findsWidgets);
-    expect(find.text('Kari'), findsWidgets);
-    // Favorites icon stays hidden until at least one channel is starred.
-    expect(find.byIcon(Icons.star_rounded), findsNothing);
-    // Quick switcher button is hidden from UI (opened via Cmd+K).
-    expect(find.bySemanticsLabel('Quick switcher'), findsNothing);
-    // Header update icon stays hidden when no update is available.
-    expect(find.byIcon(Icons.system_update_alt_rounded), findsNothing);
-    // PLUS badge never appears inline inside chat messages.
-    expect(find.byType(PikoPlusBadge), findsNothing);
-    // Invite icon on channel rows is removed.
-    expect(find.byIcon(Icons.person_add_alt_1_outlined), findsNothing);
+      expect(find.text('Piko HQ'), findsWidgets);
+      expect(find.text('DEMO'), findsOneWidget);
+      expect(find.text('welcome'), findsWidgets);
+      expect(find.text('BOT'), findsWidgets);
+      expect(find.text('Kari'), findsWidgets);
+      // Favorites icon stays hidden until at least one channel is starred.
+      expect(
+        find.descendant(
+          of: find.byType(ServerRail),
+          matching: find.byIcon(LucideIcons.star),
+        ),
+        findsNothing,
+      );
+      // Quick switcher button is hidden from UI (opened via Cmd+K).
+      expect(find.bySemanticsLabel('Quick switcher'), findsNothing);
+      // Header update icon stays hidden when no update is available.
+      expect(find.byIcon(LucideIcons.download), findsNothing);
+      // PLUS badge never appears inline inside chat messages.
+      expect(find.byType(PikoPlusBadge), findsNothing);
+      // Invite icon on channel rows is removed.
+      expect(find.byIcon(LucideIcons.userPlus), findsNothing);
 
-    // Hover footer & header buttons -> compact non-fullscreen tooltips
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    addTearDown(mouse.removePointer);
+      // Hover footer & header buttons -> compact non-fullscreen tooltips
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
 
-    await mouse.moveTo(tester.getCenter(find.bySemanticsLabel('Mute microphone')));
-    await tester.pumpAndSettle();
-    final micTooltip = find.text('Mute microphone');
-    expect(micTooltip, findsOneWidget);
-    expect(find.text('⌘'), findsOneWidget);
-    expect(find.text('⇧'), findsOneWidget);
-    expect(find.text('M'), findsOneWidget);
-    final micCardSize = tester.getSize(
-      find.ancestor(of: micTooltip, matching: find.byType(Container)).first,
-    );
-    expect(micCardSize.width, lessThan(260));
-    expect(micCardSize.height, lessThan(80));
+      await mouse.moveTo(
+        tester.getCenter(find.bySemanticsLabel('Mute microphone')),
+      );
+      await tester.pumpAndSettle();
+      final micTooltip = find.text('Mute microphone');
+      expect(micTooltip, findsOneWidget);
+      expect(find.text('⌘'), findsOneWidget);
+      expect(find.text('⇧'), findsOneWidget);
+      expect(find.text('M'), findsOneWidget);
+      final micCardSize = tester.getSize(
+        find.ancestor(of: micTooltip, matching: find.byType(Container)).first,
+      );
+      expect(micCardSize.width, lessThan(260));
+      expect(micCardSize.height, lessThan(80));
 
-    await mouse.moveTo(tester.getCenter(find.bySemanticsLabel('Pinned messages')));
-    await tester.pumpAndSettle();
-    final pinsTooltip = find.text('Pinned messages');
-    expect(pinsTooltip, findsOneWidget);
-    final pinsCardSize = tester.getSize(
-      find.ancestor(of: pinsTooltip, matching: find.byType(Container)).first,
-    );
-    expect(pinsCardSize.width, lessThan(260));
-    expect(pinsCardSize.height, lessThan(80));
-    await mouse.moveTo(const Offset(500, 400));
-    await tester.pumpAndSettle();
+      await mouse.moveTo(
+        tester.getCenter(find.bySemanticsLabel('Pinned messages')),
+      );
+      await tester.pumpAndSettle();
+      final pinsTooltip = find.text('Pinned messages');
+      expect(pinsTooltip, findsOneWidget);
+      final pinsCardSize = tester.getSize(
+        find.ancestor(of: pinsTooltip, matching: find.byType(Container)).first,
+      );
+      expect(pinsCardSize.width, lessThan(260));
+      expect(pinsCardSize.height, lessThan(80));
+      await mouse.moveTo(const Offset(500, 400));
+      await tester.pumpAndSettle();
 
-    // Global keyboard shortcut: Cmd+K opens & toggles Quick Switcher
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(find.byType(QuickSwitcherDialog), findsOneWidget);
+      // Global keyboard shortcut: Cmd+K opens & toggles Quick Switcher
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(QuickSwitcherDialog), findsOneWidget);
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(find.byType(QuickSwitcherDialog), findsNothing);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(QuickSwitcherDialog), findsNothing);
 
-    // Global keyboard shortcut: Cmd+Shift+M mutes mic, Cmd+Shift+D deafens audio
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(container.read(settingsControllerProvider).micMuted, isTrue);
+      // Global keyboard shortcut: Cmd+Shift+M mutes mic, Cmd+Shift+D deafens audio
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsControllerProvider).micMuted, isTrue);
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(container.read(settingsControllerProvider).deafened, isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsControllerProvider).deafened, isTrue);
 
-    // Global keyboard shortcut: Cmd+F focuses Search messages
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    final searchField = find.widgetWithText(TextField, 'Search messages');
-    expect(tester.widget<TextField>(searchField).focusNode?.hasFocus, isTrue);
+      // Global keyboard shortcut: Cmd+F focuses Search messages
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      final searchField = find.widgetWithText(TextField, 'Search messages');
+      expect(tester.widget<TextField>(searchField).focusNode?.hasFocus, isTrue);
 
-    // Global keyboard shortcut: Cmd+, opens Settings modal
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.comma);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(find.text('Profile preview'), findsOneWidget);
+      // Global keyboard shortcut: Cmd+, opens Settings modal
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Profile preview'), findsOneWidget);
 
-    // Failed profile save shows inline error banner and never shows Saved!
-    demoRepo.failNextUpdate = true;
-    await tester.ensureVisible(find.text('Save changes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save changes'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('permission denied for table profiles'), findsOneWidget);
-    expect(find.text('Saved!'), findsNothing);
+      // Failed profile save shows inline error banner and never shows Saved!
+      demoRepo.failNextUpdate = true;
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('permission denied for table profiles'),
+        findsOneWidget,
+      );
+      expect(find.text('Saved!'), findsNothing);
 
-    // Update display name and succeed
-    final displayNameField = find.widgetWithText(TextField, 'Kari');
-    await tester.enterText(displayNameField, 'Kari Dev');
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save changes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save changes'));
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
+      // Update display name and succeed
+      final displayNameField = find.widgetWithText(TextField, 'Kari');
+      await tester.enterText(displayNameField, 'Kari Dev');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
 
-    // Switch to Appearance tab and select Obsidian
-    await tester.tap(find.text('Appearance'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Obsidian'));
-    await tester.pumpAndSettle();
-    expect(container.read(settingsControllerProvider).themePreset.name, 'obsidian');
+      // Switch to Appearance tab and select Obsidian
+      await tester.tap(find.text('Appearance'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Obsidian'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(settingsControllerProvider).themePreset.name,
+        'obsidian',
+      );
 
-    // Toggle Settings closed with Cmd+,
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.comma);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(find.text('Profile preview'), findsNothing);
+      // Toggle Settings closed with Cmd+,
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Profile preview'), findsNothing);
 
-    // Navigate to another server & Favorites
-    await tester.tap(find.text('FB').first);
-    await tester.pumpAndSettle();
-    expect(find.text('desktop-ui'), findsWidgets);
+      // Navigate to another server & Favorites
+      await tester.tap(find.text('FB').first);
+      await tester.pumpAndSettle();
+      expect(find.text('desktop-ui'), findsWidgets);
 
-    await tester.tap(find.text('PH').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('general').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mark as read'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Add to favorites'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.star_rounded).first);
-    await tester.pumpAndSettle();
-    expect(find.text('Favorites'), findsOneWidget);
+      await tester.tap(find.text('PH').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('general').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark as read'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Add to favorites'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(ServerRail),
+              matching: find.byIcon(LucideIcons.star),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Favorites'), findsOneWidget);
 
-    // Open SelfProfilePopover and sign out
-    final footerBar = find
-        .ancestor(
-          of: find.bySemanticsLabel('User settings'),
-          matching: find.byType(Row),
-        )
-        .first;
-    await tester.tap(
-      find.descendant(of: footerBar, matching: find.text('Kari Dev')).first,
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(SelfProfilePopover), findsOneWidget);
-    await tester.tap(find.text('Switch account / Sign out'));
-    await tester.pumpAndSettle();
-    expect(find.text('Explore Demo Workspace'), findsOneWidget);
+      // Open SelfProfilePopover and sign out
+      final footerBar = find
+          .ancestor(
+            of: find.bySemanticsLabel('User settings'),
+            matching: find.byType(Row),
+          )
+          .first;
+      await tester.tap(
+        find.descendant(of: footerBar, matching: find.text('Kari Dev')).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SelfProfilePopover), findsOneWidget);
+      await tester.tap(find.text('Switch account / Sign out'));
+      await tester.pumpAndSettle();
+      expect(find.text("Sign in to Yapin'"), findsNWidgets(2));
 
-    debugDefaultTargetPlatformOverride = null;
-  });
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 }

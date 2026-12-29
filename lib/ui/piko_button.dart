@@ -1,18 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'piko_progress.dart';
 import 'tokens.dart';
 
-enum PikoButtonVariant {
-  primary,
-  secondary,
-  ghost,
-  danger,
-}
+enum PikoButtonVariant { primary, secondary, ghost, danger }
 
-enum PikoButtonSize {
-  sm,
-  md,
-}
+enum PikoButtonSize { sm, md }
 
 /// Crisp desktop button primitive with a flat, bordered desktop identity.
 class PikoButton extends StatefulWidget {
@@ -25,6 +18,8 @@ class PikoButton extends StatefulWidget {
     this.icon,
     this.loading = false,
     this.expand = false,
+    this.pill = false,
+    this.elevated = false,
   });
 
   final String label;
@@ -34,6 +29,8 @@ class PikoButton extends StatefulWidget {
   final IconData? icon;
   final bool loading;
   final bool expand;
+  final bool pill;
+  final bool elevated;
 
   @override
   State<PikoButton> createState() => _PikoButtonState();
@@ -41,6 +38,7 @@ class PikoButton extends StatefulWidget {
 
 class _PikoButtonState extends State<PikoButton> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -49,27 +47,27 @@ class _PikoButtonState extends State<PikoButton> {
 
     final (Color bg, Color fg, Color border) = switch (widget.variant) {
       PikoButtonVariant.primary => (
-          _hovered && !disabled ? colors.accentHover : colors.accent,
-          Colors.white,
-          Colors.transparent,
-        ),
+        _hovered && !disabled ? colors.accentHover : colors.accent,
+        Colors.white,
+        Colors.transparent,
+      ),
       PikoButtonVariant.secondary => (
-          _hovered && !disabled ? colors.activeItemBg : colors.surfaceElevated,
-          colors.textPrimary,
-          colors.borderStrong,
-        ),
+        _hovered && !disabled ? colors.activeItemBg : colors.surfaceElevated,
+        colors.textPrimary,
+        colors.borderStrong,
+      ),
       PikoButtonVariant.ghost => (
-          _hovered && !disabled ? colors.hoverBg : Colors.transparent,
-          colors.textSecondary,
-          Colors.transparent,
-        ),
+        _hovered && !disabled ? colors.hoverBg : Colors.transparent,
+        colors.textSecondary,
+        Colors.transparent,
+      ),
       PikoButtonVariant.danger => (
-          _hovered && !disabled
-              ? colors.danger
-              : colors.danger.withValues(alpha: 0.14),
-          _hovered && !disabled ? Colors.white : colors.danger,
-          colors.danger.withValues(alpha: 0.35),
-        ),
+        _hovered && !disabled
+            ? colors.danger
+            : colors.danger.withValues(alpha: 0.14),
+        _hovered && !disabled ? Colors.white : colors.danger,
+        colors.danger.withValues(alpha: 0.35),
+      ),
     };
 
     final verticalPad = widget.size == PikoButtonSize.sm ? 6.0 : 10.0;
@@ -81,11 +79,7 @@ class _PikoButtonState extends State<PikoButton> {
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
         if (widget.loading) ...<Widget>[
-          SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-          ),
+          PikoSpinner(size: 14, strokeWidth: 2, color: fg),
           const SizedBox(width: 8),
         ] else if (widget.icon != null) ...<Widget>[
           Icon(widget.icon, size: fontSize + 2.5, color: fg),
@@ -109,25 +103,49 @@ class _PikoButtonState extends State<PikoButton> {
     return MouseRegion(
       cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: disabled ? null : widget.onPressed,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 120),
-          opacity: disabled ? 0.52 : 1,
-          child: AnimatedContainer(
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: Listener(
+        onPointerDown: disabled ? null : (_) => setState(() => _pressed = true),
+        onPointerUp: (_) => setState(() => _pressed = false),
+        onPointerCancel: (_) => setState(() => _pressed = false),
+        child: GestureDetector(
+          onTap: disabled ? null : widget.onPressed,
+          child: AnimatedScale(
+            scale: _pressed ? 0.97 : (_hovered && !disabled ? 1.015 : 1),
             duration: const Duration(milliseconds: 110),
-            width: widget.expand ? double.infinity : null,
-            padding: EdgeInsets.symmetric(
-              horizontal: horizontalPad,
-              vertical: verticalPad,
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 120),
+              opacity: disabled ? 0.52 : 1,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 110),
+                width: widget.expand ? double.infinity : null,
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontalPad,
+                  vertical: verticalPad,
+                ),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(
+                    widget.pill ? 999 : PikoRadii.sm + 1,
+                  ),
+                  border: Border.all(color: border),
+                  boxShadow: widget.elevated
+                      ? <BoxShadow>[
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: content,
+              ),
             ),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(PikoRadii.sm + 1),
-              border: Border.all(color: border),
-            ),
-            child: content,
           ),
         ),
       ),

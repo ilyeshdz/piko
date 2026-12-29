@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/command.dart';
@@ -44,34 +45,34 @@ class SlashCommandMenu extends StatelessWidget {
 
     // Group currently filtered commands by bot / built-in while tracking flat
     // selection indices for keyboard navigation.
-    final sections = <(String label, String key, YapinCommand sample, List<(int flatIndex, YapinCommand cmd)>)>[];
+    final sections =
+        <
+          (
+            String label,
+            String key,
+            YapinCommand sample,
+            List<(int flatIndex, YapinCommand cmd)>,
+          )
+        >[];
     final byGroup = <String, List<(int, YapinCommand)>>{};
     final sampleByGroup = <String, YapinCommand>{};
     for (var i = 0; i < filteredCommands.length; i++) {
       final cmd = filteredCommands[i];
       sampleByGroup.putIfAbsent(cmd.groupKey, () => cmd);
-      byGroup.putIfAbsent(cmd.groupKey, () => <(int, YapinCommand)>[]).add((i, cmd));
+      byGroup.putIfAbsent(cmd.groupKey, () => <(int, YapinCommand)>[]).add((
+        i,
+        cmd,
+      ));
     }
     byGroup.forEach((key, items) {
       final sample = sampleByGroup[key]!;
       sections.add((sample.botName.toUpperCase(), key, sample, items));
     });
 
-    return Container(
+    return PikoPopoverSurface(
       constraints: const BoxConstraints(maxHeight: 332),
       margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
-        color: colors.surfaceElevated,
-        borderRadius: BorderRadius.circular(PikoRadii.lg),
-        border: Border.all(color: colors.borderStrong),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 20,
-            offset: Offset(0, -4),
-          ),
-        ],
-      ),
+      padding: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,7 +112,7 @@ class SlashCommandMenu extends StatelessWidget {
                     selected: selectedFilterKey == kSlashFilterBuiltIn,
                     onTap: () => onSelectFilter(kSlashFilterBuiltIn),
                     child: Icon(
-                      Icons.auto_awesome_rounded,
+                      LucideIcons.sparkles,
                       size: 16,
                       color: selectedFilterKey == kSlashFilterBuiltIn
                           ? Colors.white
@@ -131,10 +132,7 @@ class SlashCommandMenu extends StatelessWidget {
                         tooltip: entry.value.botName,
                         selected: selectedFilterKey == entry.key,
                         onTap: () => onSelectFilter(entry.key),
-                        child: _BotMiniAvatar(
-                          sample: entry.value,
-                          size: 28,
-                        ),
+                        child: _BotMiniAvatar(sample: entry.value, size: 28),
                       ),
                       const SizedBox(height: 6),
                     ],
@@ -151,10 +149,7 @@ class SlashCommandMenu extends StatelessWidget {
                       padding: const EdgeInsets.all(20),
                       child: Text(
                         'No matching commands',
-                        style: TextStyle(
-                          color: colors.textMuted,
-                          fontSize: 13,
-                        ),
+                        style: TextStyle(color: colors.textMuted, fontSize: 13),
                       ),
                     ),
                   )
@@ -162,14 +157,15 @@ class SlashCommandMenu extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     shrinkWrap: true,
                     children: <Widget>[
-                      for (final (label, _, sample, items) in sections) ...<Widget>[
+                      for (final (label, _, sample, items)
+                          in sections) ...<Widget>[
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
                           child: Row(
                             children: <Widget>[
                               if (sample.isBuiltIn)
                                 Icon(
-                                  Icons.auto_awesome_rounded,
+                                  LucideIcons.sparkles,
                                   size: 13,
                                   color: colors.textMuted,
                                 )
@@ -266,52 +262,17 @@ class _RailFilterIcon extends StatelessWidget {
 }
 
 class _BotMiniAvatar extends StatelessWidget {
-  const _BotMiniAvatar({
-    required this.sample,
-    required this.size,
-  });
+  const _BotMiniAvatar({required this.sample, required this.size});
 
   final YapinCommand sample;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.pikoColors;
-    final url = YapinMediaUrlBuilder.resolve('avatars', sample.botAvatarPath);
-    if (url != null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(size / 2),
-        child: Image.network(
-          url,
-          width: size,
-          height: size,
-          cacheWidth: (size * 2).ceil(),
-          cacheHeight: (size * 2).ceil(),
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _fallback(colors),
-        ),
-      );
-    }
-    return _fallback(colors);
-  }
-
-  Widget _fallback(PikoColors colors) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: colors.accentSoft,
-        borderRadius: BorderRadius.circular(size / 2),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        sample.botInitials,
-        style: TextStyle(
-          color: colors.textPrimary,
-          fontSize: size * 0.42,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
+    return PikoAvatar(
+      initials: sample.botInitials,
+      imageUrl: YapinMediaUrlBuilder.resolve('avatars', sample.botAvatarPath),
+      radius: size / 2,
     );
   }
 }
@@ -356,7 +317,7 @@ class _CommandRow extends StatelessWidget {
                   ),
                   alignment: Alignment.center,
                   child: Icon(
-                    Icons.auto_awesome_rounded,
+                    LucideIcons.sparkles,
                     size: 15,
                     color: colors.textSecondary,
                   ),

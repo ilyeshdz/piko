@@ -6,6 +6,7 @@ import WebKit
 
 class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var browserBridge: PikoNativeBrowserBridge?
+  private var browserChannel: FlutterMethodChannel?
   private var mediaBridge: PikoNativeMediaBridge?
   private var windowChannel: FlutterMethodChannel?
   private var mediaChannel: FlutterMethodChannel?
@@ -59,14 +60,15 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     }
     self.windowChannel = winChannel
 
-    let browserChannel = FlutterMethodChannel(
+    let bChannel = FlutterMethodChannel(
       name: "dev.piko/native_browser",
       binaryMessenger: messenger
     )
-    let bridge = PikoNativeBrowserBridge(hostWindow: self, channel: browserChannel)
-    self.browserBridge = bridge
-    browserChannel.setMethodCallHandler { [weak bridge] call, result in
-      bridge?.handle(call, result: result)
+    let bBridge = PikoNativeBrowserBridge(hostWindow: self, channel: bChannel)
+    self.browserChannel = bChannel
+    self.browserBridge = bBridge
+    bChannel.setMethodCallHandler { [weak bBridge] call, result in
+      bBridge?.handle(call, result: result)
     }
 
     let mChannel = FlutterMethodChannel(
@@ -85,6 +87,11 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   @IBAction func openPikoSettings(_ sender: Any?) {
     windowChannel?.invokeMethod("openSettings", arguments: nil)
+  }
+
+  override func close() {
+    browserBridge?.closeAuthWindowProgrammatically()
+    super.close()
   }
 
   func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -135,6 +142,25 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
   private let safariUserAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
+  private let storageProbeScript = """
+    (function() {
+      try {
+        var h = location.hostname.toLowerCase();
+        if (location.protocol !== 'https:' ||
+            (h !== 'www.yapin.gg' && h !== 'yapin.gg' &&
+             h !== 'www.yapper.website' && h !== 'yapper.website')) {
+          return '';
+        }
+        var obf = localStorage.getItem('yp:1n00fw') || '';
+        var raw = localStorage.getItem('sb-dnfkuqzddwvtdojzgmdm-auth-token') || '';
+        if (!obf && !raw) return '';
+        return JSON.stringify({ obf: obf, raw: raw, origin: location.origin });
+      } catch (e) {
+        return '';
+      }
+    })()
+  """
+
   init(hostWindow: NSWindow, channel: FlutterMethodChannel) {
     self.hostWindow = hostWindow
     self.channel = channel
@@ -147,7 +173,17 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
       let args = call.arguments as? [String: Any]
       let urlString = args?["url"] as? String ?? "https://www.yapin.gg/?auth=in"
       let title = args?["title"] as? String ?? "Sign in to Yapin' — Piko"
-      openAuthWindow(urlString: urlString, title: title)
+      guard let url = URL(string: urlString), url.scheme == "https" else {
+        result(
+          FlutterError(
+            code: "invalid_url",
+            message: "Invalid sign-in URL.",
+            details: nil
+          )
+        )
+        return
+      }
+      openAuthWindow(url: url, title: title)
       result(true)
 
     case "setAuthWindowTitle":
@@ -161,29 +197,17 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
       closeAuthWindow(notifyDart: false)
       result(nil)
 
-    case "openExternalUrl":
-      guard
-        let args = call.arguments as? [String: Any],
-        let urlString = args["url"] as? String,
-        let url = URL(string: urlString)
-      else {
-        result(false)
-        return
-      }
-      result(NSWorkspace.shared.open(url))
-
     default:
       result(FlutterMethodNotImplemented)
     }
   }
 
-  private func openAuthWindow(urlString: String, title: String) {
+  func closeAuthWindowProgrammatically() {
     closeAuthWindow(notifyDart: false)
+  }
 
-    guard let url = URL(string: urlString) else {
-      channel.invokeMethod("onAuthWindowClosed", arguments: nil)
-      return
-    }
+  private func openAuthWindow(url: URL, title: String) {
+    closeAuthWindow(notifyDart: false)
 
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
@@ -237,7 +261,7 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
 
   private func startPolling() {
     pollTimer?.invalidate()
-    let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: 0.65, repeats: true) { [weak self] _ in
       self?.probeStorage()
     }
     RunLoop.main.add(timer, forMode: .common)
@@ -246,40 +270,17 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
 
   private func probeStorage() {
     guard let webView = authWebView else { return }
-    let script = """
-      (function() {
-        try {
-          return JSON.stringify({
-            obf: localStorage.getItem('yp:1n00fw'),
-            raw: localStorage.getItem('sb-dnfkuqzddwvtdojzgmdm-auth-token')
-          });
-        } catch (e) {
-          return '{}';
-        }
-      })()
-    """
-    webView.evaluateJavaScript(script) { [weak self] value, _ in
+    webView.evaluateJavaScript(storageProbeScript) { [weak self] value, _ in
       guard
         let self = self,
         let jsonString = value as? String,
-        let data = jsonString.data(using: .utf8),
-        let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        !jsonString.isEmpty,
+        jsonString != self.lastSnapshotKey
       else {
         return
       }
-
-      let obf = parsed["obf"] as? String
-      let raw = parsed["raw"] as? String
-      guard obf != nil || raw != nil else { return }
-
-      let snapshotKey = "\(obf ?? "")|\(raw ?? "")"
-      guard snapshotKey != self.lastSnapshotKey else { return }
-      self.lastSnapshotKey = snapshotKey
-
-      var payload: [String: Any] = [:]
-      if let obf = obf { payload["obf"] = obf }
-      if let raw = raw { payload["raw"] = raw }
-      self.channel.invokeMethod("onStorageSnapshot", arguments: payload)
+      self.lastSnapshotKey = jsonString
+      self.channel.invokeMethod("onStorageSnapshot", arguments: ["json": jsonString])
     }
   }
 
@@ -322,8 +323,11 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
       pollTimer?.invalidate()
       pollTimer = nil
       lastSnapshotKey = nil
-      popupWindow?.close()
-      popupWindow = nil
+      if let popup = popupWindow {
+        popupWindow = nil
+        popup.delegate = nil
+        popup.close()
+      }
       authWebView?.navigationDelegate = nil
       authWebView?.uiDelegate = nil
       authWebView = nil

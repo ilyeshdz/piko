@@ -62,13 +62,13 @@ final yapinAuthClientProvider = Provider<YapinAuthClient>(
   (ref) => YapinAuthClient(),
 );
 
-final nativeBrowserBridgeProvider = Provider<NativeBrowserBridge>(
-  (ref) => NativeBrowserBridge(),
-);
+final nativeBrowserBridgeProvider = Provider<NativeBrowserBridge>((ref) {
+  final bridge = NativeBrowserBridge();
+  ref.onDispose(bridge.dispose);
+  return bridge;
+});
 
-final authClockProvider = Provider<DateTime Function()>(
-  (ref) => DateTime.now,
-);
+final authClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 final authControllerProvider = NotifierProvider<AuthController, AuthState>(
   AuthController.new,
@@ -78,6 +78,89 @@ class AuthController extends Notifier<AuthState> {
   SessionStorage get _storage => ref.read(sessionStorageProvider);
   YapinAuthClient get _authClient => ref.read(yapinAuthClientProvider);
   DateTime Function() get _clock => ref.read(authClockProvider);
+
+  Future<void> signInWithWebView() async {
+    final previousStatus = state.status;
+    final previousSession = state.session;
+    state = state.copyWith(
+      status: AuthStatus.authenticating,
+      clearError: true,
+      captchaRequired: false,
+    );
+
+    try {
+      final session = await ref
+          .read(nativeBrowserBridgeProvider)
+          .signInWithAuthWindow(clock: _clock);
+      if (!ref.mounted) return;
+      if (session == null) {
+        if (previousStatus == AuthStatus.mfaRequired &&
+            previousSession != null) {
+          state = AuthState(
+            status: AuthStatus.mfaRequired,
+            session: previousSession,
+            deviceId: state.deviceId,
+          );
+        } else {
+          state = AuthState(
+            status: AuthStatus.unauthenticated,
+            deviceId: state.deviceId,
+          );
+        }
+        return;
+      }
+
+      var activeSession = session;
+      if (session.needsRefresh(_clock())) {
+        try {
+          activeSession = await _authClient.refreshSession(
+            session.refreshToken,
+          );
+        } on YapinAuthException {
+          if (session.isExpired(_clock())) rethrow;
+          activeSession = session;
+        }
+      }
+      if (!ref.mounted) return;
+      await acceptSession(activeSession);
+    } on AuthWindowException catch (err) {
+      if (!ref.mounted) return;
+      state = AuthState(
+        status: previousStatus == AuthStatus.mfaRequired
+            ? AuthStatus.mfaRequired
+            : AuthStatus.unauthenticated,
+        session: previousStatus == AuthStatus.mfaRequired
+            ? previousSession
+            : null,
+        deviceId: state.deviceId,
+        errorMessage: err.message,
+      );
+    } on YapinAuthException catch (err) {
+      if (!ref.mounted) return;
+      state = AuthState(
+        status: AuthStatus.unauthenticated,
+        deviceId: state.deviceId,
+        errorMessage: err.message,
+      );
+    } on Object {
+      if (!ref.mounted) return;
+      state = AuthState(
+        status: AuthStatus.unauthenticated,
+        deviceId: state.deviceId,
+        errorMessage: 'Sign-in could not be completed. Please try again.',
+      );
+    }
+  }
+
+  Future<void> cancelSignIn() async {
+    await ref.read(nativeBrowserBridgeProvider).closeAuthWindow();
+    if (ref.mounted && state.status == AuthStatus.authenticating) {
+      state = AuthState(
+        status: AuthStatus.unauthenticated,
+        deviceId: state.deviceId,
+      );
+    }
+  }
 
   @override
   AuthState build() {
@@ -95,10 +178,7 @@ class AuthController extends Notifier<AuthState> {
     final saved = await storage.readSession();
     if (!ref.mounted) return;
     if (saved == null) {
-      state = AuthState(
-        status: AuthStatus.unauthenticated,
-        deviceId: deviceId,
-      );
+      state = AuthState(status: AuthStatus.unauthenticated, deviceId: deviceId);
       return;
     }
 
@@ -127,8 +207,7 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.mfaRequired,
         session: active,
         deviceId: deviceId,
-        errorMessage:
-            'Your account has 2FA enabled. Please finish verifying via the browser sign-in window.',
+        errorMessage: 'Your account has 2FA enabled. Please finish verifying via the sign-in window.',
       );
       return;
     }
@@ -179,7 +258,7 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.unauthenticated,
         deviceId: state.deviceId,
         errorMessage: err.requiresCaptcha
-            ? 'Cloudflare Turnstile bot check is required for direct login. Use "Sign in with Yapin\' (Browser Window)" instead.'
+            ? 'Cloudflare Turnstile bot check is required for direct login. Use the sign-in window instead.'
             : err.message,
         captchaRequired: err.requiresCaptcha,
       );
@@ -190,7 +269,8 @@ class AuthController extends Notifier<AuthState> {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
       state = state.copyWith(
-        errorMessage: 'Paste a session JSON, yp:1n00fw value, or refresh token.',
+        errorMessage:
+            'Paste a session JSON, yp:1n00fw value, or refresh token.',
       );
       return;
     }
@@ -247,8 +327,7 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.mfaRequired,
         session: session,
         deviceId: deviceId,
-        errorMessage:
-            '2FA verification is required (aal2). Complete sign-in in the browser window.',
+        errorMessage: '2FA verification is required (aal2). Complete sign-in in the sign-in window.',
       );
       return;
     }
@@ -290,10 +369,7 @@ class AuthController extends Notifier<AuthState> {
   }
 
   void enterDemoMode() {
-    state = AuthState(
-      status: AuthStatus.demo,
-      deviceId: state.deviceId,
-    );
+    state = AuthState(status: AuthStatus.demo, deviceId: state.deviceId);
   }
 
   void markMfaRequired() {

@@ -1,3 +1,5 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,13 +15,13 @@ import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
 
 enum SettingsTab {
-  profile('Profile', 'Profile', Icons.person_outline_rounded),
-  account('Account', 'Your account', Icons.shield_outlined),
-  privacy('Privacy', 'Your account', Icons.visibility_outlined),
-  appearance('Appearance', 'App settings', Icons.brush_outlined),
-  chat('Chat', 'App settings', Icons.chat_bubble_outline_rounded),
-  keybinds('Keybinds', 'App settings', Icons.keyboard_outlined),
-  advanced('Advanced', 'App settings', Icons.tune_rounded);
+  profile('Profile', 'Profile', LucideIcons.userRound),
+  account('Account', 'Your account', LucideIcons.shield),
+  privacy('Privacy', 'Your account', LucideIcons.eye),
+  appearance('Appearance', 'App settings', LucideIcons.brush),
+  chat('Chat', 'App settings', LucideIcons.messageCircle),
+  keybinds('Keybinds', 'App settings', LucideIcons.keyboard),
+  advanced('Advanced', 'App settings', LucideIcons.slidersHorizontal);
 
   const SettingsTab(this.label, this.group, this.icon);
   final String label;
@@ -49,9 +51,9 @@ class SettingsModal extends ConsumerStatefulWidget {
     BuildContext context, {
     SettingsTab initialTab = SettingsTab.profile,
   }) {
-    return showDialog<void>(
+    return showPikoDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierLabel: 'Settings',
       builder: (_) => SettingsModal(initialTab: initialTab),
     );
   }
@@ -69,8 +71,10 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   late final TextEditingController _bioController;
   late final TextEditingController _accentHexController;
   late final TextEditingController _primaryColorController;
+  final FocusNode _keybindCaptureFocus = FocusNode();
   bool _saving = false;
   bool _savedFeedback = false;
+  String? _capturingKeybind;
   String? _saveError;
   PikoCacheStats? _cacheStats;
 
@@ -89,7 +93,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _accentHexController = TextEditingController(
       text: profile?.accentColor ?? '#4E5CF6',
     );
-    _primaryColorController = TextEditingController(text: '#4E5CF6');
+    _primaryColorController = TextEditingController(
+      text: ref.read(settingsControllerProvider).primaryColorHex,
+    );
     _refreshCacheStats();
   }
 
@@ -114,6 +120,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _bioController.dispose();
     _accentHexController.dispose();
     _primaryColorController.dispose();
+    _keybindCaptureFocus.dispose();
     super.dispose();
   }
 
@@ -173,26 +180,11 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             )
             .toList();
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 960, maxHeight: 670),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.chatBg,
-            borderRadius: BorderRadius.circular(PikoRadii.xl),
-            border: Border.all(color: colors.borderStrong),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.65),
-                blurRadius: 36,
-                offset: const Offset(0, 14),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Row(
+    return PikoModalFrame(
+      maxWidth: 960,
+      maxHeight: 670,
+      backgroundColor: colors.chatBg,
+      child: Row(
             children: <Widget>[
               // Left Navigation Rail
               Container(
@@ -205,7 +197,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                     PikoInput(
                       controller: _searchController,
                       hintText: 'Search settings...',
-                      prefixIcon: Icons.search_rounded,
+                      prefixIcon: LucideIcons.search,
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 12),
@@ -311,7 +303,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                           ),
                           const Spacer(),
                           PikoIconButton(
-                            icon: Icons.close_rounded,
+                            icon: LucideIcons.x,
                             tooltip: 'Close',
                             shortcuts: const <String>['ESC'],
                             tooltipDirection: PikoTooltipDirection.bottom,
@@ -330,8 +322,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 ),
               ),
             ],
-          ),
-        ),
       ),
     );
   }
@@ -434,32 +424,12 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 ),
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  for (final hex in _accentSwatches)
-                    GestureDetector(
-                      onTap: () =>
-                          setState(() => _accentHexController.text = hex),
-                      child: Container(
-                        width: 26,
-                        height: 26,
-                        decoration: BoxDecoration(
-                          color: parseHexColor(hex),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color:
-                                _accentHexController.text.toUpperCase() ==
-                                    hex.toUpperCase()
-                                ? Colors.white
-                                : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+              PikoColorSwatchPicker(
+                swatches: _accentSwatches,
+                selectedHex: _accentHexController.text,
+                swatchSize: 26,
+                onSelected: (hex) =>
+                    setState(() => _accentHexController.text = hex),
               ),
               const SizedBox(height: 10),
               PikoInput(
@@ -470,36 +440,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               ),
               if (_saveError != null) ...<Widget>[
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.danger.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(PikoRadii.md),
-                    border: Border.all(
-                      color: colors.danger.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 16,
-                        color: colors.danger,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _saveError!,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 12,
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                PikoBanner(
+                  message: _saveError!,
+                  variant: PikoBannerVariant.danger,
                 ),
               ],
               const SizedBox(height: 16),
@@ -507,9 +450,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 children: <Widget>[
                   PikoButton(
                     label: _savedFeedback ? 'Saved!' : 'Save changes',
-                    icon: _savedFeedback
-                        ? Icons.check_rounded
-                        : Icons.save_outlined,
+                    icon: _savedFeedback ? LucideIcons.check : LucideIcons.save,
                     loading: _saving,
                     onPressed: _saving ? null : _saveProfile,
                   ),
@@ -644,7 +585,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                           const SizedBox(height: 12),
                           PikoButton(
                             label: 'Message',
-                            icon: Icons.chat_bubble_rounded,
+                            icon: LucideIcons.messageCircle,
                             size: PikoButtonSize.sm,
                             expand: true,
                             onPressed: () {},
@@ -698,7 +639,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         PikoButton(
           label: 'Sign out',
           variant: PikoButtonVariant.danger,
-          icon: Icons.logout_rounded,
+          icon: LucideIcons.logOut,
           onPressed: () async {
             Navigator.of(context).pop();
             await ref.read(authControllerProvider.notifier).signOut();
@@ -721,31 +662,25 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          'Theme',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: <Widget>[
-            for (final preset in PikoThemePreset.values) ...<Widget>[
-              Expanded(
-                child: _ThemeCard(
-                  preset: preset,
-                  selected: settings.themePreset == preset,
-                  onTap: () => ref
-                      .read(settingsControllerProvider.notifier)
-                      .setThemePreset(preset),
+        PikoSettingsSection(
+          title: 'Theme',
+          child: Row(
+            children: <Widget>[
+              for (final preset in PikoThemePreset.values) ...<Widget>[
+                Expanded(
+                  child: _ThemeCard(
+                    preset: preset,
+                    selected: settings.themePreset == preset,
+                    onTap: () => ref
+                        .read(settingsControllerProvider.notifier)
+                        .setThemePreset(preset),
+                  ),
                 ),
-              ),
-              if (preset != PikoThemePreset.values.last)
-                const SizedBox(width: 12),
+                if (preset != PikoThemePreset.values.last)
+                  const SizedBox(width: 12),
+              ],
             ],
-          ],
+          ),
         ),
         const SizedBox(height: 18),
         Text(
@@ -757,70 +692,69 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ),
         ),
         const SizedBox(height: 8),
-        Wrap(
+        PikoColorSwatchPicker(
+          swatches: _accentSwatches,
+          selectedHex: settings.primaryColorHex,
+          swatchSize: 30,
           spacing: 9,
-          children: <Widget>[
-            for (final hex in _accentSwatches)
-              Tooltip(
-                message: hex,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () {
-                    _primaryColorController.text = hex;
-                    ref
-                        .read(settingsControllerProvider.notifier)
-                        .setPrimaryColor(hex);
-                  },
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: parseHexColor(hex),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color:
-                            settings.primaryColorHex.toUpperCase() ==
-                                hex.toUpperCase()
-                            ? colors.textPrimary
-                            : Colors.transparent,
-                        width: 2,
-                      ),
-                    ),
-                  ),
+          onSelected: (hex) {
+            _primaryColorController.text = hex;
+            ref.read(settingsControllerProvider.notifier).setPrimaryColor(hex);
+          },
+        ),
+        const SizedBox(height: 12),
+        PikoSettingsField(
+          label: 'Custom primary color',
+          description: 'Enter a hex color such as #4E5CF6.',
+          child: PikoInput(
+            controller: _primaryColorController,
+            hintText: '#4E5CF6',
+            monospace: true,
+            prefix: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  color:
+                      parseHexColor(_primaryColorController.text) ??
+                      colors.accent,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: colors.borderStrong),
                 ),
               ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _primaryColorController,
-          decoration: const InputDecoration(
-            labelText: 'Custom primary color',
-            hintText: '#4E5CF6',
+            ),
+            suffix: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: parseHexColor(_primaryColorController.text) == null
+                  ? Icon(
+                      LucideIcons.circleAlert,
+                      size: 16,
+                      color: colors.danger,
+                    )
+                  : Icon(LucideIcons.check, size: 16, color: colors.online),
+            ),
+            onChanged: (value) {
+              setState(() {});
+              if (parseHexColor(value) != null) {
+                ref
+                    .read(settingsControllerProvider.notifier)
+                    .setPrimaryColor(value);
+              }
+            },
           ),
-          onChanged: (value) {
-            if (parseHexColor(value) != null) {
-              ref
-                  .read(settingsControllerProvider.notifier)
-                  .setPrimaryColor(value);
-            }
-          },
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          initialValue: settings.fontFamily,
-          decoration: const InputDecoration(labelText: 'Interface font'),
-          items: const <String>['Default', 'Arial', 'Georgia', 'Courier New']
-              .map(
-                (font) =>
-                    DropdownMenuItem<String>(value: font, child: Text(font)),
-              )
-              .toList(),
-          onChanged: (font) {
-            if (font != null) {
-              ref.read(settingsControllerProvider.notifier).setFontFamily(font);
-            }
-          },
+        PikoSettingsField(
+          label: 'Interface font',
+          child: PikoDropdown<String>(
+            value: settings.fontFamily,
+            items: const <String>['Default', 'Arial', 'Georgia', 'Courier New'],
+            labelBuilder: (font) => font,
+            onChanged: ref
+                .read(settingsControllerProvider.notifier)
+                .setFontFamily,
+          ),
         ),
         const SizedBox(height: 22),
         Divider(color: colors.border),
@@ -833,6 +767,17 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             onChanged: (_) => ref
                 .read(settingsControllerProvider.notifier)
                 .toggleCompactMode(),
+          ),
+        ),
+        PikoSettingTile(
+          title: 'Higher text contrast',
+          description:
+              'Use stronger text colors across the app for easier reading.',
+          trailing: PikoSwitch(
+            value: settings.highContrast,
+            onChanged: (_) => ref
+                .read(settingsControllerProvider.notifier)
+                .toggleHighContrast(),
           ),
         ),
       ],
@@ -860,52 +805,254 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Widget _buildKeybindsTab(BuildContext context) {
     final colors = context.pikoColors;
-    const binds = <(String, List<String>)>[
-      ('Quick switcher', <String>['⌘', 'K']),
-      ('Search messages', <String>['⌘', 'F']),
-      ('Switch server', <String>['⌘', '1–9']),
-      ('Open settings', <String>['⌘', ',']),
-      ('Mute microphone', <String>['⌘', '⇧', 'M']),
-      ('Deafen audio', <String>['⌘', '⇧', 'D']),
-      ('Open GIF picker', <String>['⌘', 'G']),
-      ('Open emoji picker', <String>['⌘', 'E']),
-      ('Open sticker picker', <String>['⌘', 'S']),
-      ('Open favorites picker', <String>['⌘', '⇧', 'F']),
-      ('Toggle voice recording', <String>['⌘', '⌥', 'V']),
-      ('Cancel edit / reply', <String>['ESC']),
-    ];
-    return Column(
-      children: <Widget>[
-        for (final (label, keys) in binds)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: colors.border)),
-            ),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                    ),
+    final settings = ref.watch(settingsControllerProvider);
+    final primary = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
+        ? '⌘'
+        : 'Ctrl';
+    final binds =
+        <
+          ({
+            String id,
+            String label,
+            String category,
+            LogicalKeyboardKey fallback,
+            bool shift,
+            bool alt,
+          })
+        >[
+          (
+            id: 'quickSwitcher',
+            label: 'Quick switcher',
+            category: 'Navigation',
+            fallback: LogicalKeyboardKey.keyK,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'search',
+            label: 'Search messages',
+            category: 'Navigation',
+            fallback: LogicalKeyboardKey.keyF,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'settings',
+            label: 'Open settings',
+            category: 'Application',
+            fallback: LogicalKeyboardKey.comma,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'mute',
+            label: 'Mute microphone',
+            category: 'Voice',
+            fallback: LogicalKeyboardKey.keyM,
+            shift: true,
+            alt: false,
+          ),
+          (
+            id: 'deafen',
+            label: 'Deafen audio',
+            category: 'Voice',
+            fallback: LogicalKeyboardKey.keyD,
+            shift: true,
+            alt: false,
+          ),
+          (
+            id: 'voiceRecording',
+            label: 'Toggle voice recording',
+            category: 'Voice',
+            fallback: LogicalKeyboardKey.keyV,
+            shift: false,
+            alt: true,
+          ),
+          (
+            id: 'gifPicker',
+            label: 'Open GIF picker',
+            category: 'Composer',
+            fallback: LogicalKeyboardKey.keyG,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'emojiPicker',
+            label: 'Open emoji picker',
+            category: 'Composer',
+            fallback: LogicalKeyboardKey.keyE,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'stickerPicker',
+            label: 'Open sticker picker',
+            category: 'Composer',
+            fallback: LogicalKeyboardKey.keyS,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'favoritesPicker',
+            label: 'Open favorites picker',
+            category: 'Composer',
+            fallback: LogicalKeyboardKey.keyF,
+            shift: true,
+            alt: false,
+          ),
+        ];
+    return PikoSettingsSection(
+      title: 'Keyboard shortcuts',
+      description: 'Select a shortcut and press a key to change its final key.',
+      child: Column(
+        children: <Widget>[
+          for (final category
+              in binds.map((bind) => bind.category).toSet()) ...<Widget>[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 14, bottom: 4),
+                child: Text(
+                  category.toUpperCase(),
+                  style: TextStyle(
+                    color: colors.textMuted,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .7,
                   ),
                 ),
-                Row(
+              ),
+            ),
+            for (final bind in binds.where((item) => item.category == category))
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: colors.border)),
+                ),
+                child: Row(
                   children: <Widget>[
-                    for (var i = 0; i < keys.length; i++) ...<Widget>[
-                      if (i > 0) const SizedBox(width: 4),
-                      PikoKeycap(keys[i]),
-                    ],
+                    Expanded(
+                      child: Text(
+                        bind.label,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    Focus(
+                      focusNode: _capturingKeybind == bind.id
+                          ? _keybindCaptureFocus
+                          : null,
+                      onKeyEvent: (node, event) {
+                        if (_capturingKeybind != bind.id ||
+                            event is! KeyDownEvent) {
+                          return KeyEventResult.ignored;
+                        }
+                        if (event.logicalKey == LogicalKeyboardKey.escape) {
+                          setState(() => _capturingKeybind = null);
+                        } else if (event.logicalKey !=
+                                LogicalKeyboardKey.shiftLeft &&
+                            event.logicalKey != LogicalKeyboardKey.shiftRight &&
+                            event.logicalKey !=
+                                LogicalKeyboardKey.controlLeft &&
+                            event.logicalKey !=
+                                LogicalKeyboardKey.controlRight &&
+                            event.logicalKey != LogicalKeyboardKey.metaLeft &&
+                            event.logicalKey != LogicalKeyboardKey.metaRight &&
+                            event.logicalKey != LogicalKeyboardKey.altLeft &&
+                            event.logicalKey != LogicalKeyboardKey.altRight) {
+                          ref
+                              .read(settingsControllerProvider.notifier)
+                              .setKeybindOverride(
+                                bind.id,
+                                event.logicalKey.keyId,
+                              );
+                          setState(() => _capturingKeybind = null);
+                        }
+                        return KeyEventResult.handled;
+                      },
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() => _capturingKeybind = bind.id);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _capturingKeybind == bind.id) {
+                                _keybindCaptureFocus.requestFocus();
+                              }
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.composerBg,
+                              borderRadius: BorderRadius.circular(PikoRadii.sm),
+                              border: Border.all(
+                                color: _capturingKeybind == bind.id
+                                    ? colors.accent
+                                    : colors.borderStrong,
+                              ),
+                            ),
+                            child: _capturingKeybind == bind.id
+                                ? Text(
+                                    'Press a key…',
+                                    style: TextStyle(
+                                      color: colors.accent,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  )
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      PikoKeycap(primary),
+                                      if (bind.shift) ...<Widget>[
+                                        const SizedBox(width: 3),
+                                        const PikoKeycap('⇧'),
+                                      ],
+                                      if (bind.alt) ...<Widget>[
+                                        const SizedBox(width: 3),
+                                        PikoKeycap(
+                                          !kIsWeb &&
+                                                  defaultTargetPlatform ==
+                                                      TargetPlatform.macOS
+                                              ? '⌥'
+                                              : 'Alt',
+                                        ),
+                                      ],
+                                      const SizedBox(width: 3),
+                                      PikoKeycap(
+                                        LogicalKeyboardKey.findKeyByKeyId(
+                                              settings.keybindOverrides[bind
+                                                      .id] ??
+                                                  bind.fallback.keyId,
+                                            )?.keyLabel ??
+                                            bind.fallback.keyLabel,
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-              ],
+              ),
+          ],
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              'Server switching uses $primary + 1–9. Press Escape while recording to cancel.',
+              style: TextStyle(color: colors.textMuted, fontSize: 11.5),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 

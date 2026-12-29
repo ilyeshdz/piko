@@ -20,12 +20,14 @@ import '../realtime/yapin_realtime_client.dart';
 /// `server_role_assignments`, and `roles`.
 class ServerMembersSnapshot {
   const ServerMembersSnapshot({
+    this.loaded = false,
     this.memberIds = const <String>[],
     this.nicknames = const <String, String>{},
     this.memberRoles = const <String, List<String>>{},
     this.roles = const <YapinRole>[],
   });
 
+  final bool loaded;
   final List<String> memberIds;
   final Map<String, String> nicknames;
   final Map<String, List<String>> memberRoles;
@@ -135,16 +137,8 @@ abstract class WorkspaceRepository {
     required int minutes,
     String? reason,
   });
-  Future<void> assignMemberRole(
-    String serverId,
-    String userId,
-    String roleId,
-  );
-  Future<void> removeMemberRole(
-    String serverId,
-    String userId,
-    String roleId,
-  );
+  Future<void> assignMemberRole(String serverId, String userId, String roleId);
+  Future<void> removeMemberRole(String serverId, String userId, String roleId);
   Future<void> setMemberNickname(
     String serverId,
     String userId,
@@ -174,11 +168,20 @@ abstract class WorkspaceRepository {
   Future<List<YapinGif>> searchGifs(String query);
   Future<YapinInviteCard?> fetchInviteCard(String code);
   Future<String> joinServerByInvite(String code);
+  Future<YapinServer?> fetchPublicServerById(String serverId);
+  Future<void> joinPublicServer(String serverId);
   Future<String?> pressMessageButton(String messageId, String customId);
   Future<List<YapinInteractionReply>> fetchInteractionReplies(
     String interactionId,
   );
   Future<List<YapinPoll>> fetchChannelPolls(String channelId);
+  Future<void> createPoll(
+    String channelId, {
+    required String question,
+    required List<String> options,
+    bool multi = false,
+    int? hours,
+  });
   Future<YapinPoll?> votePoll(String pollId, List<String> optionIds);
   Future<List<YapinCommand>> fetchServerCommands(String serverId);
   Future<void> runBotCommand({
@@ -258,14 +261,8 @@ class LiveYapinRepository implements WorkspaceRepository {
           'unread_since': null,
         },
       ),
-      (
-        'bootstrap_v3',
-        <String, dynamic>{'open_sid': openServerId},
-      ),
-      (
-        'bootstrap_lazy',
-        <String, dynamic>{'open_sid': openServerId},
-      ),
+      ('bootstrap_v3', <String, dynamic>{'open_sid': openServerId}),
+      ('bootstrap_lazy', <String, dynamic>{'open_sid': openServerId}),
       ('bootstrap', null),
     ];
 
@@ -346,8 +343,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     final putUrl = uploadTicket['url'];
     if (putUrl is! String || putUrl.isEmpty) {
       throw YapinApiException(
-        (uploadTicket['error'] as String?) ??
-            'Could not obtain upload URL.',
+        (uploadTicket['error'] as String?) ?? 'Could not obtain upload URL.',
       );
     }
     final headers = <String, String>{};
@@ -400,7 +396,10 @@ class LiveYapinRepository implements WorkspaceRepository {
     final match = RegExp(r'\.([A-Za-z0-9]{1,10})$').firstMatch(name);
     if (match != null) return match.group(1)!.toLowerCase();
     final subtype = mime.contains('/') ? mime.split('/').last : 'bin';
-    final normalized = subtype.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+    final normalized = subtype.toLowerCase().replaceAll(
+      RegExp('[^a-z0-9]'),
+      '',
+    );
     return normalized.isEmpty ? 'bin' : normalized;
   }
 
@@ -432,10 +431,10 @@ class LiveYapinRepository implements WorkspaceRepository {
     };
 
     Future<dynamic> postRow() => httpClient.executeWithLinkCheck(
-          channelId,
-          content,
-          () => httpClient.restPost('messages', body: row),
-        );
+      channelId,
+      content,
+      () => httpClient.restPost('messages', body: row),
+    );
 
     try {
       dynamic result;
@@ -443,13 +442,10 @@ class LiveYapinRepository implements WorkspaceRepository {
         result = await postRow();
       } on YapinApiException catch (err) {
         if (err.hint == 'mass_ping_image' && attachment != null) {
-          await httpClient.webApiPost(
-            '/api/media/read-text',
-            <String, dynamic>{
-              'bucket': 'attachments',
-              'path': attachment.path,
-            },
-          );
+          await httpClient.webApiPost('/api/media/read-text', <String, dynamic>{
+            'bucket': 'attachments',
+            'path': attachment.path,
+          });
           result = await postRow();
         } else {
           rethrow;
@@ -460,10 +456,7 @@ class LiveYapinRepository implements WorkspaceRepository {
       if (err.code == '23505') {
         final existing = await httpClient.restGet(
           'messages',
-          queryParameters: <String, dynamic>{
-            'select': '*',
-            'id': 'eq.$id',
-          },
+          queryParameters: <String, dynamic>{'select': '*', 'id': 'eq.$id'},
         );
         return _extractSingleMessage(existing);
       }
@@ -504,10 +497,7 @@ class LiveYapinRepository implements WorkspaceRepository {
   }) async {
     await httpClient.rpc(
       'pin_message',
-      params: <String, dynamic>{
-        'mid': messageId,
-        'pinned': pinned,
-      },
+      params: <String, dynamic>{'mid': messageId, 'pinned': pinned},
     );
   }
 
@@ -630,8 +620,9 @@ class LiveYapinRepository implements WorkspaceRepository {
         'pronouns': pronouns.trim().isEmpty ? null : pronouns.trim(),
       if (bio != null) 'bio': bio.trim(),
       if (customStatus != null)
-        'custom_status':
-            customStatus.trim().isEmpty ? null : customStatus.trim(),
+        'custom_status': customStatus.trim().isEmpty
+            ? null
+            : customStatus.trim(),
       if (accentColor != null)
         'accent_color': hexPattern.hasMatch(accentColor.trim())
             ? accentColor.trim()
@@ -694,7 +685,9 @@ class LiveYapinRepository implements WorkspaceRepository {
       if (foldersRaw is List) {
         return foldersRaw
             .whereType<Map>()
-            .map((e) => YapinServerFolder.fromJson(Map<String, dynamic>.from(e)))
+            .map(
+              (e) => YapinServerFolder.fromJson(Map<String, dynamic>.from(e)),
+            )
             .where((f) => f.id.isNotEmpty && f.serverIds.isNotEmpty)
             .toList();
       }
@@ -894,11 +887,7 @@ class LiveYapinRepository implements WorkspaceRepository {
   ) async {
     await httpClient.rpc(
       'drop_member_role',
-      params: <String, dynamic>{
-        'sid': serverId,
-        'uid': userId,
-        'rid': roleId,
-      },
+      params: <String, dynamic>{'sid': serverId, 'uid': userId, 'rid': roleId},
     );
   }
 
@@ -1204,6 +1193,30 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<YapinServer?> fetchPublicServerById(String serverId) async {
+    final raw = await httpClient.restGet(
+      'servers',
+      queryParameters: <String, dynamic>{
+        'id': 'eq.$serverId',
+        'discoverable': 'eq.true',
+        'shut_down_at': 'is.null',
+        'select': '*',
+        'limit': '1',
+      },
+    );
+    if (raw is! List || raw.isEmpty || raw.first is! Map) return null;
+    return YapinServer.fromJson(Map<String, dynamic>.from(raw.first as Map));
+  }
+
+  @override
+  Future<void> joinPublicServer(String serverId) async {
+    await httpClient.rpc(
+      'join_public_server',
+      params: <String, dynamic>{'sid': serverId},
+    );
+  }
+
+  @override
   Future<String?> pressMessageButton(String messageId, String customId) async {
     final raw = await httpClient.rpc(
       'press_button',
@@ -1211,8 +1224,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     );
     if (raw is String && raw.isNotEmpty) return raw;
     if (raw is Map) {
-      final id =
-          raw['interactionId'] ?? raw['interaction_id'] ?? raw['id'];
+      final id = raw['interactionId'] ?? raw['interaction_id'] ?? raw['id'];
       if (id is String && id.isNotEmpty) return id;
     }
     return null;
@@ -1245,7 +1257,8 @@ class LiveYapinRepository implements WorkspaceRepository {
       'polls',
       queryParameters: <String, dynamic>{
         'channel_id': 'eq.$channelId',
-        'select': 'id,message_id,channel_id,question,options,multi,closes_at,'
+        'select':
+            'id,message_id,channel_id,question,options,multi,closes_at,'
             'quiz,anonymous',
         'order': 'created_at.desc',
         'limit': '25',
@@ -1279,10 +1292,7 @@ class LiveYapinRepository implements WorkspaceRepository {
   Future<YapinPoll?> votePoll(String pollId, List<String> optionIds) async {
     await httpClient.rpc(
       'vote_poll',
-      params: <String, dynamic>{
-        'pid': pollId,
-        'option_ids': optionIds,
-      },
+      params: <String, dynamic>{'pid': pollId, 'option_ids': optionIds},
     );
     final rawView = await httpClient.rpc(
       'poll_view',
@@ -1295,6 +1305,26 @@ class LiveYapinRepository implements WorkspaceRepository {
       );
     }
     return null;
+  }
+
+  @override
+  Future<void> createPoll(
+    String channelId, {
+    required String question,
+    required List<String> options,
+    bool multi = false,
+    int? hours,
+  }) async {
+    await httpClient.rpc(
+      'create_poll',
+      params: <String, dynamic>{
+        'cid': channelId,
+        'question': question.trim(),
+        'opts': options.map((option) => option.trim()).toList(),
+        'multi': multi,
+        'hours': hours,
+      },
+    );
   }
 
   @override
@@ -1316,8 +1346,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     if (raw is List) {
       for (final item in raw) {
         if (item is Map) {
-          final parsed =
-              YapinCommand.fromJson(Map<String, dynamic>.from(item));
+          final parsed = YapinCommand.fromJson(Map<String, dynamic>.from(item));
           if (parsed.name.isNotEmpty) {
             commands.add(parsed);
           }
@@ -1429,10 +1458,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     if (blocked) {
       await httpClient.restPost(
         'blocks',
-        body: <String, dynamic>{
-          'blocker': currentUserId,
-          'blocked': userId,
-        },
+        body: <String, dynamic>{'blocker': currentUserId, 'blocked': userId},
         headers: const <String, String>{
           'Prefer': 'resolution=ignore-duplicates,return=minimal',
         },
@@ -1455,6 +1481,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     final nicknames = <String, String>{};
     final memberRoles = <String, List<String>>{};
     final roles = <YapinRole>[];
+    var loaded = false;
 
     try {
       final rawMembers = await httpClient.rpc(
@@ -1464,6 +1491,7 @@ class LiveYapinRepository implements WorkspaceRepository {
         },
       );
       if (rawMembers is List) {
+        loaded = rawMembers.isNotEmpty;
         for (final row in rawMembers) {
           if (row is Map) {
             final uid = (row['user_id'] ?? '').toString();
@@ -1528,6 +1556,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     }
 
     return ServerMembersSnapshot(
+      loaded: loaded,
       memberIds: memberIds,
       nicknames: nicknames,
       memberRoles: memberRoles,
@@ -1785,10 +1814,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         plusSince: DateTime.utc(2026, 3, 14),
         avatarDeco: 'crown',
         accountLevel: 24,
-        nameStyle: const YapinNameStyle(
-          font: 'mono',
-          color: '#34D399',
-        ),
+        nameStyle: const YapinNameStyle(font: 'mono', color: '#34D399'),
         links: const <YapinProfileLink>[
           YapinProfileLink(label: 'Website', url: 'https://example.com/alex'),
         ],
@@ -1930,14 +1956,54 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     ];
 
     final categories = <ChannelCategory>[
-      const ChannelCategory(id: 'cat-piko-info', serverId: s1, name: 'Start Here', position: 0),
-      const ChannelCategory(id: 'cat-piko-dev', serverId: s1, name: 'Community', position: 1),
-      const ChannelCategory(id: 'cat-piko-voice', serverId: s1, name: 'Voice Rooms', position: 2),
-      const ChannelCategory(id: 'cat-flutter-gen', serverId: s2, name: 'General', position: 0),
-      const ChannelCategory(id: 'cat-yapin-api', serverId: s3, name: 'Protocol', position: 0),
-      const ChannelCategory(id: 'cat-design-kit', serverId: s4, name: 'Components', position: 0),
-      const ChannelCategory(id: 'cat-audio-gen', serverId: s5, name: 'Voice & DSP', position: 0),
-      const ChannelCategory(id: 'cat-gaming-gen', serverId: s6, name: 'Hangout', position: 0),
+      const ChannelCategory(
+        id: 'cat-piko-info',
+        serverId: s1,
+        name: 'Start Here',
+        position: 0,
+      ),
+      const ChannelCategory(
+        id: 'cat-piko-dev',
+        serverId: s1,
+        name: 'Community',
+        position: 1,
+      ),
+      const ChannelCategory(
+        id: 'cat-piko-voice',
+        serverId: s1,
+        name: 'Voice Rooms',
+        position: 2,
+      ),
+      const ChannelCategory(
+        id: 'cat-flutter-gen',
+        serverId: s2,
+        name: 'General',
+        position: 0,
+      ),
+      const ChannelCategory(
+        id: 'cat-yapin-api',
+        serverId: s3,
+        name: 'Protocol',
+        position: 0,
+      ),
+      const ChannelCategory(
+        id: 'cat-design-kit',
+        serverId: s4,
+        name: 'Components',
+        position: 0,
+      ),
+      const ChannelCategory(
+        id: 'cat-audio-gen',
+        serverId: s5,
+        name: 'Voice & DSP',
+        position: 0,
+      ),
+      const ChannelCategory(
+        id: 'cat-gaming-gen',
+        serverId: s6,
+        name: 'Hangout',
+        position: 0,
+      ),
     ];
 
     final channels = <YapinChannel>[
@@ -2016,7 +2082,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s3,
         categoryId: 'cat-yapin-api',
         position: 0,
-        topic: 'Mapping bootstrap_v5, channel_messages, and mark_read signatures.',
+        topic:
+            'Mapping bootstrap_v5, channel_messages, and mark_read signatures.',
         lastMessageAt: now.subtract(const Duration(minutes: 34)),
       ),
       YapinChannel(
@@ -2036,7 +2103,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         serverId: s4,
         categoryId: 'cat-design-kit',
         position: 0,
-        topic: 'Colors, radii, keycaps, tooltips, and popover surface elevation.',
+        topic:
+            'Colors, radii, keycaps, tooltips, and popover surface elevation.',
         lastMessageAt: now.subtract(const Duration(minutes: 45)),
       ),
       YapinChannel(
@@ -2095,8 +2163,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-1',
         channelId: 'ch-general',
         authorId: alexId,
-        content:
-            'Welcome to Piko! Try **⌘K** to jump between servers and channels, **⌘,** for Settings, and click any member or avatar to open their profile card.',
+        content: 'Welcome to Piko! Try **⌘K** to jump between servers and channels, **⌘,** for Settings, and click any member or avatar to open their profile card.',
         createdAt: now.subtract(const Duration(hours: 2, minutes: 10)),
         pinnedAt: now.subtract(const Duration(hours: 2)),
       ),
@@ -2104,8 +2171,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-2',
         channelId: 'ch-general',
         authorId: alexId,
-        content:
-            'The live repository speaks `bootstrap_v5`, Hetzner failover, and the custom WebSocket gateway (including binary `?v=2` frames).',
+        content: 'The live repository speaks `bootstrap_v5`, Hetzner failover, and the custom WebSocket gateway (including binary `?v=2` frames).',
         createdAt: now.subtract(const Duration(hours: 2, minutes: 9)),
         editedAt: now.subtract(const Duration(hours: 2, minutes: 8)),
       ),
@@ -2113,8 +2179,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-3',
         channelId: 'ch-general',
         authorId: mayaId,
-        content:
-            'Click the `+` button in the composer for quick actions, or star this channel in the header to pin it to **Favorites**.',
+        content: 'Click the `+` button in the composer for quick actions, or star this channel in the header to pin it to **Favorites**.',
         createdAt: now.subtract(const Duration(minutes: 38)),
         replyToId: 'msg-1',
       ),
@@ -2122,16 +2187,14 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-4',
         channelId: 'ch-general',
         authorId: samId,
-        content:
-            'Verified against `yapper-db`: `bootstrap_v5` falls back cleanly to `bootstrap_lazy` and `bootstrap` if an RPC changes.',
+        content: 'Verified against `yapper-db`: `bootstrap_v5` falls back cleanly to `bootstrap_lazy` and `bootstrap` if an RPC changes.',
         createdAt: now.subtract(const Duration(minutes: 15)),
       ),
       YapinMessage(
         id: 'msg-5',
         channelId: 'ch-general',
         authorId: botId,
-        content:
-            'All unit, UI kit, protocol, and widget tests pass locally. Native macOS traffic lights are now integrated into the top bar.',
+        content: 'All unit, UI kit, protocol, and widget tests pass locally. Native macOS traffic lights are now integrated into the top bar.',
         createdAt: now.subtract(const Duration(minutes: 2)),
       ),
     ];
@@ -2141,8 +2204,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-w1',
         channelId: 'ch-welcome',
         authorId: botId,
-        content:
-            'Piko is an independent, lightweight Flutter desktop client for Yapin\'.',
+        content: 'Piko is an independent, lightweight Flutter desktop client for Yapin\'.',
         createdAt: now.subtract(const Duration(days: 1)),
         pinnedAt: now.subtract(const Duration(days: 1)),
       ),
@@ -2160,20 +2222,26 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         authorId: botId,
         content: '',
         createdAt: now.subtract(const Duration(minutes: 2)),
-        webhook: const YapinWebhookInfo(
-          id: 'wh-build',
-          name: 'Piko Build Bot',
-        ),
+        webhook: const YapinWebhookInfo(id: 'wh-build', name: 'Piko Build Bot'),
         embeds: <YapinEmbed>[
           YapinEmbed(
             title: '🚀 Piko Desktop · Repository update',
             url: 'https://github.com/ilyeshdz/piko',
-            description: 'Native desktop shell synced with **Yapin\'** backend.',
+            description:
+                'Native desktop shell synced with **Yapin\'** backend.',
             color: '#EA580C',
             fields: const <YapinEmbedField>[
-              YapinEmbedField(name: 'Repository', value: 'ilyeshdz/piko', inline: true),
+              YapinEmbedField(
+                name: 'Repository',
+                value: 'ilyeshdz/piko',
+                inline: true,
+              ),
               YapinEmbedField(name: 'Ref', value: 'branch: main', inline: true),
-              YapinEmbedField(name: 'Status', value: 'All tests green', inline: true),
+              YapinEmbedField(
+                name: 'Status',
+                value: 'All tests green',
+                inline: true,
+              ),
             ],
             footerText: 'Piko Build Bot · GitHub push notifications',
             timestamp: now.subtract(const Duration(minutes: 2)),
@@ -2203,8 +2271,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-a1',
         channelId: 'ch-announcements',
         authorId: alexId,
-        content:
-            'New **Piko UI** design library shipped in `lib/ui/`: `PikoButton`, `PikoTooltip` with keycaps, `PikoPopoverSurface`, `PikoRolePill`, and `PikoSwitch`.',
+        content: 'New **Piko UI** design library shipped in `lib/ui/`: `PikoButton`, `PikoTooltip` with keycaps, `PikoPopoverSurface`, `PikoRolePill`, and `PikoSwitch`.',
         createdAt: now.subtract(const Duration(hours: 4)),
         pinnedAt: now.subtract(const Duration(hours: 4)),
       ),
@@ -2215,8 +2282,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-p1',
         channelId: 'ch-protocol',
         authorId: samId,
-        content:
-            'Realtime gateway uses `wss://rt.yapper.website/ws` with 25s ping/pong heartbeats and topic namespaces: `all`, `user:<id>`, `server:<id>`, `chan:<id>`.',
+        content: 'Realtime gateway uses `wss://rt.yapper.website/ws` with 25s ping/pong heartbeats and topic namespaces: `all`, `user:<id>`, `server:<id>`, `chan:<id>`.',
         createdAt: now.subtract(const Duration(minutes: 22)),
       ),
     ];
@@ -2226,8 +2292,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-f1',
         channelId: 'ch-flutter-chat',
         authorId: mayaId,
-        content:
-            'OLED `#000000` rail + `#060608` sidebars + `#0B0B0D` canvas gives effortless hierarchy without heavy shadows.',
+        content: 'OLED `#000000` rail + `#060608` sidebars + `#0B0B0D` canvas gives effortless hierarchy without heavy shadows.',
         createdAt: now.subtract(const Duration(hours: 1)),
       ),
     ];
@@ -2237,8 +2302,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-ft1',
         channelId: 'ch-flutter-tests',
         authorId: alexId,
-        content:
-            'Every component in `lib/ui/` and every protocol module runs deterministically with zero external network calls.',
+        content: 'Every component in `lib/ui/` and every protocol module runs deterministically with zero external network calls.',
         createdAt: now.subtract(const Duration(hours: 3)),
       ),
     ];
@@ -2248,8 +2312,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-yr1',
         channelId: 'ch-yapin-rpc',
         authorId: samId,
-        content:
-            'Use `get_or_create_dm({ other })` to open a 1:1 DM; if it throws `captcha:...`, surface the browser check.',
+        content: 'Use `get_or_create_dm({ other })` to open a 1:1 DM; if it throws `captcha:...`, surface the browser check.',
         createdAt: now.subtract(const Duration(minutes: 34)),
       ),
     ];
@@ -2259,8 +2322,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-yw1',
         channelId: 'ch-yapin-ws',
         authorId: priyaId,
-        content:
-            'Binary `?v=2` uses a 92-entry static string dictionary plus UUID, microsecond timestamp, dict, and prefixed-UUID ext types.',
+        content: 'Binary `?v=2` uses a 92-entry static string dictionary plus UUID, microsecond timestamp, dict, and prefixed-UUID ext types.',
         createdAt: now.subtract(const Duration(hours: 2)),
       ),
     ];
@@ -2270,8 +2332,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-dt1',
         channelId: 'ch-design-tokens',
         authorId: mayaId,
-        content:
-            'Switch between **OLED Black**, **Obsidian**, and **Light** inside Settings → Appearance!',
+        content: 'Switch between **OLED Black**, **Obsidian**, and **Light** inside Settings → Appearance!',
         createdAt: now.subtract(const Duration(minutes: 45)),
       ),
     ];
@@ -2281,8 +2342,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-ae1',
         channelId: 'ch-audio-e2ee',
         authorId: lucasId,
-        content:
-            'Each participant generates a 32-byte media key distributed via ECDH P-256 + AES-256-GCM over LiveKit DataChannels.',
+        content: 'Each participant generates a 32-byte media key distributed via ECDH P-256 + AES-256-GCM over LiveKit DataChannels.',
         createdAt: now.subtract(const Duration(hours: 6)),
       ),
     ];
@@ -2302,8 +2362,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-dm1',
         channelId: 'dm-alex',
         authorId: alexId,
-        content:
-            'Hey! Send a message here to see the simulated realtime typing indicator and reply.',
+        content: 'Hey! Send a message here to see the simulated realtime typing indicator and reply.',
         createdAt: now.subtract(const Duration(minutes: 9)),
       ),
     ];
@@ -2313,7 +2372,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-dm2',
         channelId: 'dm-maya',
         authorId: mayaId,
-        content: 'Check out the new Profile preview card inside Settings → Profile!',
+        content:
+            'Check out the new Profile preview card inside Settings → Profile!',
         createdAt: now.subtract(const Duration(hours: 5)),
       ),
     ];
@@ -2345,7 +2405,12 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       question: 'Which feature should we ship next in Piko?',
       closesAt: now.add(const Duration(days: 3)),
       options: const <YapinPollOption>[
-        YapinPollOption(id: 'opt-1', text: 'Voice messages', votes: 4, mine: true),
+        YapinPollOption(
+          id: 'opt-1',
+          text: 'Voice messages',
+          votes: 4,
+          mine: true,
+        ),
         YapinPollOption(id: 'opt-2', text: 'Drag & drop uploads', votes: 6),
         YapinPollOption(id: 'opt-3', text: 'Full server settings', votes: 5),
       ],
@@ -2358,7 +2423,16 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       channels: channels,
       dmChannels: _dmChannels,
       membersByServer: const <String, List<String>>{
-        s1: <String>[demoUserId, alexId, mayaId, samId, priyaId, botId, lucasId, noahId],
+        s1: <String>[
+          demoUserId,
+          alexId,
+          mayaId,
+          samId,
+          priyaId,
+          botId,
+          lucasId,
+          noahId,
+        ],
         s2: <String>[demoUserId, alexId, mayaId, priyaId, botId],
         s3: <String>[demoUserId, alexId, samId, priyaId, lucasId, botId],
         s4: <String>[demoUserId, mayaId, alexId, priyaId],
@@ -2396,7 +2470,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
             position: 20,
             manageMessages: true,
           ),
-          YapinRole(id: 'role-bot', serverId: s1, name: 'Bots', color: '#A78BFA', position: 10),
+          YapinRole(
+            id: 'role-bot',
+            serverId: s1,
+            name: 'Bots',
+            color: '#A78BFA',
+            position: 10,
+          ),
         ],
         s2: <YapinRole>[
           YapinRole(
@@ -2410,7 +2490,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           ),
         ],
         s3: <YapinRole>[
-          YapinRole(id: 'role-y-dev', serverId: s3, name: 'Core Devs', color: '#34D399', position: 25),
+          YapinRole(
+            id: 'role-y-dev',
+            serverId: s3,
+            name: 'Core Devs',
+            color: '#34D399',
+            position: 25,
+          ),
         ],
       },
       memberRolesByServer: const <String, Map<String, List<String>>>{
@@ -2430,10 +2516,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           alexId: <String>['role-y-dev'],
         },
       },
-      friends: const <String, String>{
-        alexId: 'accepted',
-        mayaId: 'accepted',
-      },
+      friends: const <String, String>{alexId: 'accepted', mayaId: 'accepted'},
       blockedIds: const <String>{},
       unreadByChannel: const <String, int>{
         'ch-general': 3,
@@ -2441,9 +2524,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         'ch-yapin-rpc': 4,
         'dm-alex': 1,
       },
-      mentionsByChannel: const <String, int>{
-        'dm-alex': 1,
-      },
+      mentionsByChannel: const <String, int>{'dm-alex': 1},
       mutedChannelIds: const <String>{},
       featureFlags: const <String>{'demo_mode', 'api_hetzner'},
     );
@@ -2700,9 +2781,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         : (customStatus.trim().isEmpty ? null : customStatus.trim());
     final nextAccent = accentColor == null
         ? current.accentColor
-        : (hexPattern.hasMatch(accentColor.trim())
-            ? accentColor.trim()
-            : null);
+        : (hexPattern.hasMatch(accentColor.trim()) ? accentColor.trim() : null);
     final updated = YapinProfile(
       id: current.id,
       username: current.username,
@@ -2771,8 +2850,15 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     bool? joinApply,
   }) async {}
 
-  void _recordAudit(String serverId, String action, {String? targetId, String? details}) {
-    _auditLog.putIfAbsent(serverId, () => <YapinAuditEntry>[]).insert(
+  void _recordAudit(
+    String serverId,
+    String action, {
+    String? targetId,
+    String? details,
+  }) {
+    _auditLog
+        .putIfAbsent(serverId, () => <YapinAuditEntry>[])
+        .insert(
           0,
           YapinAuditEntry(
             id: _uuid.v4(),
@@ -2797,7 +2883,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String userId, {
     String? reason,
   }) async {
-    _bans.putIfAbsent(serverId, () => <YapinServerBan>[]).removeWhere((b) => b.userId == userId);
+    _bans
+        .putIfAbsent(serverId, () => <YapinServerBan>[])
+        .removeWhere((b) => b.userId == userId);
     _bans[serverId]!.insert(
       0,
       YapinServerBan(
@@ -2838,7 +2926,12 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           createdAt: DateTime.now().toUtc(),
         ),
       );
-      _recordAudit(serverId, 'member_timeout', targetId: userId, details: '${minutes}m');
+      _recordAudit(
+        serverId,
+        'member_timeout',
+        targetId: userId,
+        details: '${minutes}m',
+      );
     } else {
       _recordAudit(serverId, 'member_timeout_clear', targetId: userId);
     }
@@ -2868,7 +2961,12 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String userId,
     String nickname,
   ) async {
-    _recordAudit(serverId, 'nickname_change', targetId: userId, details: nickname);
+    _recordAudit(
+      serverId,
+      'nickname_change',
+      targetId: userId,
+      details: nickname,
+    );
   }
 
   @override
@@ -2893,7 +2991,12 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<void> updateRole(YapinRole role) async {
-    _recordAudit(role.serverId, 'role_update', targetId: role.id, details: role.name);
+    _recordAudit(
+      role.serverId,
+      'role_update',
+      targetId: role.id,
+      details: role.name,
+    );
   }
 
   @override
@@ -2914,7 +3017,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<List<YapinServerBan>> fetchServerBans(String serverId) async {
-    return List<YapinServerBan>.from(_bans[serverId] ?? const <YapinServerBan>[]);
+    return List<YapinServerBan>.from(
+      _bans[serverId] ?? const <YapinServerBan>[],
+    );
   }
 
   @override
@@ -3026,6 +3131,16 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   Future<String> joinServerByInvite(String code) async => 'srv-piko-hq';
 
   @override
+  Future<YapinServer?> fetchPublicServerById(String serverId) async => null;
+
+  @override
+  Future<void> joinPublicServer(String serverId) async {
+    throw const YapinApiException(
+      'Public server joining is unavailable in the demo repository.',
+    );
+  }
+
+  @override
   Future<String?> pressMessageButton(String messageId, String customId) async {
     final iid = 'demo-interaction-${_uuid.v4()}';
     _interactionReplies[iid] = <YapinInteractionReply>[
@@ -3051,6 +3166,19 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   @override
   Future<List<YapinPoll>> fetchChannelPolls(String channelId) async {
     return _polls.values.where((p) => p.channelId == channelId).toList();
+  }
+
+  @override
+  Future<void> createPoll(
+    String channelId, {
+    required String question,
+    required List<String> options,
+    bool multi = false,
+    int? hours,
+  }) async {
+    throw const YapinApiException(
+      'Poll creation is unavailable in the demo repository.',
+    );
   }
 
   @override
@@ -3080,7 +3208,11 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         botName: 'Base',
         botId: 'bot-base',
         options: <YapinCommandOption>[
-          YapinCommandOption(name: 'user', description: 'Member', required: true),
+          YapinCommandOption(
+            name: 'user',
+            description: 'Member',
+            required: true,
+          ),
           YapinCommandOption(name: 'reason', description: 'Optional reason'),
         ],
       ),
@@ -3090,7 +3222,11 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         botName: 'Base',
         botId: 'bot-base',
         options: <YapinCommandOption>[
-          YapinCommandOption(name: 'user', description: 'Member', required: true),
+          YapinCommandOption(
+            name: 'user',
+            description: 'Member',
+            required: true,
+          ),
           YapinCommandOption(name: 'reason', description: 'Optional reason'),
         ],
       ),
@@ -3112,7 +3248,11 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         botName: 'Battles Game',
         botId: 'bot-battles',
         options: <YapinCommandOption>[
-          YapinCommandOption(name: 'target', description: 'Opponent', required: true),
+          YapinCommandOption(
+            name: 'target',
+            description: 'Opponent',
+            required: true,
+          ),
         ],
       ),
       YapinCommand(
@@ -3188,16 +3328,20 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async {
+    final memberIds = _bootstrap.membersByServer[serverId] ?? const <String>[];
     return ServerMembersSnapshot(
-      memberIds:
-          List<String>.from(_bootstrap.membersByServer[serverId] ?? const <String>[]),
+      loaded: memberIds.isNotEmpty,
+      memberIds: List<String>.from(memberIds),
       nicknames: Map<String, String>.from(
         _bootstrap.memberNicknames[serverId] ?? const <String, String>{},
       ),
       memberRoles: Map<String, List<String>>.from(
-        _bootstrap.memberRolesByServer[serverId] ?? const <String, List<String>>{},
+        _bootstrap.memberRolesByServer[serverId] ??
+            const <String, List<String>>{},
       ),
-      roles: List<YapinRole>.from(_bootstrap.rolesByServer[serverId] ?? const <YapinRole>[]),
+      roles: List<YapinRole>.from(
+        _bootstrap.rolesByServer[serverId] ?? const <YapinRole>[],
+      ),
     );
   }
 
@@ -3231,13 +3375,34 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       const RtPresenceEvent(
         full: true,
         rows: <Map<String, dynamic>>[
-          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000001', 'st': 'online'},
-          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000002', 'st': 'online'},
-          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000003', 'st': 'online'},
-          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000004', 'st': 'dnd'},
-          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000005', 'st': 'idle'},
-          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000006', 'st': 'online'},
-          <String, dynamic>{'uid': '00000000-0000-4000-8000-000000000007', 'st': 'online'},
+          <String, dynamic>{
+            'uid': '00000000-0000-4000-8000-000000000001',
+            'st': 'online',
+          },
+          <String, dynamic>{
+            'uid': '00000000-0000-4000-8000-000000000002',
+            'st': 'online',
+          },
+          <String, dynamic>{
+            'uid': '00000000-0000-4000-8000-000000000003',
+            'st': 'online',
+          },
+          <String, dynamic>{
+            'uid': '00000000-0000-4000-8000-000000000004',
+            'st': 'dnd',
+          },
+          <String, dynamic>{
+            'uid': '00000000-0000-4000-8000-000000000005',
+            'st': 'idle',
+          },
+          <String, dynamic>{
+            'uid': '00000000-0000-4000-8000-000000000006',
+            'st': 'online',
+          },
+          <String, dynamic>{
+            'uid': '00000000-0000-4000-8000-000000000007',
+            'st': 'online',
+          },
         ],
       ),
     );

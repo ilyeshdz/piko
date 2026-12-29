@@ -3,42 +3,78 @@ import 'package:material_ui/material_ui.dart';
 import 'tokens.dart';
 
 /// Compact binary toggle switch.
-class PikoSwitch extends StatelessWidget {
-  const PikoSwitch({
-    super.key,
-    required this.value,
-    required this.onChanged,
-  });
+class PikoSwitch extends StatefulWidget {
+  const PikoSwitch({super.key, required this.value, required this.onChanged});
 
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  State<PikoSwitch> createState() => _PikoSwitchState();
+}
+
+class _PikoSwitchState extends State<PikoSwitch> {
+  bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => onChanged(!value),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          width: 40,
-          height: 22,
-          padding: const EdgeInsets.all(2.5),
-          decoration: BoxDecoration(
-            color: value ? colors.accent : colors.activeItemBg,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: value ? colors.accent : colors.borderStrong,
-            ),
-          ),
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: 15,
-            height: 15,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
+    final disabled = widget.onChanged == null;
+    final hovered = _hovered && !disabled;
+    final pressed = _pressed && !disabled;
+    return Semantics(
+      toggled: widget.value,
+      enabled: !disabled,
+      button: true,
+      label: widget.value ? 'On' : 'Off',
+      child: MouseRegion(
+        cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
+        onEnter: disabled ? null : (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() {
+          _hovered = false;
+          _pressed = false;
+        }),
+        child: Listener(
+          onPointerDown: disabled ? null : (_) => setState(() => _pressed = true),
+          onPointerUp: (_) => setState(() => _pressed = false),
+          onPointerCancel: (_) => setState(() => _pressed = false),
+          child: GestureDetector(
+            onTap: disabled ? null : () => widget.onChanged!(!widget.value),
+            child: AnimatedOpacity(
+              opacity: disabled ? 0.5 : 1,
+              duration: const Duration(milliseconds: 120),
+              child: AnimatedScale(
+                scale: pressed ? 0.94 : (hovered ? 1.04 : 1),
+                duration: const Duration(milliseconds: 110),
+                curve: Curves.easeOutCubic,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: 40,
+                  height: 22,
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(
+                    color: widget.value
+                        ? (hovered ? colors.accentHover : colors.accent)
+                        : (hovered ? colors.hoverBg : colors.activeItemBg),
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: widget.value ? colors.accent : colors.borderStrong,
+                    ),
+                  ),
+                  alignment: widget.value
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Container(
+                    width: 15,
+                    height: 15,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -54,17 +90,21 @@ class PikoSettingTile extends StatelessWidget {
     required this.title,
     this.description,
     required this.trailing,
+    this.danger = false,
+    this.compact = false,
   });
 
   final String title;
   final String? description;
   final Widget trailing;
+  final bool danger;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: EdgeInsets.symmetric(vertical: compact ? 6 : 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
@@ -75,7 +115,7 @@ class PikoSettingTile extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    color: colors.textPrimary,
+                    color: danger ? colors.danger : colors.textPrimary,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                   ),
@@ -98,6 +138,90 @@ class PikoSettingTile extends StatelessWidget {
           trailing,
         ],
       ),
+    );
+  }
+}
+
+class PikoSettingsSection extends StatelessWidget {
+  const PikoSettingsSection({
+    super.key,
+    required this.title,
+    required this.child,
+    this.description,
+  });
+
+  final String title;
+  final String? description;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (description != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Text(
+            description!,
+            style: TextStyle(
+              color: colors.textMuted,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        child,
+      ],
+    );
+  }
+}
+
+class PikoSettingsField extends StatelessWidget {
+  const PikoSettingsField({
+    super.key,
+    required this.label,
+    required this.child,
+    this.description,
+  });
+
+  final String label;
+  final String? description;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          label,
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (description != null) ...<Widget>[
+          const SizedBox(height: 3),
+          Text(
+            description!,
+            style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+          ),
+        ],
+        const SizedBox(height: 6),
+        child,
+      ],
     );
   }
 }
