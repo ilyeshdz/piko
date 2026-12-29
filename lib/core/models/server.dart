@@ -15,6 +15,7 @@ class YapinServer {
     this.partnerSince,
     this.discoverable = false,
     this.tag,
+    this.rulesChannelId,
   });
 
   final String id;
@@ -31,6 +32,7 @@ class YapinServer {
   final DateTime? partnerSince;
   final bool discoverable;
   final String? tag;
+  final String? rulesChannelId;
 
   bool get isPartner => partnerSince != null;
 
@@ -64,6 +66,7 @@ class YapinServer {
       partnerSince: partnerSince,
       discoverable: discoverable,
       tag: tag,
+      rulesChannelId: rulesChannelId,
     );
   }
 
@@ -93,6 +96,9 @@ class YapinServer {
           : null,
       discoverable: json['discoverable'] == true,
       tag: json['tag'] is String ? json['tag'] as String : null,
+      rulesChannelId: json['rules_channel_id'] is String
+          ? json['rules_channel_id'] as String
+          : null,
     );
   }
 }

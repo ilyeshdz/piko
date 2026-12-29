@@ -18,6 +18,11 @@ class YapinChannel {
     this.memberIds = const <String>[],
     this.stage = false,
     this.topic,
+    this.ticketBy,
+    this.ticketPanel,
+    this.locked = false,
+    this.parentId,
+    this.closedAt,
   });
 
   final String id;
@@ -34,9 +39,19 @@ class YapinChannel {
   final List<String> memberIds;
   final bool stage;
   final String? topic;
+  final String? ticketBy;
+  final String? ticketPanel;
+  final bool locked;
+  final String? parentId;
+  final DateTime? closedAt;
 
   bool get isDm => serverId == null && (kind == 'dm' || kind == 'group');
   bool get isVoice => kind == 'voice';
+  bool get isForum => kind == 'forum';
+  bool get isThread => kind == 'thread';
+  bool get isTicket =>
+      (ticketBy != null && ticketBy!.isNotEmpty) ||
+      (ticketPanel != null && ticketPanel!.isNotEmpty);
   bool get isTextLike =>
       kind == 'text' ||
       kind == 'dm' ||
@@ -91,6 +106,11 @@ class YapinChannel {
       memberIds: memberIds ?? this.memberIds,
       stage: stage,
       topic: topic ?? this.topic,
+      ticketBy: ticketBy,
+      ticketPanel: ticketPanel,
+      locked: locked,
+      parentId: parentId,
+      closedAt: closedAt,
     );
   }
 
@@ -122,6 +142,17 @@ class YapinChannel {
       stage: json['stage'] == true,
       topic: rawTopic is String && rawTopic.trim().isNotEmpty
           ? rawTopic.trim()
+          : null,
+      ticketBy:
+          json['ticket_by'] is String ? json['ticket_by'] as String : null,
+      ticketPanel: json['ticket_panel'] is String
+          ? json['ticket_panel'] as String
+          : null,
+      locked: json['locked'] == true,
+      parentId:
+          json['parent_id'] is String ? json['parent_id'] as String : null,
+      closedAt: json['closed_at'] is String
+          ? DateTime.tryParse(json['closed_at'] as String)?.toUtc()
           : null,
     );
   }

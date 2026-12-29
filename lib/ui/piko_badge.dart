@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/models/channel.dart';
 import 'tokens.dart';
 
 /// Compact blurple `BOT` badge for the member list and profile cards.
@@ -249,6 +250,57 @@ class PikoProfileBadgeChip extends StatelessWidget {
         alignment: Alignment.center,
         child: Icon(icon, size: 12.5, color: color),
       ),
+    );
+  }
+}
+
+/// Reusable channel-type icon picking a distinct glyph for rules, stages,
+/// voice rooms, forums, threads, tickets, announcements, read-only, private,
+/// DM, and standard text channels.
+class PikoChannelIcon extends StatelessWidget {
+  const PikoChannelIcon({
+    super.key,
+    required this.channel,
+    this.isRules = false,
+    this.size = 17,
+    this.color,
+  });
+
+  final YapinChannel channel;
+  final bool isRules;
+  final double size;
+  final Color? color;
+
+  static IconData iconFor(YapinChannel channel, {bool isRules = false}) {
+    if (channel.isDm) return Icons.alternate_email_rounded;
+    final lowerName = (channel.name ?? '').toLowerCase();
+    if (isRules || lowerName == 'rules' || lowerName == 'rules-and-info') {
+      return Icons.gavel_rounded;
+    }
+    if (channel.isVoice) {
+      return channel.stage ? Icons.podcasts_rounded : Icons.volume_up_rounded;
+    }
+    if (channel.isForum) return Icons.forum_outlined;
+    if (channel.isThread) return Icons.subdirectory_arrow_right_rounded;
+    if (channel.isTicket) return Icons.confirmation_number_outlined;
+    if (lowerName == 'announcements' ||
+        lowerName == 'announcement' ||
+        lowerName == 'updates' ||
+        lowerName == 'news') {
+      return Icons.campaign_rounded;
+    }
+    if (channel.readOnly) return Icons.menu_book_outlined;
+    if (channel.isPrivate) return Icons.lock_outline_rounded;
+    return Icons.tag_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Icon(
+      iconFor(channel, isRules: isRules),
+      size: size,
+      color: color ?? colors.textMuted,
     );
   }
 }

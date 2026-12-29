@@ -783,11 +783,15 @@ class _ChatHeader extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          Icon(
-            channel?.isDm == true ? Icons.alternate_email : Icons.tag,
-            size: 18,
-            color: colors.textMuted,
-          ),
+          if (channel != null)
+            PikoChannelIcon(
+              channel: channel,
+              isRules: state.activeServer?.rulesChannelId == channel.id,
+              size: 18,
+              color: colors.textMuted,
+            )
+          else
+            Icon(Icons.tag_rounded, size: 18, color: colors.textMuted),
           const SizedBox(width: 6),
           Text(
             title,
@@ -1646,6 +1650,7 @@ class _Composer extends StatelessWidget {
               ),
             ),
           Container(
+            constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: colors.composerBg,
@@ -1658,15 +1663,15 @@ class _Composer extends StatelessWidget {
               border: Border.all(color: colors.border),
             ),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 5, right: 4),
+                  padding: const EdgeInsets.only(right: 4),
                   child: PikoIconButton(
                     key: plusButtonKey,
                     icon: Icons.add_rounded,
                     tooltip: 'More actions',
-                    size: 30,
+                    size: 32,
                     iconSize: 20,
                     onPressed: onOpenPlusMenu,
                   ),
@@ -1678,22 +1683,28 @@ class _Composer extends StatelessWidget {
                     minLines: 1,
                     maxLines: 5,
                     onChanged: onChanged,
-                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                    textAlignVertical: TextAlignVertical.center,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 14,
+                      height: 1.35,
+                    ),
                     decoration: InputDecoration(
+                      isDense: true,
                       hintText: placeholder,
                       filled: false,
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 9,
+                        horizontal: 6,
+                        vertical: 10,
                       ),
                     ),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 5),
+                  padding: const EdgeInsets.only(left: 4),
                   child: PikoIconButton(
                     icon: editingMessage != null
                         ? Icons.check_rounded
@@ -1701,7 +1712,7 @@ class _Composer extends StatelessWidget {
                     tooltip:
                         editingMessage != null ? 'Save edit' : 'Send message',
                     color: colors.accent,
-                    size: 30,
+                    size: 32,
                     iconSize: 18,
                     onPressed: onSubmit,
                   ),

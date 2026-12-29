@@ -285,10 +285,8 @@ class ServerRail extends StatelessWidget {
   }
 
   Widget _buildServerTile(BuildContext context, YapinServer server) {
-    final colors = context.pikoColors;
     final selected =
         navSection == WorkspaceNavSection.server && activeServerId == server.id;
-    final iconUrl = YapinMediaUrlBuilder.resolve('icons', server.iconPath);
 
     return _RailTile(
       tooltip: server.name,
@@ -298,38 +296,77 @@ class ServerRail extends StatelessWidget {
       onTap: () => onSelectServer(server.id),
       onSecondaryTapDown: (d) =>
           _openServerMenu(context, server, d.globalPosition),
-      child: iconUrl != null
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(selected ? 13 : 21),
-              child: Image.network(
-                iconUrl,
-                width: 42,
-                height: 42,
-                cacheWidth: 96,
-                cacheHeight: 96,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Center(
-                  child: Text(
-                    server.initials,
-                    style: TextStyle(
-                      color: selected ? Colors.white : colors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : Center(
-              child: Text(
-                server.initials,
-                style: TextStyle(
-                  color: selected ? Colors.white : colors.textPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13.5,
-                ),
-              ),
-            ),
+      child: _ServerIconVisual(
+        server: server,
+        size: 42,
+        borderRadius: selected ? 13 : 21,
+        selected: selected,
+      ),
+    );
+  }
+}
+
+class _ServerIconVisual extends StatelessWidget {
+  const _ServerIconVisual({
+    required this.server,
+    required this.size,
+    required this.borderRadius,
+    this.selected = false,
+    this.fontSize,
+    this.singleLetter = false,
+    this.backgroundColor,
+  });
+
+  final YapinServer server;
+  final double size;
+  final double borderRadius;
+  final bool selected;
+  final double? fontSize;
+  final bool singleLetter;
+  final Color? backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final iconUrl = YapinMediaUrlBuilder.resolve('icons', server.iconPath);
+    final decodePx = (size * 2).round().clamp(32, 128);
+    final label = singleLetter && server.initials.isNotEmpty
+        ? server.initials.substring(0, 1)
+        : server.initials;
+
+    final fallback = Container(
+      width: size,
+      height: size,
+      color: backgroundColor,
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: TextStyle(
+          color: selected ? Colors.white : colors.textPrimary,
+          fontWeight: FontWeight.w700,
+          fontSize: fontSize ?? (size >= 36 ? 13.5 : 8.5),
+        ),
+      ),
+    );
+
+    if (iconUrl == null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius),
+        child: fallback,
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: Image.network(
+        iconUrl,
+        width: size,
+        height: size,
+        cacheWidth: decodePx,
+        cacheHeight: decodePx,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      ),
     );
   }
 }
@@ -403,22 +440,12 @@ class _FolderTile extends StatelessWidget {
                       runSpacing: 2,
                       children: <Widget>[
                         for (final s in servers.take(4))
-                          Container(
-                            width: 15,
-                            height: 15,
-                            decoration: BoxDecoration(
-                              color: colors.surfaceElevated,
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              s.initials.substring(0, 1),
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
+                          _ServerIconVisual(
+                            server: s,
+                            size: 15,
+                            borderRadius: 4,
+                            singleLetter: true,
+                            backgroundColor: colors.surfaceElevated,
                           ),
                       ],
                     ),
@@ -477,18 +504,16 @@ class _FolderTile extends StatelessWidget {
               onTap: () => onSelectServer(s.id),
               onSecondaryTapDown: (d) =>
                   onSecondaryTapServer(s, d.globalPosition),
-              child: Center(
-                child: Text(
-                  s.initials,
-                  style: TextStyle(
-                    color: (navSection == WorkspaceNavSection.server &&
-                            activeServerId == s.id)
-                        ? Colors.white
-                        : colors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12.5,
-                  ),
-                ),
+              child: _ServerIconVisual(
+                server: s,
+                size: 42,
+                borderRadius: (navSection == WorkspaceNavSection.server &&
+                        activeServerId == s.id)
+                    ? 13
+                    : 21,
+                selected: navSection == WorkspaceNavSection.server &&
+                    activeServerId == s.id,
+                fontSize: 12.5,
               ),
             ),
           ],

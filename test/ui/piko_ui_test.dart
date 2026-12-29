@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
+import 'package:piko/core/models/channel.dart';
 import 'package:piko/ui/piko_ui.dart';
 
 Widget _wrap(Widget child, {PikoThemePreset preset = PikoThemePreset.oled}) {
@@ -210,5 +211,48 @@ void main() {
     await tester.tap(find.byType(PikoSwitch));
     await tester.pumpAndSettle();
     expect(switchValue, isTrue);
+  });
+
+  test('PikoChannelIcon maps distinct icons for each channel type', () {
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '1', kind: 'text', name: 'rules')),
+      Icons.gavel_rounded,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '2', kind: 'voice', name: 'stage', stage: true)),
+      Icons.podcasts_rounded,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '3', kind: 'voice', name: 'lounge')),
+      Icons.volume_up_rounded,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '4', kind: 'forum', name: 'help')),
+      Icons.forum_outlined,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '5', kind: 'thread', name: 'bug')),
+      Icons.subdirectory_arrow_right_rounded,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '6', kind: 'text', name: 'ticket-1', ticketBy: 'u1')),
+      Icons.confirmation_number_outlined,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '7', kind: 'text', name: 'announcements')),
+      Icons.campaign_rounded,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '8', kind: 'text', name: 'guide', readOnly: true)),
+      Icons.menu_book_outlined,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '9', kind: 'text', name: 'staff', isPrivate: true)),
+      Icons.lock_outline_rounded,
+    );
+    expect(
+      PikoChannelIcon.iconFor(const YapinChannel(id: '10', kind: 'text', name: 'general')),
+      Icons.tag_rounded,
+    );
   });
 }

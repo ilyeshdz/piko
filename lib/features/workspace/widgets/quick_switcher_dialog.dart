@@ -62,7 +62,7 @@ class _QuickSwitcherDialogState extends State<QuickSwitcherDialog> {
           serverName.toLowerCase().contains(query)) {
         items.add(
           _QuickItem(
-            icon: c.isPrivate ? Icons.lock_outline : Icons.tag,
+            icon: PikoChannelIcon.iconFor(c),
             title: title,
             subtitle: serverName,
             onSelect: () => widget.onSelectChannel(c.id),

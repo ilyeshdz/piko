@@ -101,6 +101,8 @@ void main() {
     expect(find.byIcon(Icons.system_update_alt_rounded), findsNothing);
     // PLUS badge never appears inline inside chat messages.
     expect(find.byType(PikoPlusBadge), findsNothing);
+    // Invite icon on channel rows is removed.
+    expect(find.byIcon(Icons.person_add_alt_1_outlined), findsNothing);
 
     // Hover footer & header buttons -> compact non-fullscreen tooltips
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);

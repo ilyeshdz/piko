@@ -443,8 +443,8 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
     final colors = context.pikoColors;
     final selected = widget.state.activeChannelId == channel.id;
     final unread = widget.state.unreadByChannel[channel.id] ?? 0;
-    final isAnnouncement =
-        channel.name == 'announcements' || channel.name == 'welcome';
+    final activeServer = widget.state.activeServer;
+    final isRules = activeServer?.rulesChannelId == channel.id;
 
     return _ChannelRow(
       label: channel.resolveTitle(
@@ -455,14 +455,9 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       unreadCount: unread,
       isVoice: channel.isVoice,
       muted: widget.state.mutedChannelIds.contains(channel.id),
-      leading: Icon(
-        channel.isVoice
-            ? Icons.volume_up_rounded
-            : channel.isPrivate
-                ? Icons.lock_outline
-                : isAnnouncement
-                    ? Icons.campaign_rounded
-                    : Icons.tag,
+      leading: PikoChannelIcon(
+        channel: channel,
+        isRules: isRules,
         size: 17,
         color: selected
             ? colors.textPrimary
@@ -697,13 +692,7 @@ class _ChannelRowState extends State<_ChannelRow> {
                     ],
                   ),
                 ),
-                if (widget.selected)
-                  Icon(
-                    Icons.person_add_alt_1_outlined,
-                    size: 14,
-                    color: colors.textMuted,
-                  )
-                else if (widget.isVoice)
+                if (widget.isVoice)
                   Text(
                     'SOON',
                     style: TextStyle(
