@@ -29,7 +29,7 @@ class PikoApp extends ConsumerWidget {
           preset,
           primaryColor:
               parseHexColor(settings.primaryColorHex) ??
-              const Color(0xFF4E5CF6),
+              PikoColors.defaultAccent,
           fontFamily: settings.fontFamily,
           highContrast: settings.highContrast,
         ),

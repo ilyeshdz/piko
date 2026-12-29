@@ -21,6 +21,7 @@ void main() {
     // Defaults
     var state = container.read(settingsControllerProvider);
     expect(state.themePreset, PikoThemePreset.oled);
+    expect(state.primaryColorHex, '#A855FF');
     expect(state.compactMode, isFalse);
     expect(state.showTypingIndicators, isTrue);
     expect(state.sendOnEnter, isTrue);

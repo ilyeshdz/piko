@@ -92,6 +92,9 @@ class PikoColors extends ThemeExtension<PikoColors> {
   final Color danger;
   final Color link;
 
+  static const String defaultAccentHex = '#A855FF';
+  static const Color defaultAccent = Color(0xFFA855FF);
+
   /// Pure OLED pitch-black palette for OLED desktop displays.
   static const PikoColors oled = PikoColors(
     titlebarBg: Color(0xFF040406),
@@ -110,9 +113,9 @@ class PikoColors extends ThemeExtension<PikoColors> {
     textPrimary: Color(0xFFF3F4F6),
     textSecondary: Color(0xFFB4B7C0),
     textMuted: Color(0xFF787B85),
-    accent: Color(0xFF4E5CF6),
-    accentHover: Color(0xFF5E6BFF),
-    accentSoft: Color(0x264E5CF6),
+    accent: Color(0xFFA855FF),
+    accentHover: Color(0xFFB369FF),
+    accentSoft: Color(0x26A855FF),
     unreadBannerBg: Color(0xFF9E7454),
     newDividerRed: Color(0xFFE05252),
     online: Color(0xFF23A55A),
@@ -141,9 +144,9 @@ class PikoColors extends ThemeExtension<PikoColors> {
     textPrimary: Color(0xFFF2F3F5),
     textSecondary: Color(0xFFB5BAC1),
     textMuted: Color(0xFF80848E),
-    accent: Color(0xFF5865F2),
-    accentHover: Color(0xFF6B77FF),
-    accentSoft: Color(0x265865F2),
+    accent: Color(0xFFA855FF),
+    accentHover: Color(0xFFB369FF),
+    accentSoft: Color(0x26A855FF),
     unreadBannerBg: Color(0xFF9E7454),
     newDividerRed: Color(0xFFE05252),
     online: Color(0xFF23A55A),
@@ -172,9 +175,9 @@ class PikoColors extends ThemeExtension<PikoColors> {
     textPrimary: Color(0xFF111214),
     textSecondary: Color(0xFF474C56),
     textMuted: Color(0xFF6D727D),
-    accent: Color(0xFF4E5CF6),
-    accentHover: Color(0xFF3E4CE0),
-    accentSoft: Color(0x1F4E5CF6),
+    accent: Color(0xFFA855FF),
+    accentHover: Color(0xFF974CE6),
+    accentSoft: Color(0x1FA855FF),
     unreadBannerBg: Color(0xFFA67855),
     newDividerRed: Color(0xFFD93F3F),
     online: Color(0xFF1F8E4D),

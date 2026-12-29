@@ -10,7 +10,7 @@ import '../../ui/tokens.dart';
 class PikoSettingsState {
   const PikoSettingsState({
     this.themePreset = PikoThemePreset.oled,
-    this.primaryColorHex = '#4E5CF6',
+    this.primaryColorHex = PikoColors.defaultAccentHex,
     this.fontFamily = 'Default',
     this.compactMode = false,
     this.showTypingIndicators = true,

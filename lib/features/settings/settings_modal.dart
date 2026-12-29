@@ -36,12 +36,12 @@ enum SettingsTab {
 }
 
 const List<String> _accentSwatches = <String>[
+  '#A855FF',
   '#4E5CF6',
   '#10B981',
   '#F59E0B',
   '#EC4899',
   '#3B82F6',
-  '#8B5CF6',
   '#14B8A6',
   '#EF4444',
 ];

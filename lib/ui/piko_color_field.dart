@@ -123,7 +123,7 @@ class _ColorDialogState extends State<_ColorDialog> {
             PikoInput(
               label: 'Hex color',
               controller: _hex,
-              hintText: '#4E5CF6',
+              hintText: PikoColors.defaultAccentHex,
               onChanged: (_) => setState(() {}),
             ),
             if (value == null && _hex.text.isNotEmpty)
