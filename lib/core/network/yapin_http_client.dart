@@ -189,6 +189,40 @@ class YapinHttpClient {
     return const <String, dynamic>{};
   }
 
+  Future<void> putBinary(
+    String url,
+    Stream<List<int>> body, {
+    required int contentLength,
+    Map<String, String>? headers,
+    void Function(double progress)? onProgress,
+  }) async {
+    final response = await _dio.put<dynamic>(
+      url,
+      data: body,
+      options: Options(
+        headers: <String, dynamic>{
+          ...?headers,
+          'Content-Length': contentLength,
+        },
+        responseType: ResponseType.plain,
+      ),
+      onSendProgress: onProgress == null
+          ? null
+          : (sent, total) {
+              if (total > 0) {
+                onProgress((sent / total).clamp(0.0, 1.0));
+              }
+            },
+    );
+    final status = response.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+      throw YapinApiException(
+        'Upload failed (HTTP $status).',
+        statusCode: status,
+      );
+    }
+  }
+
   /// Mirrors Yapin's link-safety retry flow:
   /// when a message insert/update fails with PostgREST `hint: "link_check"`,
   /// call `POST /api/links/check` and retry the mutation once.

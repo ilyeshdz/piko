@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/yapin_media_url.dart';
+import '../../../core/platform/native_media_bridge.dart';
 import '../../../core/platform/window_bridge.dart';
 import '../../../ui/piko_ui.dart';
 import '../../auth/auth_controller.dart';
@@ -32,6 +33,7 @@ class WorkspaceShell extends ConsumerStatefulWidget {
 
 class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   final FocusNode _searchFocusNode = FocusNode();
+  final ValueNotifier<int> _voiceShortcutTrigger = ValueNotifier<int>(0);
   StreamSubscription<void>? _openSettingsSub;
   bool _isQuickSwitcherOpen = false;
   bool _isSettingsOpen = false;
@@ -51,6 +53,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     _openSettingsSub?.cancel();
     _searchFocusNode.dispose();
+    _voiceShortcutTrigger.dispose();
     super.dispose();
   }
 
@@ -83,6 +86,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     if (primary && shift && !alt && key == LogicalKeyboardKey.keyD) {
       ref.read(settingsControllerProvider.notifier).toggleDeafened();
       return true;
+    }
+
+    if (primary && !shift && alt && key == LogicalKeyboardKey.keyV) {
+      if (!_isQuickSwitcherOpen && !_isSettingsOpen) {
+        _voiceShortcutTrigger.value++;
+        return true;
+      }
+      return false;
     }
 
     if (primary && !shift && !alt && key == LogicalKeyboardKey.keyF) {
@@ -620,6 +631,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             child: ChatPane(
               state: state,
               searchFocusNode: _searchFocusNode,
+              mediaBridge: ref.read(nativeMediaBridgeProvider),
+              onSendAttachment: controller.sendMessageWithAttachment,
+              onSendVoiceMessage: controller.sendVoiceMessage,
+              voiceShortcutTrigger: _voiceShortcutTrigger,
               isFavorite: isFavorite,
               compactMode: settings.compactMode,
               showTypingIndicators: settings.showTypingIndicators,

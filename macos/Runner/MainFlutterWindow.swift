@@ -1,10 +1,14 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
+import UniformTypeIdentifiers
 import WebKit
 
 class MainFlutterWindow: NSWindow {
   private var browserBridge: PikoNativeBrowserBridge?
+  private var mediaBridge: PikoNativeMediaBridge?
   private var windowChannel: FlutterMethodChannel?
+  private var mediaChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -65,11 +69,44 @@ class MainFlutterWindow: NSWindow {
       bridge?.handle(call, result: result)
     }
 
+    let mChannel = FlutterMethodChannel(
+      name: "dev.piko/media",
+      binaryMessenger: messenger
+    )
+    let mBridge = PikoNativeMediaBridge(hostWindow: self, channel: mChannel)
+    self.mediaChannel = mChannel
+    self.mediaBridge = mBridge
+    mChannel.setMethodCallHandler { [weak mBridge] call, result in
+      mBridge?.handle(call, result: result)
+    }
+    self.registerForDraggedTypes([.fileURL])
+
     super.awakeFromNib()
   }
 
   @IBAction func openPikoSettings(_ sender: Any?) {
     windowChannel?.invokeMethod("openSettings", arguments: nil)
+  }
+
+  func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    let urls = PikoNativeMediaBridge.extractFileURLs(from: sender)
+    guard !urls.isEmpty else { return [] }
+    mediaChannel?.invokeMethod("onDragStateChanged", arguments: true)
+    return .copy
+  }
+
+  func draggingExited(_ sender: NSDraggingInfo?) {
+    mediaChannel?.invokeMethod("onDragStateChanged", arguments: false)
+  }
+
+  func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    mediaChannel?.invokeMethod("onDragStateChanged", arguments: false)
+    let urls = PikoNativeMediaBridge.extractFileURLs(from: sender)
+    guard !urls.isEmpty else { return false }
+    let payload = urls.compactMap { PikoNativeMediaBridge.describeFile(url: $0) }
+    guard !payload.isEmpty else { return false }
+    mediaChannel?.invokeMethod("onFilesDropped", arguments: payload)
+    return true
   }
 }
 
@@ -332,5 +369,451 @@ private final class PikoNativeBrowserBridge: NSObject, NSWindowDelegate, WKNavig
       popupWindow = nil
       popup.close()
     }
+  }
+}
+
+private final class PikoNativeMediaBridge: NSObject, AVAudioPlayerDelegate {
+  private weak var hostWindow: NSWindow?
+  private let channel: FlutterMethodChannel
+
+  private var audioRecorder: AVAudioRecorder?
+  private var recordingURL: URL?
+  private var recordingStart: Date?
+  private var recordingTimer: Timer?
+  private var amplitudeSamples: [Double] = []
+
+  private var audioPlayer: AVAudioPlayer?
+  private var playbackKey: String?
+  private var playbackTimer: Timer?
+  private var playbackRequestId: Int = 0
+  private var cachedDownloads: [String: URL] = [:]
+
+  init(hostWindow: NSWindow, channel: FlutterMethodChannel) {
+    self.hostWindow = hostWindow
+    self.channel = channel
+    super.init()
+  }
+
+  static func extractFileURLs(from info: NSDraggingInfo) -> [URL] {
+    let pb = info.draggingPasteboard
+    let classes: [AnyClass] = [NSURL.self]
+    let options: [NSPasteboard.ReadingOptionKey: Any] = [
+      .urlReadingFileURLsOnly: true
+    ]
+    guard let objects = pb.readObjects(forClasses: classes, options: options) as? [URL] else {
+      return []
+    }
+    return objects.filter { $0.isFileURL }
+  }
+
+  static func describeFile(url: URL) -> [String: Any]? {
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+      return nil
+    }
+    let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
+    var mime = "application/octet-stream"
+    if #available(macOS 11.0, *) {
+      if let ut = UTType(filenameExtension: url.pathExtension.lowercased()),
+         let preferred = ut.preferredMIMEType {
+        mime = preferred
+      }
+    } else {
+      switch url.pathExtension.lowercased() {
+      case "png": mime = "image/png"
+      case "jpg", "jpeg": mime = "image/jpeg"
+      case "gif": mime = "image/gif"
+      case "webp": mime = "image/webp"
+      case "m4a": mime = "audio/mp4"
+      case "mp3": mime = "audio/mpeg"
+      case "wav": mime = "audio/wav"
+      case "ogg": mime = "audio/ogg"
+      case "pdf": mime = "application/pdf"
+      case "txt": mime = "text/plain"
+      default: break
+      }
+    }
+    return [
+      "path": url.path,
+      "name": url.lastPathComponent,
+      "size": size,
+      "mime": mime
+    ]
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "pickFiles":
+      let args = call.arguments as? [String: Any]
+      let multiple = args?["allowMultiple"] as? Bool ?? false
+      pickFiles(allowMultiple: multiple, result: result)
+
+    case "saveFile":
+      let args = call.arguments as? [String: Any]
+      let name = args?["suggestedName"] as? String ?? "download"
+      guard let typed = args?["bytes"] as? FlutterStandardTypedData else {
+        result(nil)
+        return
+      }
+      saveFile(suggestedName: name, data: typed.data, result: result)
+
+    case "startVoiceRecording":
+      startVoiceRecording(result: result)
+
+    case "stopVoiceRecording":
+      stopVoiceRecording(result: result)
+
+    case "cancelVoiceRecording":
+      cancelVoiceRecording()
+      result(nil)
+
+    case "playAudio":
+      let args = call.arguments as? [String: Any]
+      guard
+        let key = args?["key"] as? String,
+        let urlString = args?["url"] as? String
+      else {
+        result(nil)
+        return
+      }
+      playAudio(key: key, urlString: urlString)
+      result(nil)
+
+    case "pauseAudio":
+      pauseAudio()
+      result(nil)
+
+    case "seekAudio":
+      let args = call.arguments as? [String: Any]
+      let seconds = args?["seconds"] as? Double ?? 0
+      seekAudio(seconds: seconds)
+      result(nil)
+
+    case "stopAudio":
+      stopAudio()
+      result(nil)
+
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func pickFiles(allowMultiple: Bool, result: @escaping FlutterResult) {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = allowMultiple
+    panel.resolvesAliases = true
+
+    let handle: (NSApplication.ModalResponse) -> Void = { response in
+      guard response == .OK else {
+        result([])
+        return
+      }
+      let out = panel.urls.compactMap { Self.describeFile(url: $0) }
+      result(out)
+    }
+
+    if let host = hostWindow {
+      panel.beginSheetModal(for: host, completionHandler: handle)
+    } else {
+      handle(panel.runModal())
+    }
+  }
+
+  private func saveFile(
+    suggestedName: String,
+    data: Data,
+    result: @escaping FlutterResult
+  ) {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = suggestedName
+    panel.canCreateDirectories = true
+
+    let handle: (NSApplication.ModalResponse) -> Void = { response in
+      guard response == .OK, let dest = panel.url else {
+        result(nil)
+        return
+      }
+      do {
+        try data.write(to: dest, options: .atomic)
+        result(dest.path)
+      } catch {
+        result(nil)
+      }
+    }
+
+    if let host = hostWindow {
+      panel.beginSheetModal(for: host, completionHandler: handle)
+    } else {
+      handle(panel.runModal())
+    }
+  }
+
+  private func startVoiceRecording(result: @escaping FlutterResult) {
+    let status = AVCaptureDevice.authorizationStatus(for: .audio)
+    switch status {
+    case .authorized:
+      result(beginRecorder())
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+        DispatchQueue.main.async {
+          guard let self = self, granted else {
+            result(false)
+            return
+          }
+          result(self.beginRecorder())
+        }
+      }
+    default:
+      result(false)
+    }
+  }
+
+  private func beginRecorder() -> Bool {
+    cancelVoiceRecording()
+    let tempURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("piko-voice-\(UUID().uuidString).m4a")
+    let settings: [String: Any] = [
+      AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+      AVSampleRateKey: 48000.0,
+      AVNumberOfChannelsKey: 1,
+      AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
+    ]
+    do {
+      let recorder = try AVAudioRecorder(url: tempURL, settings: settings)
+      recorder.isMeteringEnabled = true
+      guard recorder.record() else { return false }
+      audioRecorder = recorder
+      recordingURL = tempURL
+      recordingStart = Date()
+      amplitudeSamples = []
+
+      let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+        self?.tickRecording()
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      recordingTimer = timer
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private func tickRecording() {
+    guard let recorder = audioRecorder, recorder.isRecording else { return }
+    recorder.updateMeters()
+    let db = recorder.averagePower(forChannel: 0)
+    let linear = pow(10.0, Double(db) / 20.0)
+    let normalized = min(1.0, max(0.05, linear * 2.2))
+    amplitudeSamples.append(normalized)
+    let duration = Date().timeIntervalSince(recordingStart ?? Date())
+    let bars = Array(amplitudeSamples.suffix(36))
+    channel.invokeMethod(
+      "onRecordingTick",
+      arguments: [
+        "durationSecs": duration,
+        "level": normalized,
+        "bars": bars
+      ]
+    )
+    if duration >= 300.0 {
+      channel.invokeMethod("onRecordingTick", arguments: [
+        "durationSecs": 300.0,
+        "level": normalized,
+        "bars": bars
+      ])
+    }
+  }
+
+  private func stopVoiceRecording(result: @escaping FlutterResult) {
+    recordingTimer?.invalidate()
+    recordingTimer = nil
+    guard let recorder = audioRecorder, let url = recordingURL else {
+      result(nil)
+      return
+    }
+    let duration = max(0.2, min(305.0, Date().timeIntervalSince(recordingStart ?? Date())))
+    recorder.stop()
+    audioRecorder = nil
+    recordingURL = nil
+    recordingStart = nil
+
+    let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+    let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+    let waveform = Self.encodeWaveform(amplitudeSamples, maxBars: 36)
+    amplitudeSamples = []
+
+    result([
+      "path": url.path,
+      "name": url.lastPathComponent,
+      "size": size,
+      "mime": "audio/mp4",
+      "durationSecs": duration,
+      "waveform": waveform
+    ])
+  }
+
+  private func cancelVoiceRecording() {
+    recordingTimer?.invalidate()
+    recordingTimer = nil
+    audioRecorder?.stop()
+    audioRecorder = nil
+    if let url = recordingURL {
+      try? FileManager.default.removeItem(at: url)
+    }
+    recordingURL = nil
+    recordingStart = nil
+    amplitudeSamples = []
+  }
+
+  private static func encodeWaveform(_ samples: [Double], maxBars: Int) -> String {
+    if samples.isEmpty {
+      return Data(repeating: 24, count: 8)
+        .base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+    }
+    let count = min(maxBars, 48)
+    var bytes: [UInt8] = []
+    if samples.count <= count {
+      bytes = samples.map { UInt8(min(255, max(0, Int($0 * 255.0)))) }
+    } else {
+      let step = Double(samples.count) / Double(count)
+      for i in 0..<count {
+        let start = Int(Double(i) * step)
+        let end = min(samples.count, Int(Double(i + 1) * step) + 1)
+        let peak = samples[start..<end].max() ?? 0.1
+        bytes.append(UInt8(min(255, max(0, Int(peak * 255.0)))))
+      }
+    }
+    return Data(bytes)
+      .base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
+
+  private func playAudio(key: String, urlString: String) {
+    if playbackKey == key, let player = audioPlayer {
+      if player.isPlaying {
+        player.pause()
+      } else {
+        player.play()
+        startPlaybackTimer()
+      }
+      emitPlaybackState()
+      return
+    }
+
+    stopAudio()
+    playbackKey = key
+    playbackRequestId += 1
+    let requestId = playbackRequestId
+
+    if let cached = cachedDownloads[urlString],
+       FileManager.default.fileExists(atPath: cached.path) {
+      startPlayer(url: cached)
+      return
+    }
+
+    if urlString.hasPrefix("/") {
+      startPlayer(url: URL(fileURLWithPath: urlString))
+      return
+    }
+
+    guard let url = URL(string: urlString) else { return }
+    if url.isFileURL {
+      startPlayer(url: url)
+      return
+    }
+
+    URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+      guard let data = data, !data.isEmpty else { return }
+      let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension
+      let tmp = FileManager.default.temporaryDirectory
+        .appendingPathComponent("piko-audio-\(abs(urlString.hashValue)).\(ext)")
+      try? data.write(to: tmp, options: .atomic)
+      DispatchQueue.main.async {
+        guard let self = self, self.playbackRequestId == requestId else { return }
+        self.cachedDownloads[urlString] = tmp
+        self.startPlayer(url: tmp)
+      }
+    }.resume()
+  }
+
+  private func startPlayer(url: URL) {
+    do {
+      let player = try AVAudioPlayer(contentsOf: url)
+      player.delegate = self
+      player.prepareToPlay()
+      player.play()
+      audioPlayer = player
+      startPlaybackTimer()
+      emitPlaybackState()
+    } catch {
+      stopAudio()
+    }
+  }
+
+  private func pauseAudio() {
+    audioPlayer?.pause()
+    playbackTimer?.invalidate()
+    playbackTimer = nil
+    emitPlaybackState()
+  }
+
+  private func seekAudio(seconds: Double) {
+    guard let player = audioPlayer else { return }
+    player.currentTime = min(max(0, seconds), player.duration)
+    emitPlaybackState()
+  }
+
+  private func stopAudio() {
+    playbackRequestId += 1
+    playbackTimer?.invalidate()
+    playbackTimer = nil
+    audioPlayer?.stop()
+    audioPlayer = nil
+    if let key = playbackKey {
+      channel.invokeMethod(
+        "onPlaybackState",
+        arguments: [
+          "key": key,
+          "playing": false,
+          "positionSecs": 0.0,
+          "durationSecs": 0.0
+        ]
+      )
+    }
+    playbackKey = nil
+  }
+
+  private func startPlaybackTimer() {
+    playbackTimer?.invalidate()
+    let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+      self?.emitPlaybackState()
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    playbackTimer = timer
+  }
+
+  private func emitPlaybackState() {
+    guard let key = playbackKey, let player = audioPlayer else { return }
+    channel.invokeMethod(
+      "onPlaybackState",
+      arguments: [
+        "key": key,
+        "playing": player.isPlaying,
+        "positionSecs": player.currentTime,
+        "durationSecs": player.duration
+      ]
+    )
+  }
+
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    playbackTimer?.invalidate()
+    playbackTimer = nil
+    emitPlaybackState()
   }
 }

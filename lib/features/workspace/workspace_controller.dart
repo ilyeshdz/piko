@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
 import '../../core/network/yapin_http_client.dart';
+import '../../core/platform/native_media_bridge.dart';
 import '../../core/realtime/realtime_models.dart';
 import '../../core/realtime/yapin_realtime_client.dart';
 import '../../core/repositories/workspace_repository.dart';
@@ -1745,6 +1747,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       if (bytes == null || bytes.isEmpty) {
         throw Exception('Empty response');
       }
+      final savedPath = await ref.read(nativeMediaBridgeProvider).saveFile(
+            suggestedName: safeName,
+            bytes: Uint8List.fromList(bytes),
+          );
+      if (savedPath != null && savedPath.isNotEmpty) {
+        state = state.copyWith(noticeMessage: 'Saved $safeName.');
+        return;
+      }
       final home = Platform.environment['HOME'] ?? '';
       final dir = Directory(
         home.isNotEmpty ? '$home/Downloads' : Directory.systemTemp.path,
@@ -1755,6 +1765,73 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state = state.copyWith(noticeMessage: 'Saved $safeName to Downloads.');
     } on Object catch (err) {
       state = state.copyWith(noticeMessage: 'Could not save image: $err');
+    }
+  }
+
+  Future<void> sendMessageWithAttachment(
+    PickedLocalFile file, {
+    String caption = '',
+    String? replyToId,
+    void Function(double progress)? onProgress,
+  }) async {
+    final repo = _repo;
+    final channelId = state.activeChannelId;
+    if (repo == null || channelId == null) return;
+    final serverId = state.activeChannel?.serverId;
+    final tempId = _uuid.v4();
+    try {
+      final uploaded = await repo.uploadAndScanAttachment(
+        localPath: file.path,
+        name: file.name,
+        mime: file.mime,
+        serverId: serverId,
+        onProgress: onProgress,
+      );
+      final confirmed = await repo.sendMessage(
+        id: tempId,
+        channelId: channelId,
+        authorId: state.currentUserId,
+        content: caption.trim(),
+        replyToId: replyToId,
+        attachment: uploaded,
+      );
+      _upsertMessage(confirmed);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Upload failed: $err');
+    }
+  }
+
+  Future<void> sendVoiceMessage(
+    RecordedVoiceClip clip, {
+    String? replyToId,
+    void Function(double progress)? onProgress,
+  }) async {
+    final repo = _repo;
+    final channelId = state.activeChannelId;
+    if (repo == null || channelId == null) return;
+    final serverId = state.activeChannel?.serverId;
+    final tempId = _uuid.v4();
+    try {
+      final uploaded = await repo.uploadAndScanAttachment(
+        localPath: clip.path,
+        name: clip.name,
+        mime: clip.mime,
+        serverId: serverId,
+        onProgress: onProgress,
+      );
+      final confirmed = await repo.sendMessage(
+        id: tempId,
+        channelId: channelId,
+        authorId: state.currentUserId,
+        content: '',
+        replyToId: replyToId,
+        attachment: uploaded,
+        voiceSecs: clip.durationSecs.clamp(0.2, 305.0),
+        voiceWave: clip.waveform,
+      );
+      _upsertMessage(confirmed);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Voice message failed: $err');
     }
   }
 

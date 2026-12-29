@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,12 +9,14 @@ import '../../../core/models/command.dart';
 import '../../../core/models/message.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
+import '../../../core/platform/native_media_bridge.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_embeds.dart';
 import 'message_formatters.dart';
 import 'rich_text_renderer.dart';
 import 'slash_command_menu.dart';
+import 'voice_message_player.dart';
 
 const List<String> _quickEmojis = <String>['👍', '❤️', '🚀', '😄', '✨'];
 
@@ -52,6 +56,10 @@ class ChatPane extends StatefulWidget {
     required this.onDismissNotice,
     this.canManageMessages = false,
     this.searchFocusNode,
+    this.mediaBridge,
+    this.onSendAttachment,
+    this.onSendVoiceMessage,
+    this.voiceShortcutTrigger,
   });
 
   final WorkspaceState state;
@@ -61,6 +69,19 @@ class ChatPane extends StatefulWidget {
   final bool sendOnEnter;
   final bool canManageMessages;
   final FocusNode? searchFocusNode;
+  final NativeMediaBridge? mediaBridge;
+  final Future<void> Function(
+    PickedLocalFile file, {
+    String caption,
+    String? replyToId,
+    void Function(double progress)? onProgress,
+  })? onSendAttachment;
+  final Future<void> Function(
+    RecordedVoiceClip clip, {
+    String? replyToId,
+    void Function(double progress)? onProgress,
+  })? onSendVoiceMessage;
+  final ValueNotifier<int>? voiceShortcutTrigger;
   final Future<void> Function(String content, {String? replyToId}) onSendMessage;
   final Future<void> Function(
     String messageId,
@@ -124,6 +145,16 @@ class _ChatPaneState extends State<ChatPane> {
   String? _highlightedMessageId;
   Timer? _highlightTimer;
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+
+  StreamSubscription<bool>? _dragSub;
+  StreamSubscription<List<PickedLocalFile>>? _dropSub;
+  StreamSubscription<VoiceRecordingTick>? _recSub;
+  bool _isDragOver = false;
+  PickedLocalFile? _stagedFile;
+  double? _uploadProgress;
+  bool _isRecordingVoice = false;
+  double _recordingSecs = 0;
+  List<double> _recordingBars = const <double>[];
 
   List<YapinCommand> get _allSlashCommands => <YapinCommand>[
         ...builtInSlashCommands,
@@ -204,6 +235,116 @@ class _ChatPaneState extends State<ChatPane> {
     super.initState();
     _composerFocus = FocusNode(onKeyEvent: _handleKeyEvent);
     _scrollController.addListener(_onScroll);
+    _bindMediaStreams();
+    widget.voiceShortcutTrigger?.addListener(_onVoiceShortcut);
+  }
+
+  void _bindMediaStreams() {
+    final bridge = widget.mediaBridge;
+    if (bridge == null) return;
+    _dragSub = bridge.onDragActive.listen((active) {
+      if (mounted && _isDragOver != active) {
+        setState(() => _isDragOver = active);
+      }
+    });
+    _dropSub = bridge.onFilesDropped.listen((files) {
+      if (!mounted || files.isEmpty) return;
+      final ch = widget.state.activeChannel;
+      if (ch == null || !ch.isTextLike) return;
+      setState(() {
+        _isDragOver = false;
+        _stagedFile = files.first;
+        _editingMessage = null;
+      });
+      _composerFocus.requestFocus();
+    });
+    _recSub = bridge.onRecordingTick.listen((tick) {
+      if (!mounted || !_isRecordingVoice) return;
+      setState(() {
+        _recordingSecs = tick.durationSecs;
+        _recordingBars = tick.bars;
+      });
+    });
+  }
+
+  void _onVoiceShortcut() {
+    if (!mounted) return;
+    if (_isRecordingVoice) {
+      _stopAndSendVoice();
+    } else {
+      _startVoiceRecording();
+    }
+  }
+
+  Future<void> _pickAttachment() async {
+    final bridge = widget.mediaBridge;
+    if (bridge == null) {
+      _showSoon('File picker unavailable on this platform.');
+      return;
+    }
+    final files = await bridge.pickFiles();
+    if (!mounted || files.isEmpty) return;
+    setState(() {
+      _stagedFile = files.first;
+      _editingMessage = null;
+    });
+    _composerFocus.requestFocus();
+  }
+
+  Future<void> _startVoiceRecording() async {
+    final bridge = widget.mediaBridge;
+    if (bridge == null || _isRecordingVoice) return;
+    final ok = await bridge.startVoiceRecording();
+    if (!mounted) return;
+    if (!ok) {
+      _showSoon('Microphone permission denied or unavailable.');
+      return;
+    }
+    setState(() {
+      _isRecordingVoice = true;
+      _recordingSecs = 0;
+      _recordingBars = const <double>[];
+    });
+  }
+
+  Future<void> _cancelVoiceRecording() async {
+    await widget.mediaBridge?.cancelVoiceRecording();
+    if (!mounted) return;
+    setState(() {
+      _isRecordingVoice = false;
+      _recordingSecs = 0;
+      _recordingBars = const <double>[];
+    });
+  }
+
+  Future<void> _stopAndSendVoice() async {
+    final bridge = widget.mediaBridge;
+    final sender = widget.onSendVoiceMessage;
+    if (bridge == null || sender == null) return;
+    final clip = await bridge.stopVoiceRecording();
+    if (!mounted) return;
+    setState(() {
+      _isRecordingVoice = false;
+      _recordingSecs = 0;
+      _recordingBars = const <double>[];
+    });
+    if (clip == null) return;
+    final replying = _replyingTo;
+    setState(() {
+      _replyingTo = null;
+      _uploadProgress = 0.05;
+    });
+    try {
+      await sender(
+        clip,
+        replyToId: replying?.id,
+        onProgress: (p) {
+          if (mounted) setState(() => _uploadProgress = p);
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _uploadProgress = null);
+    }
   }
 
   void _onScroll() {
@@ -309,6 +450,10 @@ class _ChatPaneState extends State<ChatPane> {
 
   @override
   void dispose() {
+    widget.voiceShortcutTrigger?.removeListener(_onVoiceShortcut);
+    _dragSub?.cancel();
+    _dropSub?.cancel();
+    _recSub?.cancel();
     _highlightTimer?.cancel();
     _scrollController.removeListener(_onScroll);
     _composerController.dispose();
@@ -385,7 +530,31 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   void _submit() {
+    final staged = _stagedFile;
     final text = _composerController.text.trim();
+    if (staged != null && widget.onSendAttachment != null) {
+      final replying = _replyingTo;
+      _composerController.clear();
+      setState(() {
+        _stagedFile = null;
+        _replyingTo = null;
+        _uploadProgress = 0.05;
+      });
+      widget
+          .onSendAttachment!(
+            staged,
+            caption: text,
+            replyToId: replying?.id,
+            onProgress: (p) {
+              if (mounted) setState(() => _uploadProgress = p);
+            },
+          )
+          .whenComplete(() {
+        if (mounted) setState(() => _uploadProgress = null);
+      });
+      _composerFocus.requestFocus();
+      return;
+    }
     if (text.isEmpty) return;
 
     final editing = _editingMessage;
@@ -462,7 +631,7 @@ class _ChatPaneState extends State<ChatPane> {
         PikoMenuEntry(
           label: 'Upload file',
           icon: Icons.attach_file_rounded,
-          onTap: () => _showSoon('File uploads + /api/media/scan coming next.'),
+          onTap: _pickAttachment,
         ),
         PikoMenuEntry(
           label: 'Create thread',
@@ -478,7 +647,7 @@ class _ChatPaneState extends State<ChatPane> {
           label: 'Send voice message',
           icon: Icons.mic_none_rounded,
           shortcuts: const <String>['⌘', '⌥', 'V'],
-          onTap: () => _showSoon('Voice messages are planned for Phase 2.'),
+          onTap: _startVoiceRecording,
         ),
       ],
     );
@@ -614,8 +783,10 @@ class _ChatPaneState extends State<ChatPane> {
 
     return ColoredBox(
       color: colors.chatBg,
-      child: Column(
+      child: Stack(
         children: <Widget>[
+          Column(
+            children: <Widget>[
           _ChatHeader(
             state: state,
             isFavorite: widget.isFavorite,
@@ -789,6 +960,7 @@ class _ChatPaneState extends State<ChatPane> {
                                               widget.onRoleMentionTap,
                                           onLinkTap: widget.onLinkTap,
                                           onSaveImage: widget.onSaveImage,
+                                          mediaBridge: widget.mediaBridge,
                                           onPressButton: widget.onPressButton,
                                           onVotePoll: widget.onVotePoll,
                                           onDismissEphemeral:
@@ -890,6 +1062,71 @@ class _ChatPaneState extends State<ChatPane> {
                 });
               },
               onSubmit: _submit,
+              stagedFile: _stagedFile,
+              uploadProgress: _uploadProgress,
+              onRemoveStagedFile: () => setState(() => _stagedFile = null),
+              isRecordingVoice: _isRecordingVoice,
+              recordingSecs: _recordingSecs,
+              recordingBars: _recordingBars,
+              onStartVoice:
+                  widget.mediaBridge != null ? _startVoiceRecording : null,
+              onCancelVoice: _cancelVoiceRecording,
+              onSendVoice: _stopAndSendVoice,
+            ),
+        ],
+      ),
+          if (_isDragOver && channel != null && channel.isTextLike)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                  child: Container(
+                    color: colors.chatBg.withValues(alpha: 0.72),
+                    alignment: Alignment.center,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 24,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(PikoRadii.xl),
+                        border: Border.all(
+                          color: colors.accent,
+                          width: 2,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 38,
+                            color: colors.accent,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Drop file to attach to ${channel.isDm ? '' : '#'}${channel.resolveTitle(state.currentUserId, state.profiles)}',
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Release to preview and send with optional caption',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
         ],
       ),
@@ -1196,6 +1433,7 @@ class _MessageRow extends StatefulWidget {
     this.onRoleMentionTap,
     required this.onLinkTap,
     this.onSaveImage,
+    this.mediaBridge,
     required this.onPressButton,
     this.onVotePoll,
     this.onDismissEphemeral,
@@ -1227,6 +1465,7 @@ class _MessageRow extends StatefulWidget {
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final ValueChanged<String> onLinkTap;
   final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
+  final NativeMediaBridge? mediaBridge;
   final Future<void> Function(String messageId, String customId) onPressButton;
   final Future<void> Function(
     String messageId,
@@ -1586,32 +1825,54 @@ class _MessageRowState extends State<_MessageRow> {
                           if (msg.hasAttachment)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
-                              child: msg.isImageAttachment &&
+                              child: msg.isVoiceMessage &&
+                                      widget.mediaBridge != null &&
                                       YapinMediaUrlBuilder.resolve(
                                             'attachments',
                                             msg.attachmentPath,
                                           ) !=
                                           null
-                                  ? PikoImagePreview(
-                                      imageUrl: YapinMediaUrlBuilder.resolve(
+                                  ? PikoVoiceMessagePlayer(
+                                      messageId: msg.id,
+                                      audioUrl: YapinMediaUrlBuilder.resolve(
                                         'attachments',
                                         msg.attachmentPath,
                                       )!,
+                                      durationSecs: msg.voiceSecs ?? 1,
+                                      waveform: msg.voiceWave,
                                       suggestedName: msg.attachmentName,
-                                      onSaveImage: widget.onSaveImage,
-                                      onOpenLink: widget.onLinkTap,
+                                      bridge: widget.mediaBridge!,
+                                      onSaveAudio: widget.onSaveImage,
                                     )
-                                  : PikoFileAttachmentCard(
-                                      name: msg.attachmentName ??
-                                          msg.attachmentPath!.split('/').last,
-                                      url: YapinMediaUrlBuilder.resolve(
-                                        'attachments',
-                                        msg.attachmentPath,
-                                      ),
-                                      sizeBytes: msg.attachmentSize,
-                                      onSave: widget.onSaveImage,
-                                      onOpenLink: widget.onLinkTap,
-                                    ),
+                                  : msg.isImageAttachment &&
+                                      YapinMediaUrlBuilder.resolve(
+                                            'attachments',
+                                            msg.attachmentPath,
+                                          ) !=
+                                          null
+                                      ? PikoImagePreview(
+                                          imageUrl:
+                                              YapinMediaUrlBuilder.resolve(
+                                            'attachments',
+                                            msg.attachmentPath,
+                                          )!,
+                                          suggestedName: msg.attachmentName,
+                                          onSaveImage: widget.onSaveImage,
+                                          onOpenLink: widget.onLinkTap,
+                                        )
+                                      : PikoFileAttachmentCard(
+                                          name: msg.attachmentName ??
+                                              msg.attachmentPath!
+                                                  .split('/')
+                                                  .last,
+                                          url: YapinMediaUrlBuilder.resolve(
+                                            'attachments',
+                                            msg.attachmentPath,
+                                          ),
+                                          sizeBytes: msg.attachmentSize,
+                                          onSave: widget.onSaveImage,
+                                          onOpenLink: widget.onLinkTap,
+                                        ),
                             ),
                           for (final reply in ephemeralReplies)
                             PikoEphemeralReplyCard(
@@ -1988,6 +2249,15 @@ class _Composer extends StatelessWidget {
     required this.onCancelContext,
     required this.onSubmit,
     this.slashMenu,
+    this.stagedFile,
+    this.uploadProgress,
+    this.onRemoveStagedFile,
+    this.isRecordingVoice = false,
+    this.recordingSecs = 0,
+    this.recordingBars = const <double>[],
+    this.onStartVoice,
+    this.onCancelVoice,
+    this.onSendVoice,
   });
 
   final GlobalKey plusButtonKey;
@@ -2002,10 +2272,32 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onCancelContext;
   final VoidCallback onSubmit;
+  final PickedLocalFile? stagedFile;
+  final double? uploadProgress;
+  final VoidCallback? onRemoveStagedFile;
+  final bool isRecordingVoice;
+  final double recordingSecs;
+  final List<double> recordingBars;
+  final VoidCallback? onStartVoice;
+  final VoidCallback? onCancelVoice;
+  final VoidCallback? onSendVoice;
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  String _formatSecs(double s) {
+    final total = s.isFinite && s > 0 ? s.round() : 0;
+    return '${total ~/ 60}:${(total % 60).toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final hasTopTray =
+        replyingTo != null || editingMessage != null || stagedFile != null;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
@@ -2013,13 +2305,107 @@ class _Composer extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           ?slashMenu,
+          if (uploadProgress != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: uploadProgress!.clamp(0.0, 1.0),
+                  minHeight: 4,
+                  backgroundColor: colors.composerBg,
+                  color: colors.accent,
+                ),
+              ),
+            ),
+          if (stagedFile != null)
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.sidebarBg,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(10)),
+                border: Border(
+                  top: BorderSide(color: colors.border),
+                  left: BorderSide(color: colors.border),
+                  right: BorderSide(color: colors.border),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  if (stagedFile!.isImage)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(PikoRadii.sm),
+                      child: Image.file(
+                        File(stagedFile!.path),
+                        width: 48,
+                        height: 48,
+                        cacheWidth: 160,
+                        cacheHeight: 160,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Icon(
+                          Icons.image_outlined,
+                          size: 26,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: colors.accentSoft,
+                        borderRadius: BorderRadius.circular(PikoRadii.sm),
+                      ),
+                      child: Icon(
+                        Icons.insert_drive_file_outlined,
+                        size: 20,
+                        color: colors.accent,
+                      ),
+                    ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          stagedFile!.name,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          _formatBytes(stagedFile!.size),
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PikoIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Remove attachment',
+                    size: 26,
+                    iconSize: 15,
+                    onPressed: onRemoveStagedFile,
+                  ),
+                ],
+              ),
+            ),
           if (replyingTo != null || editingMessage != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: colors.sidebarBg,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(10)),
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(stagedFile != null ? 0 : 10),
+                ),
                 border: Border(
                   top: BorderSide(color: colors.border),
                   left: BorderSide(color: colors.border),
@@ -2062,70 +2448,148 @@ class _Composer extends StatelessWidget {
             decoration: BoxDecoration(
               color: colors.composerBg,
               borderRadius: BorderRadius.vertical(
-                top: Radius.circular(
-                  replyingTo != null || editingMessage != null ? 0 : 10,
-                ),
+                top: Radius.circular(hasTopTray ? 0 : 10),
                 bottom: const Radius.circular(10),
               ),
-              border: Border.all(color: colors.border),
+              border: Border.all(
+                color: isRecordingVoice ? colors.danger : colors.border,
+              ),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: PikoIconButton(
-                    key: plusButtonKey,
-                    icon: Icons.add_rounded,
-                    tooltip: 'More actions',
-                    size: 32,
-                    iconSize: 20,
-                    onPressed: onOpenPlusMenu,
-                  ),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    minLines: 1,
-                    maxLines: 5,
-                    onChanged: onChanged,
-                    textAlignVertical: TextAlignVertical.center,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 14,
-                      height: 1.35,
-                    ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: placeholder,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 10,
+            child: isRecordingVoice
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: colors.danger,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _formatSecs(recordingSecs),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13,
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: 26,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: <Widget>[
+                              for (final level in recordingBars.take(36))
+                                Container(
+                                  width: 3,
+                                  height: 4 + (level * 20),
+                                  margin: const EdgeInsets.only(left: 2),
+                                  decoration: BoxDecoration(
+                                    color: colors.danger.withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PikoIconButton(
+                        icon: Icons.delete_outline_rounded,
+                        tooltip: 'Cancel recording',
+                        danger: true,
+                        size: 32,
+                        iconSize: 18,
+                        onPressed: onCancelVoice,
+                      ),
+                      const SizedBox(width: 4),
+                      PikoIconButton(
+                        icon: Icons.send_rounded,
+                        tooltip: 'Send voice message',
+                        color: colors.accent,
+                        size: 32,
+                        iconSize: 18,
+                        onPressed: onSendVoice,
+                      ),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: PikoIconButton(
+                          key: plusButtonKey,
+                          icon: Icons.add_rounded,
+                          tooltip: 'More actions',
+                          size: 32,
+                          iconSize: 20,
+                          onPressed: onOpenPlusMenu,
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: controller,
+                          focusNode: focusNode,
+                          minLines: 1,
+                          maxLines: 5,
+                          onChanged: onChanged,
+                          textAlignVertical: TextAlignVertical.center,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                            height: 1.35,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: placeholder,
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (onStartVoice != null && editingMessage == null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 2),
+                          child: PikoIconButton(
+                            icon: Icons.mic_none_rounded,
+                            tooltip: 'Record voice message',
+                            shortcuts: const <String>['⌘', '⌥', 'V'],
+                            size: 32,
+                            iconSize: 18,
+                            onPressed: onStartVoice,
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: PikoIconButton(
+                          icon: editingMessage != null
+                              ? Icons.check_rounded
+                              : Icons.send_rounded,
+                          tooltip: editingMessage != null
+                              ? 'Save edit'
+                              : 'Send message',
+                          color: colors.accent,
+                          size: 32,
+                          iconSize: 18,
+                          onPressed: onSubmit,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: PikoIconButton(
-                    icon: editingMessage != null
-                        ? Icons.check_rounded
-                        : Icons.send_rounded,
-                    tooltip:
-                        editingMessage != null ? 'Save edit' : 'Send message',
-                    color: colors.accent,
-                    size: 32,
-                    iconSize: 18,
-                    onPressed: onSubmit,
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),

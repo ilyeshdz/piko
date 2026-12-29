@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:uuid/uuid.dart';
@@ -30,6 +31,21 @@ class ServerMembersSnapshot {
   final List<YapinRole> roles;
 }
 
+/// Uploaded attachment descriptor ready to embed in a `messages` insert.
+class UploadedAttachment {
+  const UploadedAttachment({
+    required this.path,
+    required this.name,
+    required this.size,
+    required this.mime,
+  });
+
+  final String path;
+  final String name;
+  final int size;
+  final String mime;
+}
+
 /// Abstraction over Yapin's REST/RPC + Realtime layers so controllers and UI
 /// can run identically against live servers, demo fixtures, or test fakes.
 abstract class WorkspaceRepository {
@@ -44,12 +60,23 @@ abstract class WorkspaceRepository {
     int limit = 50,
   });
 
+  Future<UploadedAttachment> uploadAndScanAttachment({
+    required String localPath,
+    required String name,
+    required String mime,
+    String? serverId,
+    void Function(double progress)? onProgress,
+  });
+
   Future<YapinMessage> sendMessage({
     required String id,
     required String channelId,
     required String authorId,
     required String content,
     String? replyToId,
+    UploadedAttachment? attachment,
+    double? voiceSecs,
+    String? voiceWave,
   });
 
   Future<YapinMessage> editMessage({
@@ -286,12 +313,89 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<UploadedAttachment> uploadAndScanAttachment({
+    required String localPath,
+    required String name,
+    required String mime,
+    String? serverId,
+    void Function(double progress)? onProgress,
+  }) async {
+    final file = File(localPath);
+    final size = await file.length();
+    final safeName = name
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')
+        .replaceAll(RegExp(r'_+'), '_');
+    final storagePath = '$currentUserId/${_uuid.v4()}/$safeName';
+
+    final uploadTicket = await httpClient.webApiPost(
+      '/api/media/upload-url',
+      <String, dynamic>{
+        'bucket': 'attachments',
+        'path': storagePath,
+        'type': mime,
+        'size': size,
+        'serverId': ?serverId,
+      },
+    );
+    final putUrl = uploadTicket['url'];
+    if (putUrl is! String || putUrl.isEmpty) {
+      throw YapinApiException(
+        (uploadTicket['error'] as String?) ??
+            'Could not obtain upload URL.',
+      );
+    }
+    final headers = <String, String>{};
+    if (uploadTicket['headers'] is Map) {
+      (uploadTicket['headers'] as Map).forEach((k, v) {
+        headers[k.toString()] = v.toString();
+      });
+    }
+    headers.putIfAbsent('Content-Type', () => mime);
+
+    await httpClient.putBinary(
+      putUrl,
+      file.openRead(),
+      contentLength: size,
+      headers: headers,
+      onProgress: onProgress,
+    );
+
+    final scan = await httpClient.webApiPost(
+      '/api/media/scan',
+      <String, dynamic>{
+        'bucket': 'attachments',
+        'path': storagePath,
+        'serverId': ?serverId,
+      },
+    );
+    final verdict = scan['verdict'];
+    if (verdict != null && verdict != 'ok') {
+      throw YapinApiException(
+        (scan['reason'] as String?) ?? 'Attachment rejected by safety scan.',
+        code: 'scan_rejected',
+      );
+    }
+
+    return UploadedAttachment(
+      path: storagePath,
+      name: name,
+      size: size,
+      mime: mime,
+    );
+  }
+
+  static const Uuid _uuid = Uuid();
+
+  @override
   Future<YapinMessage> sendMessage({
     required String id,
     required String channelId,
     required String authorId,
     required String content,
     String? replyToId,
+    UploadedAttachment? attachment,
+    double? voiceSecs,
+    String? voiceWave,
   }) async {
     final row = <String, dynamic>{
       'id': id,
@@ -299,14 +403,40 @@ class LiveYapinRepository implements WorkspaceRepository {
       'author_id': authorId,
       'content': content,
       'reply_to_id': ?replyToId,
+      if (attachment != null) ...<String, dynamic>{
+        'attachment_path': attachment.path,
+        'attachment_name': attachment.name,
+        'attachment_size': attachment.size,
+      },
+      if (voiceSecs != null && voiceSecs > 0)
+        'voice_secs': voiceSecs.clamp(0.1, 305.0),
+      if (voiceWave != null && voiceWave.isNotEmpty) 'voice_wave': voiceWave,
     };
 
+    Future<dynamic> postRow() => httpClient.executeWithLinkCheck(
+          channelId,
+          content,
+          () => httpClient.restPost('messages', body: row),
+        );
+
     try {
-      final result = await httpClient.executeWithLinkCheck(
-        channelId,
-        content,
-        () => httpClient.restPost('messages', body: row),
-      );
+      dynamic result;
+      try {
+        result = await postRow();
+      } on YapinApiException catch (err) {
+        if (err.hint == 'mass_ping_image' && attachment != null) {
+          await httpClient.webApiPost(
+            '/api/media/read-text',
+            <String, dynamic>{
+              'bucket': 'attachments',
+              'path': attachment.path,
+            },
+          );
+          result = await postRow();
+        } else {
+          rethrow;
+        }
+      }
       return _extractSingleMessage(result);
     } on YapinApiException catch (err) {
       if (err.code == '23505') {
@@ -2243,12 +2373,34 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<UploadedAttachment> uploadAndScanAttachment({
+    required String localPath,
+    required String name,
+    required String mime,
+    String? serverId,
+    void Function(double progress)? onProgress,
+  }) async {
+    onProgress?.call(0.5);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    onProgress?.call(1.0);
+    return UploadedAttachment(
+      path: '$demoUserId/${_uuid.v4()}/$name',
+      name: name,
+      size: 1024,
+      mime: mime,
+    );
+  }
+
+  @override
   Future<YapinMessage> sendMessage({
     required String id,
     required String channelId,
     required String authorId,
     required String content,
     String? replyToId,
+    UploadedAttachment? attachment,
+    double? voiceSecs,
+    String? voiceWave,
   }) async {
     final msg = YapinMessage(
       id: id,
@@ -2257,6 +2409,11 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       content: content,
       createdAt: DateTime.now().toUtc(),
       replyToId: replyToId,
+      attachmentPath: attachment?.path,
+      attachmentName: attachment?.name,
+      attachmentSize: attachment?.size,
+      voiceSecs: voiceSecs,
+      voiceWave: voiceWave,
     );
     _messages.putIfAbsent(channelId, () => <YapinMessage>[]).add(msg);
 

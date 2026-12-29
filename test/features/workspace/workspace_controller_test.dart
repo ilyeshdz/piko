@@ -102,12 +102,30 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }
 
   @override
+  Future<UploadedAttachment> uploadAndScanAttachment({
+    required String localPath,
+    required String name,
+    required String mime,
+    String? serverId,
+    void Function(double progress)? onProgress,
+  }) async =>
+      UploadedAttachment(
+        path: 'u-me/test/$name',
+        name: name,
+        size: 100,
+        mime: mime,
+      );
+
+  @override
   Future<YapinMessage> sendMessage({
     required String id,
     required String channelId,
     required String authorId,
     required String content,
     String? replyToId,
+    UploadedAttachment? attachment,
+    double? voiceSecs,
+    String? voiceWave,
   }) async {
     if (failNextSend) {
       failNextSend = false;
@@ -120,6 +138,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       content: content,
       createdAt: DateTime.utc(2026, 12, 29, 4, 5),
       replyToId: replyToId,
+      attachmentPath: attachment?.path,
+      attachmentName: attachment?.name,
+      attachmentSize: attachment?.size,
+      voiceSecs: voiceSecs,
+      voiceWave: voiceWave,
     );
   }
 
