@@ -37,6 +37,7 @@ class WorkspaceState {
     this.mentionsByChannel = const <String, int>{},
     this.mutedChannelIds = const <String>{},
     this.mutedServerIds = const <String>{},
+    this.blockedUserIds = const <String>{},
     this.serverFolders = const <YapinServerFolder>[],
     this.emojisById = const <String, YapinEmoji>{},
     this.inviteCardsByCode = const <String, YapinInviteCard>{},
@@ -77,6 +78,7 @@ class WorkspaceState {
   final Map<String, int> mentionsByChannel;
   final Set<String> mutedChannelIds;
   final Set<String> mutedServerIds;
+  final Set<String> blockedUserIds;
   final List<YapinServerFolder> serverFolders;
   final Map<String, YapinEmoji> emojisById;
   final Map<String, YapinInviteCard> inviteCardsByCode;
@@ -296,6 +298,7 @@ class WorkspaceState {
     Map<String, int>? mentionsByChannel,
     Set<String>? mutedChannelIds,
     Set<String>? mutedServerIds,
+    Set<String>? blockedUserIds,
     List<YapinServerFolder>? serverFolders,
     Map<String, YapinEmoji>? emojisById,
     Map<String, YapinInviteCard>? inviteCardsByCode,
@@ -337,6 +340,7 @@ class WorkspaceState {
       mentionsByChannel: mentionsByChannel ?? this.mentionsByChannel,
       mutedChannelIds: mutedChannelIds ?? this.mutedChannelIds,
       mutedServerIds: mutedServerIds ?? this.mutedServerIds,
+      blockedUserIds: blockedUserIds ?? this.blockedUserIds,
       serverFolders: serverFolders ?? this.serverFolders,
       emojisById: emojisById ?? this.emojisById,
       inviteCardsByCode: inviteCardsByCode ?? this.inviteCardsByCode,

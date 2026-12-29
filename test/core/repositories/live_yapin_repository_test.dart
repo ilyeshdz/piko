@@ -424,4 +424,74 @@ void main() {
       'cmd_args': 'now',
     });
   });
+
+  test('profileSelectColumns exposes extended granted fields and mutuals/blocks call expected endpoints',
+      () async {
+    final cols = LiveYapinRepository.profileSelectColumns.split(',');
+    for (final col in <String>[
+      'avatar_deco',
+      'name_style',
+      'plus_until',
+      'plus_badge_hidden',
+      'links',
+      'banner_x',
+      'banner_y',
+      'accent_color2',
+      'account_level',
+    ]) {
+      expect(cols, contains(col));
+    }
+    for (final forbidden in <String>[
+      'chat_streak',
+      'stripe_customer',
+      'muted_until',
+      'leaderboard_hidden',
+    ]) {
+      expect(cols, isNot(contains(forbidden)));
+    }
+
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/rpc/mutuals')) {
+        return _jsonBody(<String, dynamic>{
+          'friends': <String>['u-2'],
+          'servers': <String>['s-1'],
+        });
+      }
+      if (options.path.endsWith('/blocks')) {
+        return ResponseBody.fromString('', 204);
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 404);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final mutuals = await repo.fetchMutuals('u-2');
+    expect(mutuals.friendIds, <String>['u-2']);
+    expect(mutuals.serverIds, <String>['s-1']);
+
+    await repo.setUserBlocked('u-2', blocked: true);
+    expect(adapter.requests[1].method, 'POST');
+    expect(adapter.requests[1].uri.path, '/rest/v1/blocks');
+    expect(adapter.requests[1].body, <String, dynamic>{
+      'blocker': 'u-1',
+      'blocked': 'u-2',
+    });
+
+    await repo.setUserBlocked('u-2', blocked: false);
+    expect(adapter.requests[2].method, 'DELETE');
+    expect(adapter.requests[2].uri.queryParameters['blocker'], 'eq.u-1');
+    expect(adapter.requests[2].uri.queryParameters['blocked'], 'eq.u-2');
+  });
 }

@@ -266,6 +266,13 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }) async {}
 
   @override
+  Future<YapinMutuals> fetchMutuals(String otherUserId) async =>
+      const YapinMutuals();
+
+  @override
+  Future<void> setUserBlocked(String userId, {required bool blocked}) async {}
+
+  @override
   Stream<RealtimeEvent> get liveEvents => eventCtrl.stream;
 
   @override

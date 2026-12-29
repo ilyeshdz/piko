@@ -142,3 +142,113 @@ class PikoNewBadge extends StatelessWidget {
     );
   }
 }
+
+/// Gradient `PLUS` subscription pill shown strictly inside profile popovers
+/// and full profile modals (never inline next to chat messages).
+class PikoPlusBadge extends StatelessWidget {
+  const PikoPlusBadge({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 5 : 6.5,
+        vertical: compact ? 1.5 : 2,
+      ),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: <Color>[Color(0xFFFB6C5B), Color(0xFF9B5CF6)],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        borderRadius: BorderRadius.circular(PikoRadii.xs),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.auto_awesome_rounded,
+            size: compact ? 9.5 : 10.5,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            'PLUS',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 8.5 : 9.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.45,
+              height: 1.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact dark bordered server/identity tag pill shown on profiles (e.g. `PIKO`).
+class PikoServerTagBadge extends StatelessWidget {
+  const PikoServerTagBadge({super.key, required this.tag});
+
+  final String tag;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: colors.composerBg,
+        borderRadius: BorderRadius.circular(PikoRadii.xs),
+        border: Border.all(color: colors.borderStrong),
+      ),
+      child: Text(
+        tag.toUpperCase(),
+        style: TextStyle(
+          color: colors.textSecondary,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
+          height: 1.1,
+        ),
+      ),
+    );
+  }
+}
+
+/// Tooltipped small badge icon used on profile badge bars.
+class PikoProfileBadgeChip extends StatelessWidget {
+  const PikoProfileBadgeChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Tooltip(
+      message: label,
+      child: Container(
+        width: 20,
+        height: 20,
+        decoration: BoxDecoration(
+          color: colors.composerBg,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(color: colors.borderStrong),
+        ),
+        alignment: Alignment.center,
+        child: Icon(icon, size: 12.5, color: color),
+      ),
+    );
+  }
+}

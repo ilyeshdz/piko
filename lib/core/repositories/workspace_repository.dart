@@ -88,6 +88,8 @@ abstract class WorkspaceRepository {
     required String commandName,
     required String args,
   });
+  Future<YapinMutuals> fetchMutuals(String otherUserId);
+  Future<void> setUserBlocked(String userId, {required bool blocked});
 
   Stream<RealtimeEvent> get liveEvents;
   Stream<RealtimeConnectionState> get connectionStates;
@@ -118,11 +120,14 @@ class LiveYapinRepository implements WorkspaceRepository {
   });
 
   /// Explicit column list granted `SELECT` to role `authenticated` on
-  /// `public.profiles` (selecting `*` fails with Postgres `42501`).
+  /// `public.profiles` (selecting `*` or un-granted columns fails with `42501`).
   static const String profileSelectColumns =
       'id,username,discriminator,display_name,pronouns,bio,'
-      'avatar_path,banner_path,accent_color,custom_status,'
-      'verified_as,badges,created_at';
+      'avatar_path,banner_path,banner_x,banner_y,banner_zoom,'
+      'accent_color,accent_color2,custom_status,verified_as,verified_hidden,'
+      'badges,plus_until,plus_badge_hidden,server_tag,tag,shown_badge,'
+      'profile_effect,avatar_deco,name_style,name_banner,account_level,'
+      'plus_since,gifts_given,links,created_at';
 
   final YapinHttpClient httpClient;
   final YapinRealtimeClient realtimeClient;
@@ -720,6 +725,39 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<YapinMutuals> fetchMutuals(String otherUserId) async {
+    final raw = await httpClient.rpc(
+      'mutuals',
+      params: <String, dynamic>{'other': otherUserId},
+    );
+    return YapinMutuals.fromJson(raw);
+  }
+
+  @override
+  Future<void> setUserBlocked(String userId, {required bool blocked}) async {
+    if (blocked) {
+      await httpClient.restPost(
+        'blocks',
+        body: <String, dynamic>{
+          'blocker': currentUserId,
+          'blocked': userId,
+        },
+        headers: const <String, String>{
+          'Prefer': 'resolution=ignore-duplicates,return=minimal',
+        },
+      );
+    } else {
+      await httpClient.restDelete(
+        'blocks',
+        queryParameters: <String, dynamic>{
+          'blocker': 'eq.$currentUserId',
+          'blocked': 'eq.$userId',
+        },
+      );
+    }
+  }
+
+  @override
   Stream<RealtimeEvent> get liveEvents => realtimeClient.events;
 
   @override
@@ -892,9 +930,28 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         discriminator: '0001',
         displayName: 'Kari',
         pronouns: 'he/him',
-        bio: 'Building Piko — a crisp native desktop client for Yapin\'.',
+        bio:
+            'Building **Piko** — a crisp native desktop client for `Yapin\'`.\n'
+            'Check out https://github.com/ilyeshdz/piko for updates.',
         customStatus: 'Writing code',
         accentColor: '#4E5CF6',
+        accentColor2: '#9B5CF6',
+        plusUntil: now.add(const Duration(days: 120)),
+        plusSince: DateTime.utc(2026, 6, 1),
+        tag: 'PIKO',
+        accountLevel: 18,
+        avatarDeco: 'fx:neon',
+        nameStyle: const YapinNameStyle(
+          font: 'rounded',
+          color: '#818CF8',
+          color2: '#22D3EE',
+        ),
+        links: const <YapinProfileLink>[
+          YapinProfileLink(
+            label: 'GitHub',
+            url: 'https://github.com/ilyeshdz/piko',
+          ),
+        ],
         createdAt: DateTime.utc(2026, 12, 5),
       ),
       alexId: YapinProfile(
@@ -906,6 +963,18 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         bio: 'Desktop architecture, Swift/macOS integration, and realtime gateways.',
         customStatus: 'Shipping Flutter desktop builds',
         accentColor: '#10B981',
+        accentColor2: '#047857',
+        plusUntil: now.add(const Duration(days: 90)),
+        plusSince: DateTime.utc(2026, 3, 14),
+        avatarDeco: 'crown',
+        accountLevel: 24,
+        nameStyle: const YapinNameStyle(
+          font: 'mono',
+          color: '#34D399',
+        ),
+        links: const <YapinProfileLink>[
+          YapinProfileLink(label: 'Website', url: 'https://example.com/alex'),
+        ],
         createdAt: DateTime.utc(2026, 2, 19),
       ),
       mayaId: YapinProfile(
@@ -914,9 +983,17 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         discriminator: '0420',
         displayName: 'Maya Patel',
         pronouns: 'she/her',
-        bio: 'UI systems, typography, OLED themes, and micro-interactions.',
+        bio: 'UI systems, **typography**, OLED themes, and micro-interactions.',
         customStatus: 'Tuning OLED surfaces',
         accentColor: '#F59E0B',
+        accentColor2: '#EC4899',
+        avatarDeco: 'fx:sparkle',
+        accountLevel: 15,
+        nameStyle: const YapinNameStyle(
+          font: 'serif',
+          color: '#FBBF24',
+          color2: '#F472B6',
+        ),
         createdAt: DateTime.utc(2026, 4, 11),
       ),
       samId: YapinProfile(
@@ -928,6 +1005,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         bio: 'Reading yapper-db SQL migrations and hardening RLS policies.',
         customStatus: 'Auditing bootstrap_v5',
         accentColor: '#EC4899',
+        verifiedAs: 'Staff',
+        badges: const <String>['staff', 'early'],
+        accountLevel: 31,
         createdAt: DateTime.utc(2026, 6, 3),
       ),
       priyaId: YapinProfile(
@@ -1904,6 +1984,20 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       );
     }
   }
+
+  @override
+  Future<YapinMutuals> fetchMutuals(String otherUserId) async {
+    return const YapinMutuals(
+      friendIds: <String>[
+        '00000000-0000-4000-8000-000000000003',
+        '00000000-0000-4000-8000-000000000004',
+      ],
+      serverIds: <String>['srv-piko-hq', 'srv-flutter'],
+    );
+  }
+
+  @override
+  Future<void> setUserBlocked(String userId, {required bool blocked}) async {}
 
   @override
   Stream<RealtimeEvent> get liveEvents => _events.stream;

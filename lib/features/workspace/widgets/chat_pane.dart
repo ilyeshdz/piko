@@ -1142,6 +1142,7 @@ class _MessageRowState extends State<_MessageRow> {
                                   imageUrl: avatarUrl,
                                   radius: 17,
                                   tint: avatarTint,
+                                  decoration: author?.avatarDeco,
                                 ),
                               ),
                             ),
@@ -1161,13 +1162,12 @@ class _MessageRowState extends State<_MessageRow> {
                                         widget.onAuthorTap(d.globalPosition),
                                     child: MouseRegion(
                                       cursor: SystemMouseCursors.click,
-                                      child: Text(
-                                        authorName,
-                                        style: TextStyle(
-                                          color: nameColor,
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                      child: PikoStyledName(
+                                        text: authorName,
+                                        nameStyle: author?.nameStyle,
+                                        fallbackColor: nameColor,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),

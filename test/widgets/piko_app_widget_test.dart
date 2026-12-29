@@ -15,6 +15,7 @@ import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/features/workspace/widgets/profile_popover.dart';
 import 'package:piko/features/workspace/widgets/quick_switcher_dialog.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
+import 'package:piko/ui/piko_ui.dart';
 
 class _FailingProfileDemoRepo extends DemoWorkspaceRepository {
   _FailingProfileDemoRepo() : super(simulateReplies: false);
@@ -98,6 +99,8 @@ void main() {
     expect(find.bySemanticsLabel('Quick switcher'), findsNothing);
     // Header update icon stays hidden when no update is available.
     expect(find.byIcon(Icons.system_update_alt_rounded), findsNothing);
+    // PLUS badge never appears inline inside chat messages.
+    expect(find.byType(PikoPlusBadge), findsNothing);
 
     // Hover footer & header buttons -> compact non-fullscreen tooltips
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);

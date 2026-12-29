@@ -191,6 +191,43 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           : const [];
       final isSelf = userId == state.currentUserId;
 
+      void openFullProfile(String userId) {
+        final profile = state.profiles[userId];
+        if (profile == null) return;
+        final serverId = state.activeServerId ?? state.activeChannel?.serverId;
+        final roles = serverId != null
+            ? state.rolesForMember(serverId, userId)
+            : const [];
+        final isSelf = userId == state.currentUserId;
+        showFullProfileModal(
+          context: context,
+          profile: profile,
+          presenceStatus: isSelf
+              ? settings.presenceStatus
+              : state.presenceByUser[userId],
+          roles: List.unmodifiable(roles),
+          isSelf: isSelf,
+          isBlocked: state.blockedUserIds.contains(userId),
+          profiles: state.profiles,
+          servers: state.servers,
+          channels: state.allChannels,
+          emojisById: state.emojisById,
+          onFetchMutuals: controller.fetchMutuals,
+          onMessage: () {
+            if (isSelf) {
+              _toggleSettings(SettingsTab.profile);
+            } else {
+              controller.openDmWithUser(userId);
+            }
+          },
+          onToggleBlock: controller.toggleBlockUser,
+          onSelectServer: controller.selectServer,
+          onOpenDm: controller.openDmWithUser,
+          onLinkTap: (url) =>
+              ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+        );
+      }
+
       showMemberProfilePopover(
         context: context,
         profile: profile,
@@ -198,6 +235,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         roles: List.unmodifiable(roles),
         isSelf: isSelf,
         anchor: anchor,
+        profiles: state.profiles,
+        channels: state.allChannels,
+        emojisById: state.emojisById,
+        onLinkTap: (url) =>
+            ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+        onViewFullProfile: () => openFullProfile(userId),
         onMessage: () {
           if (isSelf) {
             _toggleSettings(SettingsTab.profile);
@@ -215,6 +258,36 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         context: context,
         profile: profile,
         presenceStatus: settings.presenceStatus,
+        profiles: state.profiles,
+        channels: state.allChannels,
+        emojisById: state.emojisById,
+        onLinkTap: (url) =>
+            ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+        onViewFullProfile: () {
+          final selfId = state.currentUserId;
+          final roles = state.activeServerId != null
+              ? state.rolesForMember(state.activeServerId!, selfId)
+              : const [];
+          showFullProfileModal(
+            context: context,
+            profile: profile,
+            presenceStatus: settings.presenceStatus,
+            roles: List.unmodifiable(roles),
+            isSelf: true,
+            isBlocked: false,
+            profiles: state.profiles,
+            servers: state.servers,
+            channels: state.allChannels,
+            emojisById: state.emojisById,
+            onFetchMutuals: controller.fetchMutuals,
+            onMessage: () => _toggleSettings(SettingsTab.profile),
+            onToggleBlock: controller.toggleBlockUser,
+            onSelectServer: controller.selectServer,
+            onOpenDm: controller.openDmWithUser,
+            onLinkTap: (url) =>
+                ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+          );
+        },
         onChangePresence: (st) {
           settingsCtrl.setPresenceStatus(st);
           controller.updateMyPresence(st);
@@ -533,6 +606,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
                         imageUrl: avatarUrl,
                         radius: 15,
                         tint: parseHexColor(profile?.accentColor),
+                        decoration: profile?.avatarDeco,
                         presenceStatus: widget.settings.presenceStatus,
                         cutoutColor:
                             _profileHovered ? colors.hoverBg : colors.footerBg,
@@ -543,14 +617,12 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            Text(
-                              profile?.effectiveName ?? 'Piko User',
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                            PikoStyledName(
+                              text: profile?.effectiveName ?? 'Piko User',
+                              nameStyle: profile?.nameStyle,
+                              fallbackColor: colors.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
                             ),
                             Text(
                               profile?.customStatus?.isNotEmpty == true

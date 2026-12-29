@@ -184,6 +184,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         mentionsByChannel: payload.mentionsByChannel,
         mutedChannelIds: payload.mutedChannelIds,
         mutedServerIds: payload.mutedServerIds,
+        blockedUserIds: payload.blockedIds,
         emojisById: mergedEmojis,
         activeServerId: initialServerId,
         activeChannelId: initialChannelId,
@@ -421,6 +422,34 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       );
     } on Object catch (err) {
       state = state.copyWith(noticeMessage: 'Command failed: $err');
+    }
+  }
+
+  Future<YapinMutuals> fetchMutuals(String otherUserId) async {
+    final repo = _repo;
+    if (repo == null) return const YapinMutuals();
+    try {
+      return await repo.fetchMutuals(otherUserId);
+    } on Object {
+      return const YapinMutuals();
+    }
+  }
+
+  Future<void> toggleBlockUser(String userId) async {
+    final repo = _repo;
+    if (repo == null || userId == state.currentUserId) return;
+    final next = Set<String>.from(state.blockedUserIds);
+    final block = !next.contains(userId);
+    if (block) {
+      next.add(userId);
+    } else {
+      next.remove(userId);
+    }
+    state = state.copyWith(blockedUserIds: next);
+    try {
+      await repo.setUserBlocked(userId, blocked: block);
+    } on Object catch (err) {
+      state = state.copyWith(noticeMessage: 'Could not update block: $err');
     }
   }
 

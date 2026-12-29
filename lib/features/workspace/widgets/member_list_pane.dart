@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/channel.dart';
+import '../../../core/models/emoji.dart';
+import '../../../core/models/profile.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
+import 'rich_text_renderer.dart';
 
 class MemberListPane extends StatelessWidget {
   const MemberListPane({
@@ -122,7 +126,10 @@ class MemberListPane extends StatelessWidget {
       name: name,
       initials: profile?.initials ?? '?',
       avatarUrl: YapinMediaUrlBuilder.resolve('avatars', profile?.avatarPath),
+      decoration: profile?.avatarDeco,
+      nameStyle: profile?.nameStyle,
       subtitle: profile?.customStatus,
+      emojisById: state.emojisById,
       status: status,
       roleColor: roleColor,
       avatarColor: parseHexColor(profile?.accentColor),
@@ -188,7 +195,10 @@ class _MemberRow extends StatefulWidget {
     required this.status,
     required this.onTapDown,
     this.avatarUrl,
+    this.decoration,
+    this.nameStyle,
     this.subtitle,
+    this.emojisById = const <String, YapinEmoji>{},
     this.roleColor,
     this.avatarColor,
     this.isBot = false,
@@ -198,7 +208,10 @@ class _MemberRow extends StatefulWidget {
   final String name;
   final String initials;
   final String? avatarUrl;
+  final String? decoration;
+  final YapinNameStyle? nameStyle;
   final String? subtitle;
+  final Map<String, YapinEmoji> emojisById;
   final String? status;
   final Color? roleColor;
   final Color? avatarColor;
@@ -238,6 +251,7 @@ class _MemberRowState extends State<_MemberRow> {
                   imageUrl: widget.avatarUrl,
                   radius: 15,
                   tint: widget.avatarColor,
+                  decoration: widget.decoration,
                   presenceStatus: widget.status ?? 'off',
                   cutoutColor: _hovered ? colors.hoverBg : colors.sidebarBg,
                 ),
@@ -249,14 +263,13 @@ class _MemberRowState extends State<_MemberRow> {
                       Row(
                         children: <Widget>[
                           Flexible(
-                            child: Text(
-                              widget.name,
-                              style: TextStyle(
-                                color: widget.roleColor ?? colors.textPrimary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                            child: PikoStyledName(
+                              text: widget.name,
+                              nameStyle: widget.nameStyle,
+                              fallbackColor:
+                                  widget.roleColor ?? colors.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           if (widget.isBot) ...<Widget>[
@@ -267,13 +280,16 @@ class _MemberRowState extends State<_MemberRow> {
                       ),
                       if (widget.subtitle != null &&
                           widget.subtitle!.isNotEmpty)
-                        Text(
-                          widget.subtitle!,
-                          style: TextStyle(
+                        PikoRichText(
+                          text: widget.subtitle!,
+                          profiles: const <String, YapinProfile>{},
+                          channels: const <YapinChannel>[],
+                          roles: const <YapinRole>[],
+                          emojisById: widget.emojisById,
+                          baseStyle: TextStyle(
                             color: colors.textMuted,
                             fontSize: 11,
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
                     ],
                   ),

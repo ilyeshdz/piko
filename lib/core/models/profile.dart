@@ -1,5 +1,122 @@
-/// User profile row returned by Yapin's `bootstrap_*` and `channel_messages`
-/// RPCs.
+/// Typography and color styling stored in `profiles.name_style`.
+///
+/// Valid keys in the backend constraint: `f` (font enum), `c` (`#RRGGBB`),
+/// and optional `c2` (`#RRGGBB`, requires `c`).
+class YapinNameStyle {
+  const YapinNameStyle({
+    this.font,
+    this.color,
+    this.color2,
+  });
+
+  static const Set<String> validFonts = <String>{
+    'rounded',
+    'serif',
+    'mono',
+    'hand',
+    'pixel',
+    'display',
+    'comic',
+  };
+
+  static final RegExp _hex6 = RegExp(r'^#[0-9a-fA-F]{6}$');
+
+  final String? font;
+  final String? color;
+  final String? color2;
+
+  bool get hasGradient => color != null && color2 != null;
+
+  bool get isEmpty => font == null && color == null && color2 == null;
+
+  factory YapinNameStyle.fromJson(Map<String, dynamic> json) {
+    final rawFont = json['f']?.toString().trim().toLowerCase();
+    final font = rawFont != null && validFonts.contains(rawFont) ? rawFont : null;
+    final rawC = json['c']?.toString().trim();
+    final color = rawC != null && _hex6.hasMatch(rawC) ? rawC : null;
+    final rawC2 = json['c2']?.toString().trim();
+    final color2 =
+        color != null && rawC2 != null && _hex6.hasMatch(rawC2) ? rawC2 : null;
+    return YapinNameStyle(font: font, color: color, color2: color2);
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      if (font != null) 'f': font,
+      if (color != null) 'c': color,
+      if (color != null && color2 != null) 'c2': color2,
+    };
+  }
+}
+
+/// External link entry stored in `profiles.links`.
+class YapinProfileLink {
+  const YapinProfileLink({
+    required this.label,
+    required this.url,
+  });
+
+  final String label;
+  final String url;
+
+  static YapinProfileLink? tryParse(dynamic raw) {
+    if (raw is String) {
+      final url = raw.trim();
+      if (url.isEmpty) return null;
+      final host = Uri.tryParse(url)?.host;
+      return YapinProfileLink(
+        label: (host != null && host.isNotEmpty) ? host : url,
+        url: url,
+      );
+    }
+    if (raw is Map) {
+      final url = (raw['url'] ?? raw['href'] ?? '').toString().trim();
+      if (url.isEmpty) return null;
+      final labelRaw =
+          (raw['label'] ?? raw['title'] ?? raw['name'] ?? '').toString().trim();
+      final host = Uri.tryParse(url)?.host;
+      return YapinProfileLink(
+        label: labelRaw.isNotEmpty
+            ? labelRaw
+            : ((host != null && host.isNotEmpty) ? host : url),
+        url: url,
+      );
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'label': label,
+      'url': url,
+    };
+  }
+}
+
+/// Mutual friend & server IDs returned by `rpc('mutuals', {other})`.
+class YapinMutuals {
+  const YapinMutuals({
+    this.friendIds = const <String>[],
+    this.serverIds = const <String>[],
+  });
+
+  final List<String> friendIds;
+  final List<String> serverIds;
+
+  factory YapinMutuals.fromJson(dynamic raw) {
+    if (raw is! Map) return const YapinMutuals();
+    final friends = raw['friends'] is List
+        ? (raw['friends'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    final servers = raw['servers'] is List
+        ? (raw['servers'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    return YapinMutuals(friendIds: friends, serverIds: servers);
+  }
+}
+
+/// User profile row returned by Yapin's `bootstrap_*`, `channel_messages`, and
+/// explicit granted-column `profiles` queries.
 class YapinProfile {
   const YapinProfile({
     required this.id,
@@ -8,13 +125,32 @@ class YapinProfile {
     this.bio = '',
     this.avatarPath,
     this.bannerPath,
+    this.bannerX,
+    this.bannerY,
+    this.bannerZoom,
     this.customStatus,
     this.pronouns,
     this.accentColor,
+    this.accentColor2,
     this.discriminator,
     this.createdAt,
     this.badges = const <String>[],
     this.serverOrder = const <String>[],
+    this.plusUntil,
+    this.plusBadgeHidden = false,
+    this.plusSince,
+    this.verifiedAs,
+    this.verifiedHidden = false,
+    this.serverTag,
+    this.tag,
+    this.shownBadge,
+    this.profileEffect,
+    this.avatarDeco,
+    this.nameStyle,
+    this.nameBanner,
+    this.accountLevel,
+    this.giftsGiven = 0,
+    this.links = const <YapinProfileLink>[],
   });
 
   final String id;
@@ -23,13 +159,32 @@ class YapinProfile {
   final String bio;
   final String? avatarPath;
   final String? bannerPath;
+  final double? bannerX;
+  final double? bannerY;
+  final double? bannerZoom;
   final String? customStatus;
   final String? pronouns;
   final String? accentColor;
+  final String? accentColor2;
   final String? discriminator;
   final DateTime? createdAt;
   final List<String> badges;
   final List<String> serverOrder;
+  final DateTime? plusUntil;
+  final bool plusBadgeHidden;
+  final DateTime? plusSince;
+  final String? verifiedAs;
+  final bool verifiedHidden;
+  final String? serverTag;
+  final String? tag;
+  final String? shownBadge;
+  final String? profileEffect;
+  final String? avatarDeco;
+  final YapinNameStyle? nameStyle;
+  final String? nameBanner;
+  final int? accountLevel;
+  final int giftsGiven;
+  final List<YapinProfileLink> links;
 
   String get effectiveName {
     final display = displayName?.trim();
@@ -54,12 +209,32 @@ class YapinProfile {
     return name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
   }
 
+  bool get isPlus =>
+      plusUntil != null &&
+      plusUntil!.isAfter(DateTime.now().toUtc()) &&
+      !plusBadgeHidden;
+
+  bool get isVerified =>
+      verifiedAs != null && verifiedAs!.trim().isNotEmpty && !verifiedHidden;
+
+  String? get effectiveTag {
+    final primary = tag?.trim();
+    if (primary != null && primary.isNotEmpty) return primary;
+    final secondary = serverTag?.trim();
+    if (secondary != null && secondary.isNotEmpty) return secondary;
+    return null;
+  }
+
   YapinProfile copyWith({
     String? displayName,
     String? bio,
     String? customStatus,
     String? pronouns,
     String? accentColor,
+    String? accentColor2,
+    String? avatarDeco,
+    YapinNameStyle? nameStyle,
+    List<YapinProfileLink>? links,
   }) {
     return YapinProfile(
       id: id,
@@ -68,17 +243,70 @@ class YapinProfile {
       bio: bio ?? this.bio,
       avatarPath: avatarPath,
       bannerPath: bannerPath,
+      bannerX: bannerX,
+      bannerY: bannerY,
+      bannerZoom: bannerZoom,
       customStatus: customStatus ?? this.customStatus,
       pronouns: pronouns ?? this.pronouns,
       accentColor: accentColor ?? this.accentColor,
+      accentColor2: accentColor2 ?? this.accentColor2,
       discriminator: discriminator,
       createdAt: createdAt,
       badges: badges,
       serverOrder: serverOrder,
+      plusUntil: plusUntil,
+      plusBadgeHidden: plusBadgeHidden,
+      plusSince: plusSince,
+      verifiedAs: verifiedAs,
+      verifiedHidden: verifiedHidden,
+      serverTag: serverTag,
+      tag: tag,
+      shownBadge: shownBadge,
+      profileEffect: profileEffect,
+      avatarDeco: avatarDeco ?? this.avatarDeco,
+      nameStyle: nameStyle ?? this.nameStyle,
+      nameBanner: nameBanner,
+      accountLevel: accountLevel,
+      giftsGiven: giftsGiven,
+      links: links ?? this.links,
     );
   }
 
+  static double? _parseDouble(dynamic v) {
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v);
+    return null;
+  }
+
+  static int? _parseInt(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v);
+    return null;
+  }
+
+  static DateTime? _parseDate(dynamic v) {
+    if (v is String && v.isNotEmpty) return DateTime.tryParse(v)?.toUtc();
+    return null;
+  }
+
   factory YapinProfile.fromJson(Map<String, dynamic> json) {
+    YapinNameStyle? parsedStyle;
+    final rawStyle = json['name_style'];
+    if (rawStyle is Map) {
+      final ns = YapinNameStyle.fromJson(Map<String, dynamic>.from(rawStyle));
+      if (!ns.isEmpty) parsedStyle = ns;
+    }
+
+    final links = <YapinProfileLink>[];
+    final rawLinks = json['links'];
+    if (rawLinks is List) {
+      for (final item in rawLinks) {
+        final parsed = YapinProfileLink.tryParse(item);
+        if (parsed != null) links.add(parsed);
+      }
+    }
+
     return YapinProfile(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? 'unknown').toString(),
@@ -92,6 +320,9 @@ class YapinProfile {
       bannerPath: json['banner_path'] is String
           ? json['banner_path'] as String
           : null,
+      bannerX: _parseDouble(json['banner_x']),
+      bannerY: _parseDouble(json['banner_y']),
+      bannerZoom: _parseDouble(json['banner_zoom']),
       customStatus: json['custom_status'] is String
           ? json['custom_status'] as String
           : null,
@@ -100,18 +331,41 @@ class YapinProfile {
       accentColor: json['accent_color'] is String
           ? json['accent_color'] as String
           : null,
+      accentColor2: json['accent_color2'] is String
+          ? json['accent_color2'] as String
+          : null,
       discriminator: json['discriminator'] is String
           ? json['discriminator'] as String
           : null,
-      createdAt: json['created_at'] is String
-          ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
-          : null,
+      createdAt: _parseDate(json['created_at']),
       badges: json['badges'] is List
           ? (json['badges'] as List).whereType<String>().toList()
           : const <String>[],
       serverOrder: json['server_order'] is List
           ? (json['server_order'] as List).whereType<String>().toList()
           : const <String>[],
+      plusUntil: _parseDate(json['plus_until']),
+      plusBadgeHidden: json['plus_badge_hidden'] == true,
+      plusSince: _parseDate(json['plus_since']),
+      verifiedAs:
+          json['verified_as'] is String ? json['verified_as'] as String : null,
+      verifiedHidden: json['verified_hidden'] == true,
+      serverTag:
+          json['server_tag'] is String ? json['server_tag'] as String : null,
+      tag: json['tag'] is String ? json['tag'] as String : null,
+      shownBadge:
+          json['shown_badge'] is String ? json['shown_badge'] as String : null,
+      profileEffect: json['profile_effect'] is String
+          ? json['profile_effect'] as String
+          : null,
+      avatarDeco:
+          json['avatar_deco'] is String ? json['avatar_deco'] as String : null,
+      nameStyle: parsedStyle,
+      nameBanner:
+          json['name_banner'] is String ? json['name_banner'] as String : null,
+      accountLevel: _parseInt(json['account_level']),
+      giftsGiven: _parseInt(json['gifts_given']) ?? 0,
+      links: links,
     );
   }
 
@@ -123,13 +377,34 @@ class YapinProfile {
       'bio': bio,
       if (avatarPath != null) 'avatar_path': avatarPath,
       if (bannerPath != null) 'banner_path': bannerPath,
+      if (bannerX != null) 'banner_x': bannerX,
+      if (bannerY != null) 'banner_y': bannerY,
+      if (bannerZoom != null) 'banner_zoom': bannerZoom,
       if (customStatus != null) 'custom_status': customStatus,
       if (pronouns != null) 'pronouns': pronouns,
       if (accentColor != null) 'accent_color': accentColor,
+      if (accentColor2 != null) 'accent_color2': accentColor2,
       if (discriminator != null) 'discriminator': discriminator,
       if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
       'badges': badges,
       'server_order': serverOrder,
+      if (plusUntil != null) 'plus_until': plusUntil!.toIso8601String(),
+      if (plusBadgeHidden) 'plus_badge_hidden': true,
+      if (plusSince != null) 'plus_since': plusSince!.toIso8601String(),
+      if (verifiedAs != null) 'verified_as': verifiedAs,
+      if (verifiedHidden) 'verified_hidden': true,
+      if (serverTag != null) 'server_tag': serverTag,
+      if (tag != null) 'tag': tag,
+      if (shownBadge != null) 'shown_badge': shownBadge,
+      if (profileEffect != null) 'profile_effect': profileEffect,
+      if (avatarDeco != null) 'avatar_deco': avatarDeco,
+      if (nameStyle != null && !nameStyle!.isEmpty)
+        'name_style': nameStyle!.toJson(),
+      if (nameBanner != null) 'name_banner': nameBanner,
+      if (accountLevel != null) 'account_level': accountLevel,
+      if (giftsGiven > 0) 'gifts_given': giftsGiven,
+      if (links.isNotEmpty)
+        'links': links.map((l) => l.toJson()).toList(),
     };
   }
 }

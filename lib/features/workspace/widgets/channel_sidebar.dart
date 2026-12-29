@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
+import '../../../core/models/profile.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
@@ -258,6 +259,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                         : null;
                     return _ChannelRow(
                       label: title,
+                      nameStyle: otherProfile?.nameStyle,
                       subtitle: otherProfile?.customStatus,
                       selected: widget.state.activeChannelId == channel.id,
                       unreadCount:
@@ -271,6 +273,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                           otherProfile?.avatarPath,
                         ),
                         tint: parseHexColor(otherProfile?.accentColor),
+                        decoration: otherProfile?.avatarDeco,
                         radius: 13,
                         presenceStatus: status ?? 'off',
                         cutoutColor: widget.state.activeChannelId == channel.id
@@ -599,10 +602,12 @@ class _ChannelRow extends StatefulWidget {
     this.muted = false,
     required this.leading,
     required this.onTap,
+    this.nameStyle,
     this.onSecondaryTapDown,
   });
 
   final String label;
+  final YapinNameStyle? nameStyle;
   final String? subtitle;
   final bool selected;
   final int unreadCount;
@@ -655,18 +660,30 @@ class _ChannelRowState extends State<_ChannelRow> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        widget.label,
-                        style: TextStyle(
-                          color: fg,
+                      if (widget.nameStyle != null)
+                        PikoStyledName(
+                          text: widget.label,
+                          nameStyle: widget.nameStyle,
+                          fallbackColor: fg,
                           fontSize: 13.5,
                           fontWeight:
                               widget.selected || widget.unreadCount > 0
                                   ? FontWeight.w600
                                   : FontWeight.w400,
+                        )
+                      else
+                        Text(
+                          widget.label,
+                          style: TextStyle(
+                            color: fg,
+                            fontSize: 13.5,
+                            fontWeight:
+                                widget.selected || widget.unreadCount > 0
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
                       if (widget.subtitle != null)
                         Text(
                           widget.subtitle!,
