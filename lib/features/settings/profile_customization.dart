@@ -256,8 +256,6 @@ extension _ProfileCustomization on _SettingsModalState {
         repo?.fetchCommunityCosmetics(kind) ?? Future.value(const []);
     var catalog = fetchCatalog();
     var query = '';
-    const pageSize = 24;
-    var visibleCount = pageSize;
     final avatar = _avatarFile == null
         ? null
         : FileImage(File(_avatarFile!.path));
@@ -267,22 +265,77 @@ extension _ProfileCustomization on _SettingsModalState {
       avatarImage: avatar,
       status: presence,
     );
+    Widget buildChoice(
+      BuildContext context,
+      MapEntry<String, String> entry,
+      String selected,
+      ValueChanged<String> select,
+    ) {
+      return _ProfileChoice(
+        key: ValueKey(entry.key),
+        label: entry.value,
+        selected: selected == entry.key,
+        onPressed: () => select(entry.key),
+        stacked: cosmetic != _Cosmetic.nameplate,
+        sample: switch (cosmetic) {
+          _Cosmetic.nameplate => memberSample(
+            cosmetic.apply(profile, entry.key),
+          ),
+          _Cosmetic.decoration => SizedBox(
+            height: 68,
+            child: Center(
+              child: PikoAvatar(
+                initials: profile.initials,
+                radius: 22,
+                imageUrl: YapinMediaUrlBuilder.resolve(
+                  'avatars',
+                  profile.avatarPath,
+                ),
+                imageProvider: avatar,
+                decoration: entry.key,
+                ignoreCosmeticsScope: true,
+              ),
+            ),
+          ),
+          _Cosmetic.effect => AspectRatio(
+            aspectRatio: 1.65,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+              child: ColoredBox(
+                color: context.pikoColors.sidebarBg,
+                child: entry.key.isEmpty
+                    ? const Center(
+                        child: Icon(LucideIcons.circleOff, size: 20),
+                      )
+                    : PikoProfileEffect(
+                        value: entry.key,
+                        unavailable: const Center(
+                          child: Icon(LucideIcons.imageOff, size: 18),
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        },
+      );
+    }
+
     final result = await _showProfileEditor<String>(
       context: context,
       title: cosmetic.title,
       initial: original,
       previewOnLeft: true,
-      controls: (selected, select, refresh) => [
-        PikoInput(
+      controls: (selected, select, refresh) => const <Widget>[],
+      bodyBuilder: (context, selected, select, refresh, stage, isNarrow) {
+        final searchField = PikoInput(
           label: 'Search ${cosmetic.title.toLowerCase()} options',
           prefixIcon: LucideIcons.search,
           onChanged: (value) {
             query = value.trim().toLowerCase();
-            visibleCount = pageSize;
             refresh();
           },
-        ),
-        FutureBuilder<List<YapinCommunityCosmetic>>(
+        );
+        return FutureBuilder<List<YapinCommunityCosmetic>>(
           future: catalog,
           builder: (context, snapshot) {
             final options = {
@@ -298,57 +351,8 @@ extension _ProfileCustomization on _SettingsModalState {
                       entry.key.toLowerCase().contains(query),
                 )
                 .toList();
-            final items = [
-              for (final entry in matches.take(visibleCount))
-                _ProfileChoice(
-                  key: ValueKey(entry.key),
-                  label: entry.value,
-                  selected: selected == entry.key,
-                  onPressed: () => select(entry.key),
-                  stacked: cosmetic != _Cosmetic.nameplate,
-                  sample: switch (cosmetic) {
-                    _Cosmetic.nameplate => memberSample(
-                      cosmetic.apply(profile, entry.key),
-                    ),
-                    _Cosmetic.decoration => SizedBox(
-                      height: 68,
-                      child: Center(
-                        child: PikoAvatar(
-                          initials: profile.initials,
-                          radius: 22,
-                          imageUrl: YapinMediaUrlBuilder.resolve(
-                            'avatars',
-                            profile.avatarPath,
-                          ),
-                          imageProvider: avatar,
-                          decoration: entry.key,
-                          ignoreCosmeticsScope: true,
-                        ),
-                      ),
-                    ),
-                    _Cosmetic.effect => AspectRatio(
-                      aspectRatio: 1.65,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(PikoRadii.sm),
-                        child: ColoredBox(
-                          color: context.pikoColors.sidebarBg,
-                          child: entry.key.isEmpty
-                              ? const Center(
-                                  child: Icon(LucideIcons.circleOff, size: 20),
-                                )
-                              : PikoProfileEffect(
-                                  value: entry.key,
-                                  unavailable: const Center(
-                                    child: Icon(LucideIcons.imageOff, size: 18),
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
-                  },
-                ),
-            ];
-            return Column(
+
+            Widget buildStatus() => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (snapshot.connectionState == ConnectionState.waiting)
@@ -379,51 +383,131 @@ extension _ProfileCustomization on _SettingsModalState {
                 if (matches.isEmpty &&
                     snapshot.connectionState == ConnectionState.done)
                   const Text('No matching options.'),
-                if (cosmetic == _Cosmetic.nameplate)
-                  for (final item in items)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: item,
-                    )
-                else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final columns = (constraints.maxWidth / 135)
-                          .floor()
-                          .clamp(1, 4);
-                      final width =
-                          (constraints.maxWidth - 8 * (columns - 1)) / columns;
-                      return Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final item in items)
-                            SizedBox(width: width, child: item),
-                        ],
-                      );
-                    },
-                  ),
-                if (matches.length > visibleCount)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: PikoButton(
-                      label: 'Show more',
-                      variant: PikoButtonVariant.secondary,
-                      onPressed: () {
-                        visibleCount += pageSize;
-                        refresh();
-                      },
-                    ),
-                  ),
               ],
             );
+
+            if (isNarrow) {
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          stage,
+                          const SizedBox(height: 16),
+                          searchField,
+                          const SizedBox(height: 10),
+                          buildStatus(),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (cosmetic == _Cosmetic.nameplate)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      sliver: SliverList.builder(
+                        addAutomaticKeepAlives: false,
+                        itemCount: matches.length,
+                        itemBuilder: (context, index) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: buildChoice(
+                            context,
+                            matches[index],
+                            selected,
+                            select,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      sliver: SliverGrid.builder(
+                        addAutomaticKeepAlives: false,
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 155,
+                              mainAxisSpacing: 8,
+                              crossAxisSpacing: 8,
+                              mainAxisExtent: 122,
+                            ),
+                        itemCount: matches.length,
+                        itemBuilder: (context, index) => buildChoice(
+                          context,
+                          matches[index],
+                          selected,
+                          select,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            }
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  searchField,
+                  const SizedBox(height: 10),
+                  buildStatus(),
+                  Expanded(
+                    child: cosmetic == _Cosmetic.nameplate
+                        ? ListView.builder(
+                            addAutomaticKeepAlives: false,
+                            itemCount: matches.length,
+                            itemBuilder: (context, index) => Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: buildChoice(
+                                context,
+                                matches[index],
+                                selected,
+                                select,
+                              ),
+                            ),
+                          )
+                        : LayoutBuilder(
+                            builder: (context, constraints) {
+                              final columns = (constraints.maxWidth / 135)
+                                  .floor()
+                                  .clamp(1, 4);
+                              return GridView.builder(
+                                addAutomaticKeepAlives: false,
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: columns,
+                                      mainAxisSpacing: 8,
+                                      crossAxisSpacing: 8,
+                                      mainAxisExtent:
+                                          cosmetic == _Cosmetic.effect
+                                          ? 136
+                                          : 124,
+                                    ),
+                                itemCount: matches.length,
+                                itemBuilder: (context, index) => buildChoice(
+                                  context,
+                                  matches[index],
+                                  selected,
+                                  select,
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
           },
-        ),
-      ],
+        );
+      },
       preview: (value) => cosmetic == _Cosmetic.nameplate
           ? memberSample(cosmetic.apply(profile, value))
           : _preview(cosmetic.apply(profile, value)),
     );
+    PikoImageCache.scheduleTrimKeepAlive();
     if (!mounted || result == null) return;
     _updateProfileDraft(() {
       switch (cosmetic) {
@@ -639,6 +723,15 @@ Future<T?> _showProfileEditor<T>({
   required T initial,
   required List<Widget> Function(T, ValueChanged<T>, VoidCallback) controls,
   required Widget Function(T) preview,
+  Widget Function(
+    BuildContext context,
+    T selected,
+    ValueChanged<T> select,
+    VoidCallback refresh,
+    Widget stage,
+    bool isNarrow,
+  )?
+  bodyBuilder,
   bool Function(T)? valid,
   bool previewOnLeft = false,
 }) {
@@ -693,6 +786,33 @@ Future<T?> _showProfileEditor<T>({
                           child: Center(child: preview(selected)),
                         ),
                       );
+                      final isNarrow = constraints.maxWidth < 640;
+                      if (bodyBuilder != null) {
+                        final virtualBody = bodyBuilder(
+                          context,
+                          selected,
+                          select,
+                          () => setState(() {}),
+                          stage,
+                          isNarrow,
+                        );
+                        if (isNarrow) return virtualBody;
+                        final stagePane = SizedBox(
+                          width: 330,
+                          child: ColoredBox(
+                            color: colors.composerBg,
+                            child: SingleChildScrollView(child: stage),
+                          ),
+                        );
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (previewOnLeft) stagePane,
+                            Expanded(child: virtualBody),
+                            if (!previewOnLeft) stagePane,
+                          ],
+                        );
+                      }
                       final form = Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -707,7 +827,7 @@ Future<T?> _showProfileEditor<T>({
                             ),
                         ],
                       );
-                      if (constraints.maxWidth < 640) {
+                      if (isNarrow) {
                         return ListView(
                           padding: const EdgeInsets.all(16),
                           children: [stage, const SizedBox(height: 16), form],

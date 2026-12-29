@@ -311,11 +311,10 @@ class _FriendsPaneState extends State<FriendsPane> {
                     style: TextStyle(color: colors.textMuted, fontSize: 13.5),
                   ),
                 )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                  children: <Widget>[
+              : () {
+                  final items = <Widget Function(BuildContext)>[
                     if (primaryIds.isNotEmpty || _tab != _FriendsTab.pending)
-                      Padding(
+                      (_) => Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Text(
                           heading,
@@ -328,7 +327,7 @@ class _FriendsPaneState extends State<FriendsPane> {
                         ),
                       ),
                     for (final uid in primaryIds)
-                      _FriendRow(
+                      (_) => _FriendRow(
                         userId: uid,
                         profile: state.profiles[uid],
                         presence: state.presenceByUser[uid] ?? 'off',
@@ -343,8 +342,8 @@ class _FriendsPaneState extends State<FriendsPane> {
                         trailing: _buildTrailingActions(uid),
                       ),
                     if (_tab == _FriendsTab.pending &&
-                        secondaryIds.isNotEmpty) ...<Widget>[
-                      Padding(
+                        secondaryIds.isNotEmpty) ...[
+                      (_) => Padding(
                         padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
                         child: Text(
                           'OUTGOING — ${secondaryIds.length}',
@@ -357,7 +356,7 @@ class _FriendsPaneState extends State<FriendsPane> {
                         ),
                       ),
                       for (final uid in secondaryIds)
-                        _FriendRow(
+                        (_) => _FriendRow(
                           userId: uid,
                           profile: state.profiles[uid],
                           presence: state.presenceByUser[uid] ?? 'off',
@@ -381,8 +380,14 @@ class _FriendsPaneState extends State<FriendsPane> {
                           ),
                         ),
                     ],
-                  ],
-                ),
+                  ];
+                  return ListView.builder(
+                    addAutomaticKeepAlives: false,
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    itemCount: items.length,
+                    itemBuilder: (context, index) => items[index](context),
+                  );
+                }(),
         ),
       ],
     );

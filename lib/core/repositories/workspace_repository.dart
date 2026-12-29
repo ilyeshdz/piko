@@ -667,8 +667,9 @@ class LiveYapinRepository implements WorkspaceRepository {
     YapinCosmeticKind kind,
   ) async {
     const pageSize = 200;
+    const maxEntries = 1000;
     final byValue = <String, YapinCommunityCosmetic>{};
-    for (var offset = 0;; offset += pageSize) {
+    for (var offset = 0; byValue.length < maxEntries; offset += pageSize) {
       final rows = await httpClient.restGet(
         'community_decos',
         queryParameters: <String, dynamic>{
@@ -689,6 +690,7 @@ class LiveYapinRepository implements WorkspaceRepository {
         if (path is! String || path.trim().isEmpty || name is! String) continue;
         final value = '${kind.prefix}$path';
         byValue[value] = YapinCommunityCosmetic(name: name, value: value);
+        if (byValue.length >= maxEntries) break;
       }
       if (rows.length < pageSize) break;
     }

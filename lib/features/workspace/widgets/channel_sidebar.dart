@@ -573,66 +573,67 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
     final categories = widget.state.categoriesForServer(serverId);
     final uncategorized = channels.where((c) => c.categoryId == null).toList();
 
-    return ListView(
+    final entries = <(ChannelCategory?, YapinChannel?, bool)>[
+      for (final ch in uncategorized) (null, ch, false),
+    ];
+    for (final cat in categories) {
+      final catChannels = channels.where((c) => c.categoryId == cat.id).toList();
+      if (catChannels.isEmpty) continue;
+      final collapsed = _collapsedCategories.contains(cat.id);
+      entries.add((cat, null, collapsed));
+      if (!collapsed) {
+        for (final ch in catChannels) {
+          entries.add((null, ch, false));
+        }
+      }
+    }
+
+    return ListView.builder(
+      addAutomaticKeepAlives: false,
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-      children: <Widget>[
-        for (final ch in uncategorized) _serverChannelRow(ch),
-        for (final cat in categories) ...<Widget>[
-          Builder(
-            builder: (context) {
-              final catChannels = channels
-                  .where((c) => c.categoryId == cat.id)
-                  .toList();
-              if (catChannels.isEmpty) return const SizedBox.shrink();
-              final collapsed = _collapsedCategories.contains(cat.id);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(5),
-                    onTap: () {
-                      setState(() {
-                        if (collapsed) {
-                          _collapsedCategories.remove(cat.id);
-                        } else {
-                          _collapsedCategories.add(cat.id);
-                        }
-                      });
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 12, 6, 4),
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              cat.name,
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Icon(
-                            collapsed
-                                ? LucideIcons.chevronRight
-                                : LucideIcons.chevronDown,
-                            size: 14,
-                            color: colors.textMuted,
-                          ),
-                        ],
-                      ),
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final (cat, ch, collapsed) = entries[index];
+        if (ch != null) return _serverChannelRow(ch);
+        final category = cat!;
+        return InkWell(
+          borderRadius: BorderRadius.circular(5),
+          onTap: () {
+            setState(() {
+              if (collapsed) {
+                _collapsedCategories.remove(category.id);
+              } else {
+                _collapsedCategories.add(category.id);
+              }
+            });
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 12, 6, 4),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    category.name,
+                    style: TextStyle(
+                      color: colors.textMuted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (!collapsed)
-                    for (final ch in catChannels) _serverChannelRow(ch),
-                ],
-              );
-            },
+                ),
+                Icon(
+                  collapsed
+                      ? LucideIcons.chevronRight
+                      : LucideIcons.chevronDown,
+                  size: 14,
+                  color: colors.textMuted,
+                ),
+              ],
+            ),
           ),
-        ],
-      ],
+        );
+      },
     );
   }
 

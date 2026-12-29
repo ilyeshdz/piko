@@ -503,34 +503,39 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                   child: Column(
                     children: <Widget>[
                       Expanded(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(20),
-                          child: switch (currentTab) {
-                            ServerSettingsTab.overview => _buildOverview(
-                              colors,
-                            ),
-                            ServerSettingsTab.roles => _buildRoles(
-                              colors,
-                              state,
-                              server,
-                            ),
-                            ServerSettingsTab.members => _buildMembers(
-                              colors,
-                              state,
-                              server,
-                            ),
-                            ServerSettingsTab.invites => _buildInvites(
-                              colors,
-                              state,
-                              server,
-                            ),
-                            ServerSettingsTab.bans => _buildBans(colors, state),
-                            ServerSettingsTab.auditLog => _buildAuditLog(
-                              colors,
-                              state,
-                            ),
-                          },
-                        ),
+                        child: currentTab == ServerSettingsTab.members
+                            ? Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: _buildMembers(colors, state, server),
+                              )
+                            : SingleChildScrollView(
+                                padding: const EdgeInsets.all(20),
+                                child: switch (currentTab) {
+                                  ServerSettingsTab.overview => _buildOverview(
+                                    colors,
+                                  ),
+                                  ServerSettingsTab.roles => _buildRoles(
+                                    colors,
+                                    state,
+                                    server,
+                                  ),
+                                  ServerSettingsTab.members =>
+                                    const SizedBox.shrink(),
+                                  ServerSettingsTab.invites => _buildInvites(
+                                    colors,
+                                    state,
+                                    server,
+                                  ),
+                                  ServerSettingsTab.bans => _buildBans(
+                                    colors,
+                                    state,
+                                  ),
+                                  ServerSettingsTab.auditLog => _buildAuditLog(
+                                    colors,
+                                    state,
+                                  ),
+                                },
+                              ),
                       ),
                       if (currentTab == ServerSettingsTab.overview &&
                           _hasOverviewChanges)
@@ -833,143 +838,170 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
               setState(() => _memberQuery = v.trim().toLowerCase()),
         ),
         const SizedBox(height: 12),
-        for (final uid in filtered) ...<Widget>[
-          Builder(
-            builder: (rowCtx) {
-              final profile = state.profiles[uid];
-              final nick = state.memberNicknames[server.id]?[uid];
-              final memberRoles = state.rolesForMember(server.id, uid);
-              final outranks = state.outranksMember(server.id, uid);
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colors.composerBg,
-                  borderRadius: BorderRadius.circular(PikoRadii.md),
-                  border: Border.all(color: colors.border),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    PikoAvatar(
-                      initials: profile?.initials ?? '?',
-                      imageUrl: YapinMediaUrlBuilder.resolve(
-                        'avatars',
-                        profile?.avatarPath,
-                      ),
-                      radius: 16,
-                      tint: parseHexColor(profile?.accentColor),
-                      decoration: profile?.avatarDeco,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            nick ?? profile?.effectiveName ?? uid,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Text(
+                    'No matching members',
+                    style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+                  ),
+                )
+              : ListView.builder(
+                  addAutomaticKeepAlives: false,
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final uid = filtered[index];
+                    return Builder(
+                      builder: (rowCtx) {
+                        final profile = state.profiles[uid];
+                        final nick = state.memberNicknames[server.id]?[uid];
+                        final memberRoles = state.rolesForMember(
+                          server.id,
+                          uid,
+                        );
+                        final outranks = state.outranksMember(server.id, uid);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: colors.composerBg,
+                            borderRadius: BorderRadius.circular(PikoRadii.md),
+                            border: Border.all(color: colors.border),
                           ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 4,
-                            runSpacing: 4,
+                          child: Row(
                             children: <Widget>[
-                              for (final role in memberRoles)
-                                PikoRolePill(
-                                  name: role.name,
-                                  color:
-                                      parseHexColor(role.color) ??
-                                      colors.accent,
+                              PikoAvatar(
+                                initials: profile?.initials ?? '?',
+                                imageUrl: YapinMediaUrlBuilder.resolve(
+                                  'avatars',
+                                  profile?.avatarPath,
                                 ),
-                              if (canRoles && outranks && roles.isNotEmpty)
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(4),
-                                  onTap: () {
-                                    final box =
-                                        rowCtx.findRenderObject() as RenderBox?;
-                                    final pos =
-                                        box?.localToGlobal(
-                                          Offset(box.size.width - 200, 32),
-                                        ) ??
-                                        const Offset(480, 260);
-                                    final assignedIds = memberRoles
-                                        .map((r) => r.id)
-                                        .toSet();
-                                    showPikoPopoverMenu(
-                                      context: context,
-                                      position: pos,
-                                      width: 200,
-                                      entries: <PikoMenuEntry>[
-                                        for (final role in roles)
-                                          PikoMenuEntry(
-                                            label: role.name,
-                                            checked: assignedIds.contains(
-                                              role.id,
+                                radius: 16,
+                                tint: parseHexColor(profile?.accentColor),
+                                decoration: profile?.avatarDeco,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      nick ?? profile?.effectiveName ?? uid,
+                                      style: TextStyle(
+                                        color: colors.textPrimary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: <Widget>[
+                                        for (final role in memberRoles)
+                                          PikoRolePill(
+                                            name: role.name,
+                                            color:
+                                                parseHexColor(role.color) ??
+                                                colors.accent,
+                                          ),
+                                        if (canRoles &&
+                                            outranks &&
+                                            roles.isNotEmpty)
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(
+                                              4,
                                             ),
-                                            onTap: () =>
-                                                controller.toggleMemberRole(
-                                                  server.id,
-                                                  uid,
-                                                  role.id,
-                                                ),
+                                            onTap: () {
+                                              final box =
+                                                  rowCtx.findRenderObject()
+                                                      as RenderBox?;
+                                              final pos =
+                                                  box?.localToGlobal(
+                                                    Offset(
+                                                      box.size.width - 200,
+                                                      32,
+                                                    ),
+                                                  ) ??
+                                                  const Offset(480, 260);
+                                              final assignedIds = memberRoles
+                                                  .map((r) => r.id)
+                                                  .toSet();
+                                              showPikoPopoverMenu(
+                                                context: context,
+                                                position: pos,
+                                                width: 200,
+                                                entries: <PikoMenuEntry>[
+                                                  for (final role in roles)
+                                                    PikoMenuEntry(
+                                                      label: role.name,
+                                                      checked: assignedIds
+                                                          .contains(role.id),
+                                                      onTap: () => controller
+                                                          .toggleMemberRole(
+                                                            server.id,
+                                                            uid,
+                                                            role.id,
+                                                          ),
+                                                    ),
+                                                ],
+                                              );
+                                            },
+                                            child: PikoBadgePill(
+                                              label: '+ Role',
+                                              backgroundColor:
+                                                  colors.surfaceElevated,
+                                              foregroundColor: colors.textMuted,
+                                              borderColor: colors.borderStrong,
+                                              compact: true,
+                                            ),
                                           ),
                                       ],
-                                    );
-                                  },
-                                  child: PikoBadgePill(
-                                    label: '+ Role',
-                                    backgroundColor: colors.surfaceElevated,
-                                    foregroundColor: colors.textMuted,
-                                    borderColor: colors.borderStrong,
-                                    compact: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (outranks && canTimeout)
+                                PikoIconButton(
+                                  icon: LucideIcons.timer,
+                                  tooltip: 'Timeout 10 min',
+                                  size: 28,
+                                  iconSize: 15,
+                                  onPressed: () => controller.timeoutMember(
+                                    server.id,
+                                    uid,
+                                    minutes: 10,
                                   ),
+                                ),
+                              if (outranks && canKick)
+                                PikoIconButton(
+                                  icon: LucideIcons.userMinus,
+                                  tooltip: 'Kick',
+                                  danger: true,
+                                  size: 28,
+                                  iconSize: 15,
+                                  onPressed: () =>
+                                      controller.kickMember(server.id, uid),
+                                ),
+                              if (outranks && canBan)
+                                PikoIconButton(
+                                  icon: LucideIcons.gavel,
+                                  tooltip: 'Ban',
+                                  danger: true,
+                                  size: 28,
+                                  iconSize: 15,
+                                  onPressed: () =>
+                                      controller.banMember(server.id, uid),
                                 ),
                             ],
                           ),
-                        ],
-                      ),
-                    ),
-                    if (outranks && canTimeout)
-                      PikoIconButton(
-                        icon: LucideIcons.timer,
-                        tooltip: 'Timeout 10 min',
-                        size: 28,
-                        iconSize: 15,
-                        onPressed: () => controller.timeoutMember(
-                          server.id,
-                          uid,
-                          minutes: 10,
-                        ),
-                      ),
-                    if (outranks && canKick)
-                      PikoIconButton(
-                        icon: LucideIcons.userMinus,
-                        tooltip: 'Kick',
-                        danger: true,
-                        size: 28,
-                        iconSize: 15,
-                        onPressed: () => controller.kickMember(server.id, uid),
-                      ),
-                    if (outranks && canBan)
-                      PikoIconButton(
-                        icon: LucideIcons.gavel,
-                        tooltip: 'Ban',
-                        danger: true,
-                        size: 28,
-                        iconSize: 15,
-                        onPressed: () => controller.banMember(server.id, uid),
-                      ),
-                  ],
+                        );
+                      },
+                    );
+                  },
                 ),
-              );
-            },
-          ),
-        ],
+        ),
       ],
     );
   }

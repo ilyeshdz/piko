@@ -43,6 +43,20 @@ class _MemberListPaneState extends State<MemberListPane> {
   String? _searchError;
   int _searchSerial = 0;
 
+  // Memoized flat member list entries so unrelated builds avoid re-sorting.
+  String? _cachedServerId;
+  List<String>? _cachedMemberIds;
+  Map<String, String>? _cachedPresence;
+  List<YapinRole>? _cachedRoles;
+  Map<String, List<String>>? _cachedMemberRoles;
+  Map<String, String>? _cachedNicknames;
+  Map<String, YapinProfile>? _cachedProfiles;
+  String? _cachedQuery;
+  List<String>? _cachedRemoteHits;
+  bool _cachedIsLoading = false;
+  List<_MemberListEntry> _cachedEntries = const <_MemberListEntry>[];
+  int _cachedFilteredCount = 0;
+
   @override
   void didUpdateWidget(covariant MemberListPane oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -117,54 +131,164 @@ class _MemberListPaneState extends State<MemberListPane> {
     final loadFailed =
         serverId != null && state.memberLoadErrors.contains(serverId);
 
-    final baseIds = <String>{
-      ...state.activeMemberIds,
-      ..._remoteHitIds,
-    }.toList();
+    final rawMemberIds = state.activeMemberIds;
+    final rolesList = serverId != null ? state.rolesByServer[serverId] : null;
+    final memberRolesMap = serverId != null
+        ? state.memberRolesByServer[serverId]
+        : null;
+    final cacheValid =
+        _cachedServerId == serverId &&
+        identical(_cachedMemberIds, rawMemberIds) &&
+        identical(_cachedPresence, state.presenceByUser) &&
+        identical(_cachedRoles, rolesList) &&
+        identical(_cachedMemberRoles, memberRolesMap) &&
+        identical(_cachedNicknames, nicknames) &&
+        identical(_cachedProfiles, state.profiles) &&
+        _cachedQuery == _query &&
+        identical(_cachedRemoteHits, _remoteHitIds) &&
+        _cachedIsLoading == isLoading;
 
-    final memberIds = _query.isEmpty
-        ? baseIds
-        : baseIds.where((uid) {
-            if (_remoteHitIds.contains(uid)) return true;
-            final p = state.profiles[uid];
-            final nick = nicknames[uid] ?? '';
-            return nick.toLowerCase().contains(_query) ||
-                (p?.effectiveName.toLowerCase().contains(_query) ?? false) ||
-                (p?.username.toLowerCase().contains(_query) ?? false) ||
-                uid.toLowerCase().contains(_query);
-          }).toList();
+    if (!cacheValid) {
+      final baseIds = <String>{
+        ...rawMemberIds,
+        ..._remoteHitIds,
+      }.toList();
 
-    final roleGroups = <String, _RoleGroup>{};
-    final onlineNoRole = <String>[];
-    final offline = <String>[];
+      final remoteSet = _remoteHitIds.isEmpty
+          ? const <String>{}
+          : _remoteHitIds.toSet();
+      final memberIds = _query.isEmpty
+          ? baseIds
+          : baseIds.where((uid) {
+              if (remoteSet.contains(uid)) return true;
+              final p = state.profiles[uid];
+              final nick = nicknames[uid] ?? '';
+              return nick.toLowerCase().contains(_query) ||
+                  (p?.effectiveName.toLowerCase().contains(_query) ?? false) ||
+                  (p?.username.toLowerCase().contains(_query) ?? false) ||
+                  uid.toLowerCase().contains(_query);
+            }).toList();
 
-    for (final uid in memberIds) {
-      final status = state.presenceByUser[uid];
-      final isOnline =
-          status == 'online' || status == 'idle' || status == 'dnd';
-      if (!isOnline) {
-        offline.add(uid);
-        continue;
+      final roleById = <String, YapinRole>{
+        if (rolesList != null)
+          for (final role in rolesList) role.id: role,
+      };
+      final roleGroups = <String, _RoleGroup>{};
+      final onlineNoRole = <String>[];
+      final offline = <String>[];
+
+      for (final uid in memberIds) {
+        final status = state.presenceByUser[uid];
+        final isOnline =
+            status == 'online' || status == 'idle' || status == 'dnd';
+        if (!isOnline) {
+          offline.add(uid);
+          continue;
+        }
+
+        YapinRole? primary;
+        final assigned = memberRolesMap?[uid];
+        if (assigned != null && assigned.isNotEmpty && roleById.isNotEmpty) {
+          for (final rid in assigned) {
+            final role = roleById[rid];
+            if (role == null) continue;
+            if (primary == null || role.position > primary.position) {
+              primary = role;
+            }
+          }
+        }
+        if (primary != null) {
+          roleGroups
+              .putIfAbsent(
+                primary.id,
+                () => _RoleGroup(role: primary!, members: <String>[]),
+              )
+              .members
+              .add(uid);
+        } else {
+          onlineNoRole.add(uid);
+        }
       }
 
-      final role = serverId != null
-          ? state.primaryRoleForMember(serverId, uid)
-          : null;
-      if (role != null) {
-        roleGroups
-            .putIfAbsent(
-              role.id,
-              () => _RoleGroup(role: role, members: <String>[]),
-            )
-            .members
-            .add(uid);
-      } else {
-        onlineNoRole.add(uid);
+      final sortedRoleGroups = roleGroups.values.toList()
+        ..sort((a, b) => b.role.position.compareTo(a.role.position));
+
+      final entries = <_MemberListEntry>[
+        _MemberHeaderEntry('Members—${memberIds.length}'),
+        const _MemberSpacerEntry(6),
+      ];
+      for (final group in sortedRoleGroups) {
+        entries.add(
+          _MemberHeaderEntry(
+            '${group.role.name}—${group.members.length}',
+            showRoleIcon: true,
+          ),
+        );
+        final roleColor = parseHexColor(group.role.color);
+        for (final uid in group.members) {
+          entries.add(
+            _MemberRowEntry(
+              uid: uid,
+              name:
+                  nicknames[uid] ??
+                  state.profiles[uid]?.effectiveName ??
+                  (isLoading ? 'Loading member…' : 'Member'),
+              status: state.presenceByUser[uid],
+              roleColor: roleColor,
+            ),
+          );
+        }
+        entries.add(const _MemberSpacerEntry(12));
       }
+      if (onlineNoRole.isNotEmpty) {
+        entries.add(_MemberHeaderEntry('Online—${onlineNoRole.length}'));
+        for (final uid in onlineNoRole) {
+          entries.add(
+            _MemberRowEntry(
+              uid: uid,
+              name:
+                  nicknames[uid] ??
+                  state.profiles[uid]?.effectiveName ??
+                  (isLoading ? 'Loading member…' : 'Member'),
+              status: state.presenceByUser[uid],
+            ),
+          );
+        }
+        entries.add(const _MemberSpacerEntry(12));
+      }
+      if (offline.isNotEmpty) {
+        entries.add(_MemberHeaderEntry('Offline—${offline.length}'));
+        for (final uid in offline) {
+          entries.add(
+            _MemberRowEntry(
+              uid: uid,
+              name:
+                  nicknames[uid] ??
+                  state.profiles[uid]?.effectiveName ??
+                  (isLoading ? 'Loading member…' : 'Member'),
+              status: 'off',
+              dimmed: true,
+            ),
+          );
+        }
+      }
+
+      _cachedServerId = serverId;
+      _cachedMemberIds = rawMemberIds;
+      _cachedPresence = state.presenceByUser;
+      _cachedRoles = rolesList;
+      _cachedMemberRoles = memberRolesMap;
+      _cachedNicknames = nicknames;
+      _cachedProfiles = state.profiles;
+      _cachedQuery = _query;
+      _cachedRemoteHits = _remoteHitIds;
+      _cachedIsLoading = isLoading;
+      _cachedEntries = entries;
+      _cachedFilteredCount = memberIds.length;
     }
 
-    final sortedRoleGroups = roleGroups.values.toList()
-      ..sort((a, b) => b.role.position.compareTo(a.role.position));
+    final entries = _cachedEntries;
+    final filteredCount = _cachedFilteredCount;
 
     return Container(
       width: 236,
@@ -219,9 +343,9 @@ class _MemberListPaneState extends State<MemberListPane> {
               ),
             ),
           Expanded(
-            child: isLoading && memberIds.isEmpty
+            child: isLoading && filteredCount == 0
                 ? const Center(child: PikoSpinner(size: 24))
-                : memberIds.isEmpty
+                : filteredCount == 0
                 ? Center(
                     child: Text(
                       _searchError != null
@@ -234,58 +358,38 @@ class _MemberListPaneState extends State<MemberListPane> {
                       style: TextStyle(color: colors.textMuted, fontSize: 12.5),
                     ),
                   )
-                : ListView(
+                : ListView.builder(
+                    addAutomaticKeepAlives: false,
+                    addRepaintBoundaries: false,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 8,
                     ),
-                    children: <Widget>[
-                      _SectionHeader(label: 'Members—${memberIds.length}'),
-                      const SizedBox(height: 6),
-                      for (final group in sortedRoleGroups) ...<Widget>[
+                    itemCount: entries.length,
+                    itemBuilder: (context, index) => switch (entries[index]) {
+                      _MemberHeaderEntry(:final label, :final showRoleIcon) =>
                         _SectionHeader(
-                          label: '${group.role.name}—${group.members.length}',
-                          showRoleIcon: true,
+                          label: label,
+                          showRoleIcon: showRoleIcon,
                         ),
-                        for (final uid in group.members)
-                          _buildMemberRow(
-                            uid: uid,
-                            name:
-                                nicknames[uid] ??
-                                state.profiles[uid]?.effectiveName ??
-                                (isLoading ? 'Loading member…' : 'Member'),
-                            status: state.presenceByUser[uid],
-                            roleColor: parseHexColor(group.role.color),
-                          ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (onlineNoRole.isNotEmpty) ...<Widget>[
-                        _SectionHeader(label: 'Online—${onlineNoRole.length}'),
-                        for (final uid in onlineNoRole)
-                          _buildMemberRow(
-                            uid: uid,
-                            name:
-                                nicknames[uid] ??
-                                state.profiles[uid]?.effectiveName ??
-                                (isLoading ? 'Loading member…' : 'Member'),
-                            status: state.presenceByUser[uid],
-                          ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (offline.isNotEmpty) ...<Widget>[
-                        _SectionHeader(label: 'Offline—${offline.length}'),
-                        for (final uid in offline)
-                          _buildMemberRow(
-                            uid: uid,
-                            name:
-                                nicknames[uid] ??
-                                state.profiles[uid]?.effectiveName ??
-                                (isLoading ? 'Loading member…' : 'Member'),
-                            status: 'off',
-                            dimmed: true,
-                          ),
-                      ],
-                    ],
+                      _MemberSpacerEntry(:final height) => SizedBox(
+                        height: height,
+                      ),
+                      _MemberRowEntry(
+                        :final uid,
+                        :final name,
+                        :final status,
+                        :final roleColor,
+                        :final dimmed,
+                      ) =>
+                        _buildMemberRow(
+                          uid: uid,
+                          name: name,
+                          status: status,
+                          roleColor: roleColor,
+                          dimmed: dimmed,
+                        ),
+                    },
                   ),
           ),
         ],
@@ -330,6 +434,39 @@ class _RoleGroup {
 
   final YapinRole role;
   final List<String> members;
+}
+
+sealed class _MemberListEntry {
+  const _MemberListEntry();
+}
+
+class _MemberHeaderEntry extends _MemberListEntry {
+  const _MemberHeaderEntry(this.label, {this.showRoleIcon = false});
+
+  final String label;
+  final bool showRoleIcon;
+}
+
+class _MemberSpacerEntry extends _MemberListEntry {
+  const _MemberSpacerEntry(this.height);
+
+  final double height;
+}
+
+class _MemberRowEntry extends _MemberListEntry {
+  const _MemberRowEntry({
+    required this.uid,
+    required this.name,
+    required this.status,
+    this.roleColor,
+    this.dimmed = false,
+  });
+
+  final String uid;
+  final String name;
+  final String? status;
+  final Color? roleColor;
+  final bool dimmed;
 }
 
 class _SectionHeader extends StatelessWidget {

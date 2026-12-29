@@ -40,6 +40,12 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
 
   String _activeCategory = 'All';
 
+  @override
+  void dispose() {
+    PikoImageCache.scheduleTrimKeepAlive();
+    super.dispose();
+  }
+
   List<YapinServer> get _visibleServers {
     if (_activeCategory == 'All') return widget.servers;
     final terms = switch (_activeCategory) {
@@ -160,28 +166,25 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
                             : constraints.maxWidth >= 790
                             ? 2
                             : 1;
-                        final gap = 16.0;
-                        final cardWidth =
-                            (constraints.maxWidth - gap * (columns - 1)) /
-                            columns;
-                        return SingleChildScrollView(
-                          child: Align(
-                            alignment: Alignment.topLeft,
-                            child: Wrap(
-                              spacing: gap,
-                              runSpacing: gap,
-                              children: <Widget>[
-                                for (final server in servers)
-                                  SizedBox(
-                                    width: cardWidth,
-                                    child: _DiscoverServerCard(
-                                      server: server,
-                                      onJoin: () => widget.onJoin(server.id),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
+                        const gap = 16.0;
+                        return GridView.builder(
+                          addAutomaticKeepAlives: false,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(260),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columns,
+                                mainAxisSpacing: gap,
+                                crossAxisSpacing: gap,
+                                mainAxisExtent: 356,
+                              ),
+                          itemCount: servers.length,
+                          itemBuilder: (context, index) {
+                            final server = servers[index];
+                            return _DiscoverServerCard(
+                              server: server,
+                              onJoin: () => widget.onJoin(server.id),
+                            );
+                          },
                         );
                       },
                     ),

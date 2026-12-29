@@ -276,4 +276,64 @@ void main() {
     expect(find.text('Spammer'), findsOneWidget);
     expect(find.text('Cannot unban user'), findsOneWidget);
   });
+
+  testWidgets('ServerSettingsDialog virtualizes large member lists', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final ids = List<String>.generate(200, (i) => 'u-$i');
+    final profiles = <String, YapinProfile>{
+      for (var i = 0; i < 200; i++)
+        'u-$i': YapinProfile(
+          id: 'u-$i',
+          username: 'member_$i',
+          displayName: 'Member $i',
+        ),
+    };
+    final stub = _StubWorkspaceController(
+      WorkspaceState(
+        currentUserId: 'u-0',
+        servers: const <YapinServer>[
+          YapinServer(
+            id: 's-1',
+            name: 'Piko HQ',
+            ownerId: 'u-0',
+            description: 'Main workspace',
+          ),
+        ],
+        profiles: profiles,
+        membersByServer: <String, List<String>>{'s-1': ids},
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workspaceControllerProvider.overrideWith(() => stub),
+        ],
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(
+            body: ServerSettingsDialog(
+              server: YapinServer(
+                id: 's-1',
+                name: 'Piko HQ',
+                ownerId: 'u-0',
+                description: 'Main workspace',
+              ),
+              initialTab: ServerSettingsTab.members,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Member 0'), findsOneWidget);
+    expect(find.text('Member 199'), findsNothing);
+    expect(find.textContaining('Member ').evaluate().length, lessThan(40));
+  });
 }

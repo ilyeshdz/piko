@@ -70,6 +70,47 @@ void main() {
     expect(joinedServer, 'public-1');
   });
 
+  testWidgets('ServerDiscoveryPane virtualizes 100 server cards cleanly', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final servers = List<YapinServer>.generate(
+      100,
+      (i) => YapinServer(
+        id: 'pub-$i',
+        name: 'Community With A Fairly Long Name #$i',
+        ownerId: 'owner-1',
+        description:
+            'Find teammates for relaxed co-op games, events, and late-night chats across time zones.',
+        memberCount: 74 + i,
+        discoverable: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: ServerDiscoveryPane(
+            servers: servers,
+            loading: false,
+            query: '',
+            onQueryChanged: (_) {},
+            onJoin: (_) {},
+            onRefresh: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.text('Join').evaluate().length, lessThan(25));
+  });
+
   test('Discover searches, joins public demo servers, and creates a server', () async {
     final repo = DemoWorkspaceRepository(simulateReplies: false);
     final container = ProviderContainer(
