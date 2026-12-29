@@ -8,7 +8,6 @@ import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
-import 'server_rail.dart';
 import 'server_settings_dialog.dart';
 
 class ChannelSidebar extends StatefulWidget {
@@ -666,6 +665,7 @@ class _ChannelRowState extends State<_ChannelRow> {
                               widget.selected || widget.unreadCount > 0
                                   ? FontWeight.w600
                                   : FontWeight.w400,
+                          hoverUnderline: true,
                         )
                       else
                         Text(

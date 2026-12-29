@@ -270,6 +270,7 @@ class _MemberRowState extends State<_MemberRow> {
                                   widget.roleColor ?? colors.textPrimary,
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
+                              hoverUnderline: true,
                             ),
                           ),
                           if (widget.isBot) ...<Widget>[

@@ -260,22 +260,13 @@ class ServerRail extends StatelessWidget {
           ),
           if (isDemo) ...<Widget>[
             const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(
-                color: colors.surfaceElevated,
-                borderRadius: BorderRadius.circular(PikoRadii.xs),
-                border: Border.all(color: colors.border),
-              ),
-              child: Text(
-                'DEMO',
-                style: TextStyle(
-                  color: colors.textMuted,
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
-                ),
-              ),
+            PikoBadgePill(
+              label: 'DEMO',
+              backgroundColor: colors.surfaceElevated,
+              foregroundColor: colors.textMuted,
+              borderColor: colors.border,
+              compact: true,
+              letterSpacing: 0.4,
             ),
           ],
           const SizedBox(height: 10),
@@ -517,32 +508,6 @@ class _FolderTile extends StatelessWidget {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Scalloped official / partner home badge shown on hover tooltips and headers.
-class PartnerHomeBadge extends StatelessWidget {
-  const PartnerHomeBadge({super.key, this.size = 16});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          Icon(Icons.verified_rounded, size: size, color: Colors.white),
-          Icon(
-            Icons.home_rounded,
-            size: size * 0.56,
-            color: const Color(0xFF1A1D24),
-          ),
         ],
       ),
     );

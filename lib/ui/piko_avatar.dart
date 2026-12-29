@@ -1,10 +1,12 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/network/yapin_media_url.dart';
 import 'tokens.dart';
 
-/// Circular desktop avatar with initials fallback, optional network image,
-/// thick card cutout ring, presence dot, and Yapin `avatar_deco` support.
+/// Circular desktop avatar with initials fallback, optional resized network
+/// image, thick card cutout ring, presence dot, and real Yapin `avatar_deco`
+/// SVG/PNG asset rendering.
 class PikoAvatar extends StatelessWidget {
   const PikoAvatar({
     super.key,
@@ -29,7 +31,7 @@ class PikoAvatar extends StatelessWidget {
   /// Optional Yapin decoration token:
   /// - `c:<path>` (community decoration asset in R2 `avatars` bucket)
   /// - `fx:<effect>` (`glow`, `rainbow`, `fire`, `ice`, `gold`, `sparkle`, `galaxy`, `neon`, `hearts`, `toxic`)
-  /// - built-in (`flames`, `crown`, `halo`, `horns`, `cat`, `wings`, `headphones`, `laurel`, `snow`, `hearts`, `stars`, `lightning`)
+  /// - built-in SVG asset slug (`flames`, `crown`, `halo`, `horns`, `cat`, `wings`, `headphones`, `laurel`, `snow`, `hearts`, `stars`, `lightning`)
   final String? decoration;
 
   @override
@@ -39,8 +41,8 @@ class PikoAvatar extends StatelessWidget {
     final ring = cutoutColor ?? colors.sidebarBg;
     final outerSize = radius * 2 + (showRing ? 8 : 0);
     final dotSize = (radius * 0.62).clamp(8.0, 18.0);
-
     final decodePx = (radius * 4).round().clamp(32, 384);
+
     final avatar = CircleAvatar(
       radius: radius,
       backgroundColor: accent.withValues(alpha: 0.24),
@@ -66,28 +68,7 @@ class PikoAvatar extends StatelessWidget {
     final deco = decoration?.trim();
     Widget? decoOverlay;
     if (deco != null && deco.isNotEmpty) {
-      if (deco.startsWith('c:')) {
-        final assetUrl = YapinMediaUrlBuilder.resolve('avatars', deco.substring(2));
-        if (assetUrl != null) {
-          final decoSize = outerSize * 1.24;
-          final decoDecodePx = (decoSize * 2).round().clamp(64, 384);
-          decoOverlay = IgnorePointer(
-            child: OverflowBox(
-              maxWidth: decoSize,
-              maxHeight: decoSize,
-              child: Image.network(
-                assetUrl,
-                width: decoSize,
-                height: decoSize,
-                cacheWidth: decoDecodePx,
-                cacheHeight: decoDecodePx,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
-            ),
-          );
-        }
-      } else if (deco.startsWith('fx:')) {
+      if (deco.startsWith('fx:')) {
         final fxColors = _effectColors(deco.substring(3).toLowerCase());
         if (fxColors != null) {
           final fxSize = radius * 2 + 4;
@@ -120,42 +101,39 @@ class PikoAvatar extends StatelessWidget {
           );
         }
       } else {
-        final spec = _builtInDeco(deco.toLowerCase());
-        if (spec != null) {
+        final resolved = YapinMediaUrlBuilder.resolveAvatarDecoration(deco);
+        final fallbackIcon = _builtInFallbackOverlay(deco.toLowerCase(), ring);
+        if (resolved != null) {
+          final decoSize = outerSize * (deco.startsWith('c:') ? 1.24 : 1.28);
+          final decoDecodePx = (decoSize * 2).round().clamp(64, 384);
           decoOverlay = IgnorePointer(
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: <Widget>[
-                Container(
-                  width: radius * 2 + 3,
-                  height: radius * 2 + 3,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: spec.color.withValues(alpha: 0.85),
-                      width: radius >= 24 ? 2.5 : 1.6,
+            child: OverflowBox(
+              maxWidth: decoSize,
+              maxHeight: decoSize,
+              child: resolved.isSvg
+                  ? SvgPicture.network(
+                      resolved.url,
+                      width: decoSize,
+                      height: decoSize,
+                      fit: BoxFit.contain,
+                      placeholderBuilder: (_) => const SizedBox.shrink(),
+                      errorBuilder: (_, _, _) =>
+                          fallbackIcon ?? const SizedBox.shrink(),
+                    )
+                  : Image.network(
+                      resolved.url,
+                      width: decoSize,
+                      height: decoSize,
+                      cacheWidth: decoDecodePx,
+                      cacheHeight: decoDecodePx,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          fallbackIcon ?? const SizedBox.shrink(),
                     ),
-                  ),
-                ),
-                Positioned(
-                  top: radius >= 24 ? -7 : -4,
-                  child: Container(
-                    padding: EdgeInsets.all(radius >= 24 ? 2 : 1),
-                    decoration: BoxDecoration(
-                      color: ring,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      spec.icon,
-                      size: radius >= 24 ? 15 : 10,
-                      color: spec.color,
-                    ),
-                  ),
-                ),
-              ],
             ),
           );
+        } else {
+          decoOverlay = fallbackIcon;
         }
       }
     }
@@ -198,6 +176,45 @@ class PikoAvatar extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget? _builtInFallbackOverlay(String name, Color ring) {
+    final spec = _builtInDeco(name);
+    if (spec == null) return null;
+    return IgnorePointer(
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: <Widget>[
+          Container(
+            width: radius * 2 + 3,
+            height: radius * 2 + 3,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: spec.color.withValues(alpha: 0.85),
+                width: radius >= 24 ? 2.5 : 1.6,
+              ),
+            ),
+          ),
+          Positioned(
+            top: radius >= 24 ? -7 : -4,
+            child: Container(
+              padding: EdgeInsets.all(radius >= 24 ? 2 : 1),
+              decoration: BoxDecoration(
+                color: ring,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                spec.icon,
+                size: radius >= 24 ? 15 : 10,
+                color: spec.color,
+              ),
+            ),
+          ),
         ],
       ),
     );

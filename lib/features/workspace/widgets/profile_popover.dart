@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
@@ -59,17 +60,26 @@ class _ProfileBanner extends StatelessWidget {
 
     final alignX = (((profile.bannerX ?? 50) - 50) / 50).clamp(-1.0, 1.0);
     final alignY = (((profile.bannerY ?? 50) - 50) / 50).clamp(-1.0, 1.0);
+    final isSvg = bannerUrl.toLowerCase().split('?').first.endsWith('.svg');
 
     return SizedBox(
       height: height,
       width: double.infinity,
-      child: Image.network(
-        bannerUrl,
-        cacheWidth: cacheWidth,
-        fit: BoxFit.cover,
-        alignment: Alignment(alignX, alignY),
-        errorBuilder: (_, _, _) => fallback,
-      ),
+      child: isSvg
+          ? SvgPicture.network(
+              bannerUrl,
+              fit: BoxFit.cover,
+              alignment: Alignment(alignX, alignY),
+              placeholderBuilder: (_) => fallback,
+              errorBuilder: (_, _, _) => fallback,
+            )
+          : Image.network(
+              bannerUrl,
+              cacheWidth: cacheWidth,
+              fit: BoxFit.cover,
+              alignment: Alignment(alignX, alignY),
+              errorBuilder: (_, _, _) => fallback,
+            ),
     );
   }
 }
@@ -112,22 +122,13 @@ class _ProfileBadgeStrip extends StatelessWidget {
     }
     if (profile.accountLevel != null && profile.accountLevel! > 0) {
       chips.add(
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-          decoration: BoxDecoration(
-            color: colors.composerBg,
-            borderRadius: BorderRadius.circular(PikoRadii.xs),
-            border: Border.all(color: colors.borderStrong),
-          ),
-          child: Text(
-            'Lv.${profile.accountLevel}',
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: 9.5,
-              fontWeight: FontWeight.w700,
-              height: 1.1,
-            ),
-          ),
+        PikoBadgePill(
+          label: 'Lv.${profile.accountLevel}',
+          backgroundColor: colors.composerBg,
+          foregroundColor: colors.textSecondary,
+          borderColor: colors.borderStrong,
+          fontSize: 9.5,
+          letterSpacing: 0.2,
         ),
       );
     }
@@ -361,15 +362,13 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                   Positioned(
                     left: 14,
                     bottom: 0,
-                    child: PikoAvatar(
-                      initials: profile.initials,
-                      imageUrl: avatarUrl,
-                      radius: 32,
+                    child: _ClickableProfileAvatar(
+                      profile: profile,
+                      avatarUrl: avatarUrl,
                       tint: bannerTint,
-                      decoration: profile.avatarDeco,
                       presenceStatus: widget.presenceStatus,
                       cutoutColor: colors.surfaceElevated,
-                      showRing: true,
+                      onTap: widget.onViewFullProfile,
                     ),
                   ),
                 ],
@@ -517,24 +516,11 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: PikoButton(
-                          label: 'Edit profile',
-                          icon: Icons.edit_outlined,
-                          onPressed: widget.onEditProfile,
-                        ),
-                      ),
-                      if (widget.onViewFullProfile != null) ...<Widget>[
-                        const SizedBox(width: 8),
-                        PikoButton(
-                          label: 'Full profile',
-                          variant: PikoButtonVariant.secondary,
-                          onPressed: widget.onViewFullProfile,
-                        ),
-                      ],
-                    ],
+                  PikoButton(
+                    label: 'Edit profile',
+                    icon: Icons.edit_outlined,
+                    expand: true,
+                    onPressed: widget.onEditProfile,
                   ),
                 ],
               ),
@@ -555,6 +541,7 @@ Future<void> showMemberProfilePopover({
   required List<YapinRole> roles,
   required bool isSelf,
   required VoidCallback onMessage,
+  ValueChanged<String>? onQuickMessage,
   Offset? anchor,
   Map<String, YapinProfile> profiles = const <String, YapinProfile>{},
   List<YapinChannel> channels = const <YapinChannel>[],
@@ -596,6 +583,12 @@ Future<void> showMemberProfilePopover({
                 Navigator.of(dialogContext).pop();
                 onMessage();
               },
+              onQuickMessage: onQuickMessage == null
+                  ? null
+                  : (text) {
+                      Navigator.of(dialogContext).pop();
+                      onQuickMessage(text);
+                    },
               onViewFullProfile: onViewFullProfile == null
                   ? null
                   : () {
@@ -610,7 +603,81 @@ Future<void> showMemberProfilePopover({
   );
 }
 
-class MemberProfilePopover extends StatelessWidget {
+class _ClickableProfileAvatar extends StatefulWidget {
+  const _ClickableProfileAvatar({
+    required this.profile,
+    required this.avatarUrl,
+    required this.tint,
+    required this.presenceStatus,
+    required this.cutoutColor,
+    this.onTap,
+  });
+
+  final YapinProfile profile;
+  final String? avatarUrl;
+  final Color tint;
+  final String? presenceStatus;
+  final Color cutoutColor;
+  final VoidCallback? onTap;
+
+  @override
+  State<_ClickableProfileAvatar> createState() =>
+      _ClickableProfileAvatarState();
+}
+
+class _ClickableProfileAvatarState extends State<_ClickableProfileAvatar> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final avatar = PikoAvatar(
+      initials: widget.profile.initials,
+      imageUrl: widget.avatarUrl,
+      radius: 32,
+      tint: widget.tint,
+      decoration: widget.profile.avatarDeco,
+      presenceStatus: widget.presenceStatus ?? 'off',
+      cutoutColor: widget.cutoutColor,
+      showRing: true,
+    );
+    if (widget.onTap == null) return avatar;
+    return PikoTooltip(
+      label: 'View full profile',
+      direction: PikoTooltipDirection.right,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          key: const ValueKey<String>('profile-popover-avatar'),
+          onTap: widget.onTap,
+          child: Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              avatar,
+              if (_hovered)
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.42),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.open_in_full_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MemberProfilePopover extends StatefulWidget {
   const MemberProfilePopover({
     super.key,
     required this.profile,
@@ -618,6 +685,7 @@ class MemberProfilePopover extends StatelessWidget {
     required this.roles,
     required this.isSelf,
     required this.onMessage,
+    this.onQuickMessage,
     this.profiles = const <String, YapinProfile>{},
     this.channels = const <YapinChannel>[],
     this.emojisById = const <String, YapinEmoji>{},
@@ -630,6 +698,7 @@ class MemberProfilePopover extends StatelessWidget {
   final List<YapinRole> roles;
   final bool isSelf;
   final VoidCallback onMessage;
+  final ValueChanged<String>? onQuickMessage;
   final Map<String, YapinProfile> profiles;
   final List<YapinChannel> channels;
   final Map<String, YapinEmoji> emojisById;
@@ -637,8 +706,36 @@ class MemberProfilePopover extends StatelessWidget {
   final VoidCallback? onViewFullProfile;
 
   @override
+  State<MemberProfilePopover> createState() => _MemberProfilePopoverState();
+}
+
+class _MemberProfilePopoverState extends State<MemberProfilePopover> {
+  final _dmController = TextEditingController();
+
+  @override
+  void dispose() {
+    _dmController.dispose();
+    super.dispose();
+  }
+
+  void _sendQuickDm() {
+    final text = _dmController.text.trim();
+    if (text.isEmpty) {
+      widget.onMessage();
+      return;
+    }
+    _dmController.clear();
+    if (widget.onQuickMessage != null) {
+      widget.onQuickMessage!(text);
+    } else {
+      widget.onMessage();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final profile = widget.profile;
     final bannerTint = parseHexColor(profile.accentColor) ?? colors.accent;
     final avatarUrl =
         YapinMediaUrlBuilder.resolve('avatars', profile.avatarPath);
@@ -666,15 +763,13 @@ class MemberProfilePopover extends StatelessWidget {
                     Positioned(
                       left: 14,
                       bottom: 0,
-                      child: PikoAvatar(
-                        initials: profile.initials,
-                        imageUrl: avatarUrl,
-                        radius: 32,
+                      child: _ClickableProfileAvatar(
+                        profile: profile,
+                        avatarUrl: avatarUrl,
                         tint: bannerTint,
-                        decoration: profile.avatarDeco,
-                        presenceStatus: presenceStatus ?? 'off',
+                        presenceStatus: widget.presenceStatus,
                         cutoutColor: colors.surfaceElevated,
-                        showRing: true,
+                        onTap: widget.onViewFullProfile,
                       ),
                     ),
                   ],
@@ -716,10 +811,10 @@ class MemberProfilePopover extends StatelessWidget {
                       const SizedBox(height: 8),
                       PikoRichText(
                         text: profile.customStatus!,
-                        profiles: profiles,
-                        channels: channels,
+                        profiles: widget.profiles,
+                        channels: widget.channels,
                         roles: const <YapinRole>[],
-                        emojisById: emojisById,
+                        emojisById: widget.emojisById,
                         baseStyle: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 12.5,
@@ -733,12 +828,12 @@ class MemberProfilePopover extends StatelessWidget {
                         child: SingleChildScrollView(
                           child: PikoRichText(
                             text: profile.bio,
-                            profiles: profiles,
-                            channels: channels,
+                            profiles: widget.profiles,
+                            channels: widget.channels,
                             roles: const <YapinRole>[],
-                            emojisById: emojisById,
+                            emojisById: widget.emojisById,
                             selectable: true,
-                            onLinkTap: onLinkTap,
+                            onLinkTap: widget.onLinkTap,
                             baseStyle: TextStyle(
                               color: colors.textPrimary,
                               fontSize: 12.5,
@@ -752,7 +847,7 @@ class MemberProfilePopover extends StatelessWidget {
                       const SizedBox(height: 8),
                       _ProfileLinksList(
                         links: profile.links,
-                        onLinkTap: onLinkTap,
+                        onLinkTap: widget.onLinkTap,
                       ),
                     ],
                     if (profile.createdAt != null) ...<Widget>[
@@ -774,7 +869,7 @@ class MemberProfilePopover extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (roles.isNotEmpty) ...<Widget>[
+                    if (widget.roles.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 12),
                       Text(
                         'Roles',
@@ -789,7 +884,7 @@ class MemberProfilePopover extends StatelessWidget {
                         spacing: 6,
                         runSpacing: 6,
                         children: <Widget>[
-                          for (final role in roles)
+                          for (final role in widget.roles)
                             PikoRolePill(
                               name: role.name,
                               color: parseHexColor(role.color),
@@ -798,27 +893,31 @@ class MemberProfilePopover extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 14),
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: PikoButton(
-                            label: isSelf ? 'Edit profile' : 'Message',
-                            icon: isSelf
-                                ? Icons.edit_outlined
-                                : Icons.chat_bubble_rounded,
-                            onPressed: onMessage,
+                    if (widget.isSelf)
+                      PikoButton(
+                        label: 'Edit profile',
+                        icon: Icons.edit_outlined,
+                        expand: true,
+                        onPressed: widget.onMessage,
+                      )
+                    else
+                      PikoInput(
+                        controller: _dmController,
+                        isDense: true,
+                        hintText: 'Message @${profile.username}',
+                        onSubmitted: (_) => _sendQuickDm(),
+                        suffix: Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: PikoIconButton(
+                            icon: Icons.send_rounded,
+                            tooltip: 'Send message',
+                            color: colors.accent,
+                            size: 24,
+                            iconSize: 14,
+                            onPressed: _sendQuickDm,
                           ),
                         ),
-                        if (onViewFullProfile != null) ...<Widget>[
-                          const SizedBox(width: 8),
-                          PikoButton(
-                            label: 'View full profile',
-                            variant: PikoButtonVariant.secondary,
-                            onPressed: onViewFullProfile,
-                          ),
-                        ],
-                      ],
-                    ),
+                      ),
                   ],
                 ),
               ),

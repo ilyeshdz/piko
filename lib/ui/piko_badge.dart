@@ -3,6 +3,70 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models/channel.dart';
 import 'tokens.dart';
 
+/// Shared pill primitive reused across status, role, subscription, option,
+/// and system badges throughout Piko.
+class PikoBadgePill extends StatelessWidget {
+  const PikoBadgePill({
+    super.key,
+    required this.label,
+    this.icon,
+    this.backgroundColor,
+    this.gradient,
+    this.foregroundColor,
+    this.borderColor,
+    this.compact = false,
+    this.fontSize,
+    this.letterSpacing = 0.35,
+  });
+
+  final String label;
+  final IconData? icon;
+  final Color? backgroundColor;
+  final Gradient? gradient;
+  final Color? foregroundColor;
+  final Color? borderColor;
+  final bool compact;
+  final double? fontSize;
+  final double letterSpacing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final fg = foregroundColor ?? Colors.white;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 5 : 6.5,
+        vertical: compact ? 1.5 : 2,
+      ),
+      decoration: BoxDecoration(
+        color: gradient == null ? (backgroundColor ?? colors.composerBg) : null,
+        gradient: gradient,
+        borderRadius: BorderRadius.circular(PikoRadii.xs),
+        border: borderColor != null ? Border.all(color: borderColor!) : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Icon(icon, size: compact ? 9.5 : 10.5, color: fg),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              color: fg,
+              fontSize: fontSize ?? (compact ? 8.5 : 9.5),
+              fontWeight: FontWeight.w800,
+              letterSpacing: letterSpacing,
+              height: 1.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Compact blurple `BOT` badge for the member list and profile cards.
 class PikoBotBadge extends StatelessWidget {
   const PikoBotBadge({super.key, this.label = 'BOT'});
@@ -11,37 +75,29 @@ class PikoBotBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.pikoColors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: colors.accent,
-        borderRadius: BorderRadius.circular(PikoRadii.xs),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 9,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.3,
-          height: 1.1,
-        ),
-      ),
+    return PikoBadgePill(
+      label: label,
+      backgroundColor: context.pikoColors.accent,
+      foregroundColor: Colors.white,
+      compact: true,
+      fontSize: 9,
+      letterSpacing: 0.3,
     );
   }
 }
 
-/// Bordered role pill (`● Role Name`) shown inside profile cards.
+/// Bordered role pill (`● Role Name`) shown inside profile cards and dialogs.
 class PikoRolePill extends StatelessWidget {
   const PikoRolePill({
     super.key,
     required this.name,
     this.color,
+    this.trailing,
   });
 
   final String name;
   final Color? color;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +130,10 @@ class PikoRolePill extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
+          if (trailing != null) ...<Widget>[
+            const SizedBox(width: 4),
+            trailing!,
+          ],
         ],
       ),
     );
@@ -124,22 +184,13 @@ class PikoNewBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.pikoColors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: colors.newDividerRed,
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: const Text(
-        'NEW',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 9,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.4,
-        ),
-      ),
+    return PikoBadgePill(
+      label: 'NEW',
+      backgroundColor: context.pikoColors.newDividerRed,
+      foregroundColor: Colors.white,
+      compact: true,
+      fontSize: 9,
+      letterSpacing: 0.4,
     );
   }
 }
@@ -153,40 +204,17 @@ class PikoPlusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 5 : 6.5,
-        vertical: compact ? 1.5 : 2,
+    return PikoBadgePill(
+      label: 'PLUS',
+      icon: Icons.auto_awesome_rounded,
+      gradient: const LinearGradient(
+        colors: <Color>[Color(0xFFFB6C5B), Color(0xFF9B5CF6)],
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
       ),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: <Color>[Color(0xFFFB6C5B), Color(0xFF9B5CF6)],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-        borderRadius: BorderRadius.circular(PikoRadii.xs),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(
-            Icons.auto_awesome_rounded,
-            size: compact ? 9.5 : 10.5,
-            color: Colors.white,
-          ),
-          const SizedBox(width: 3),
-          Text(
-            'PLUS',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: compact ? 8.5 : 9.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.45,
-              height: 1.1,
-            ),
-          ),
-        ],
-      ),
+      foregroundColor: Colors.white,
+      compact: compact,
+      letterSpacing: 0.45,
     );
   }
 }
@@ -200,23 +228,13 @@ class PikoServerTagBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: colors.composerBg,
-        borderRadius: BorderRadius.circular(PikoRadii.xs),
-        border: Border.all(color: colors.borderStrong),
-      ),
-      child: Text(
-        tag.toUpperCase(),
-        style: TextStyle(
-          color: colors.textSecondary,
-          fontSize: 9.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.4,
-          height: 1.1,
-        ),
-      ),
+    return PikoBadgePill(
+      label: tag.toUpperCase(),
+      backgroundColor: colors.composerBg,
+      foregroundColor: colors.textSecondary,
+      borderColor: colors.borderStrong,
+      fontSize: 9.5,
+      letterSpacing: 0.4,
     );
   }
 }
@@ -249,6 +267,33 @@ class PikoProfileBadgeChip extends StatelessWidget {
         ),
         alignment: Alignment.center,
         child: Icon(icon, size: 12.5, color: color),
+      ),
+    );
+  }
+}
+
+/// Scalloped official / partner home badge reused on server tooltips, headers,
+/// and invite cards.
+class PartnerHomeBadge extends StatelessWidget {
+  const PartnerHomeBadge({super.key, this.size = 16});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          Icon(Icons.verified_rounded, size: size, color: Colors.white),
+          Icon(
+            Icons.home_rounded,
+            size: size * 0.56,
+            color: const Color(0xFF1A1D24),
+          ),
+        ],
       ),
     );
   }

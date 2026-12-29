@@ -1172,6 +1172,7 @@ class _MessageRowState extends State<_MessageRow> {
                                         fallbackColor: nameColor,
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.w600,
+                                        hoverUnderline: true,
                                       ),
                                     ),
                                   ),

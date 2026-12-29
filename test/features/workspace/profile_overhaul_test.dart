@@ -1,3 +1,4 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
@@ -5,6 +6,7 @@ import 'package:piko/core/models/channel.dart';
 import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/network/yapin_media_url.dart';
 import 'package:piko/features/workspace/widgets/profile_popover.dart';
 import 'package:piko/ui/piko_ui.dart';
 
@@ -93,7 +95,7 @@ void main() {
     expect(find.byType(ShaderMask), findsOneWidget);
     expect(find.text('Gradient Kari'), findsOneWidget);
     expect(find.text('Solid Alex'), findsOneWidget);
-    expect(find.byIcon(Icons.workspace_premium_rounded), findsOneWidget);
+    expect(find.byType(SvgPicture), findsOneWidget);
   });
 
   testWidgets(
@@ -118,6 +120,7 @@ void main() {
     );
 
     var openedFull = false;
+    String? sentQuickDm;
     await tester.pumpWidget(
       MaterialApp(
         theme: PikoTheme.forPreset(PikoThemePreset.oled),
@@ -129,6 +132,7 @@ void main() {
               roles: const <YapinRole>[],
               isSelf: false,
               onMessage: () {},
+              onQuickMessage: (text) => sentQuickDm = text,
               onViewFullProfile: () => openedFull = true,
             ),
           ),
@@ -141,10 +145,25 @@ void main() {
     expect(find.text('PIKO'), findsOneWidget);
     expect(find.text('Lv.24'), findsOneWidget);
     expect(find.text('Site'), findsOneWidget);
-    expect(find.text('View full profile'), findsOneWidget);
+    // Inline DM input replaces the Message button, and clicking the avatar opens full profile.
+    expect(find.text('View full profile'), findsNothing);
+    expect(find.text('Message @alex'), findsOneWidget);
 
-    await tester.tap(find.text('View full profile'));
+    await tester.tap(find.byKey(const ValueKey<String>('profile-popover-avatar')));
     expect(openedFull, isTrue);
+
+    await tester.enterText(find.byType(TextField), 'Hey Alex!');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(sentQuickDm, 'Hey Alex!');
+
+    final crownUrl = YapinMediaUrlBuilder.resolveAvatarDecoration('crown');
+    expect(crownUrl?.url, 'https://files.yapper.website/static/deco/still/crown.svg');
+    expect(crownUrl?.isSvg, isTrue);
+    final customUrl = YapinMediaUrlBuilder.resolveAvatarDecoration('c:u1/frame.webp');
+    expect(customUrl?.url, 'https://files.yapper.website/avatars/u1/frame.webp');
+    expect(customUrl?.isSvg, isFalse);
+    expect(YapinMediaUrlBuilder.resolveAvatarDecoration('fx:neon'), isNull);
 
     await tester.pumpWidget(
       MaterialApp(

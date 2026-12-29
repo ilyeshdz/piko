@@ -687,6 +687,16 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<void> sendDirectMessage(String otherUserId, String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || otherUserId == state.currentUserId) return;
+    await openDmWithUser(otherUserId);
+    final cid = state.activeChannelId;
+    if (cid != null) {
+      await sendMessage(trimmed, channelIdOverride: cid);
+    }
+  }
+
   Future<String?> updateMyProfile({
     String? displayName,
     String? pronouns,

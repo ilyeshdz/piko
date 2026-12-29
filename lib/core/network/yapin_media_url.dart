@@ -34,6 +34,49 @@ abstract final class YapinMediaUrlBuilder {
     return '$supabaseUrl/storage/v1/object/public/$bucket/$encodedPath';
   }
 
+  static const String staticCdnUrl = '${YapinEndpoints.filesCdnUrl}/static';
+
+  static const Set<String> staticDecos = <String>{
+    'cat',
+    'crown',
+    'flames',
+    'halo',
+    'headphones',
+    'hearts',
+    'horns',
+    'laurel',
+    'lightning',
+    'snow',
+    'stars',
+    'wings',
+  };
+
+  /// Resolves a Yapin `avatar_deco` value to a remote CDN URL and format flag.
+  ///
+  /// Returns `null` for empty values or client-side `fx:*` ring effects.
+  static ({String url, bool isSvg})? resolveAvatarDecoration(
+    String? deco, {
+    bool still = true,
+    String webBaseUrl = YapinEndpoints.webBaseUrl,
+  }) {
+    if (deco == null) return null;
+    final trimmed = deco.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('fx:')) return null;
+    if (trimmed.startsWith('c:')) {
+      final path = trimmed.substring(2).trim();
+      final url = resolve('avatars', path, webBaseUrl: webBaseUrl);
+      if (url == null) return null;
+      return (url: url, isSvg: path.toLowerCase().endsWith('.svg'));
+    }
+    final slug = trimmed.toLowerCase();
+    final safe = RegExp(r'^[a-z0-9_-]+$').hasMatch(slug);
+    if (!safe) return null;
+    final assetPath = '/deco/${still ? 'still/' : ''}$slug.svg';
+    final url =
+        staticDecos.contains(slug) ? '$staticCdnUrl$assetPath' : '$webBaseUrl$assetPath';
+    return (url: url, isSvg: true);
+  }
+
   static bool isR2Bucket(
     String bucket,
     String path, {

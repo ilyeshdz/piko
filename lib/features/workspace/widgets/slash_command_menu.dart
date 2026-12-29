@@ -381,30 +381,18 @@ class _CommandRow extends StatelessWidget {
                           ),
                         ),
                         for (final opt in command.options)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.railBg,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: opt.required
-                                    ? colors.borderStrong
-                                    : colors.border,
-                              ),
-                            ),
-                            child: Text(
-                              opt.required ? opt.name : '${opt.name}?',
-                              style: TextStyle(
-                                color: opt.required
-                                    ? colors.textPrimary
-                                    : colors.textMuted,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                          PikoBadgePill(
+                            label: opt.required ? opt.name : '${opt.name}?',
+                            backgroundColor: colors.railBg,
+                            foregroundColor: opt.required
+                                ? colors.textPrimary
+                                : colors.textMuted,
+                            borderColor: opt.required
+                                ? colors.borderStrong
+                                : colors.border,
+                            compact: true,
+                            fontSize: 10.5,
+                            letterSpacing: 0,
                           ),
                       ],
                     ),

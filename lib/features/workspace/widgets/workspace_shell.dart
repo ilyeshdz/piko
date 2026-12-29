@@ -248,6 +248,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             controller.openDmWithUser(userId);
           }
         },
+        onQuickMessage: (text) => controller.sendDirectMessage(userId, text),
       );
     }
 

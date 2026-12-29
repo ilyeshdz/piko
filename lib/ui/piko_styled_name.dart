@@ -12,9 +12,9 @@ Color? _parseHex6(String? hex) {
   return Color(0xFF000000 | value);
 }
 
-/// Renders a user's display name honoring their Yapin `name_style` font enum
-/// and solid or two-stop linear gradient color.
-class PikoStyledName extends StatelessWidget {
+/// Renders a user's display name honoring their Yapin `name_style` font enum,
+/// solid or two-stop linear gradient color, and optional hover underline.
+class PikoStyledName extends StatefulWidget {
   const PikoStyledName({
     super.key,
     required this.text,
@@ -25,6 +25,7 @@ class PikoStyledName extends StatelessWidget {
     this.letterSpacing,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
+    this.hoverUnderline = false,
   });
 
   final String text;
@@ -35,16 +36,26 @@ class PikoStyledName extends StatelessWidget {
   final double? letterSpacing;
   final int maxLines;
   final TextOverflow overflow;
+  final bool hoverUnderline;
+
+  @override
+  State<PikoStyledName> createState() => _PikoStyledNameState();
+}
+
+class _PikoStyledNameState extends State<PikoStyledName> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final style = _buildTextStyle(colors);
-    final c1 = _parseHex6(nameStyle?.color);
-    final c2 = _parseHex6(nameStyle?.color2);
+    final c1 = _parseHex6(widget.nameStyle?.color);
+    final c2 = _parseHex6(widget.nameStyle?.color2);
+    final underline = widget.hoverUnderline && _hovered;
 
+    Widget child;
     if (c1 != null && c2 != null) {
-      return ShaderMask(
+      child = ShaderMask(
         blendMode: BlendMode.srcIn,
         shaderCallback: (bounds) => LinearGradient(
           colors: <Color>[c1, c2],
@@ -52,27 +63,44 @@ class PikoStyledName extends StatelessWidget {
           end: Alignment.centerRight,
         ).createShader(Rect.fromLTWH(0, 0, bounds.width, bounds.height)),
         child: Text(
-          text,
-          maxLines: maxLines,
-          overflow: overflow,
-          style: style.copyWith(color: Colors.white),
+          widget.text,
+          maxLines: widget.maxLines,
+          overflow: widget.overflow,
+          style: style.copyWith(
+            color: Colors.white,
+            decoration: underline ? TextDecoration.underline : null,
+            decorationColor: Colors.white,
+          ),
+        ),
+      );
+    } else {
+      final resolvedColor = c1 ?? widget.fallbackColor ?? colors.textPrimary;
+      child = Text(
+        widget.text,
+        maxLines: widget.maxLines,
+        overflow: widget.overflow,
+        style: style.copyWith(
+          color: resolvedColor,
+          decoration: underline ? TextDecoration.underline : null,
+          decorationColor: resolvedColor,
         ),
       );
     }
 
-    return Text(
-      text,
-      maxLines: maxLines,
-      overflow: overflow,
-      style: style.copyWith(color: c1 ?? fallbackColor ?? colors.textPrimary),
+    if (!widget.hoverUnderline) return child;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: child,
     );
   }
 
   TextStyle _buildTextStyle(PikoColors colors) {
-    final fontKey = nameStyle?.font;
+    final fontKey = widget.nameStyle?.font;
     String? family;
-    var resolvedWeight = fontWeight;
-    var resolvedSpacing = letterSpacing;
+    var resolvedWeight = widget.fontWeight;
+    var resolvedSpacing = widget.letterSpacing;
 
     switch (fontKey) {
       case 'serif':
@@ -83,7 +111,7 @@ class PikoStyledName extends StatelessWidget {
         family = 'Bradley Hand';
       case 'pixel':
         family = 'Menlo';
-        resolvedSpacing = (letterSpacing ?? 0) + 0.6;
+        resolvedSpacing = (widget.letterSpacing ?? 0) + 0.6;
       case 'display':
         family = 'Avenir Next';
         resolvedWeight = FontWeight.w800;
@@ -98,10 +126,10 @@ class PikoStyledName extends StatelessWidget {
 
     return TextStyle(
       fontFamily: family,
-      fontSize: fontSize,
+      fontSize: widget.fontSize,
       fontWeight: resolvedWeight,
       letterSpacing: resolvedSpacing,
-      color: fallbackColor ?? colors.textPrimary,
+      color: widget.fallbackColor ?? colors.textPrimary,
     );
   }
 }
