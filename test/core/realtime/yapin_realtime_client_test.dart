@@ -217,6 +217,30 @@ void main() {
       expect(events.whereType<RtReadEvent>().single.channelIds, <String>['c1', 'c2']);
       expect(events.whereType<RtRevoked>().single.topics, <String>['server:s1']);
 
+      // Array-style live presence rows + presence_ask outbound frame
+      fake.pushServerJson(<String, dynamic>{
+        'type': 'presence',
+        'full': false,
+        'rows': <List<dynamic>>[
+          <dynamic>['u-live', 'dnd', <String, dynamic>{'name': 'Coding'}],
+        ],
+      });
+      await Future<void>.delayed(Duration.zero);
+      final latestPresence = events.whereType<RtPresenceEvent>().last;
+      expect(latestPresence.rows.single['uid'], 'u-live');
+      expect(latestPresence.rows.single['st'], 'dnd');
+
+      expect(
+        client.sendPresenceAsk(ids: <String>['u-live'], serverId: 's1'),
+        isTrue,
+      );
+      expect(fake.sentJson.last, <String, dynamic>{
+        'type': 'presence_ask',
+        'ids': <String>['u-live'],
+        'server': 's1',
+        'bots': true,
+      });
+
       await client.dispose();
     });
 

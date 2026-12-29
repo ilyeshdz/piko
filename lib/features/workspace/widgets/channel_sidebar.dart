@@ -5,6 +5,7 @@ import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
+import 'message_formatters.dart';
 import 'server_rail.dart';
 
 class ChannelSidebar extends StatefulWidget {
@@ -109,21 +110,32 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                     final otherId = channel.memberIds
                         .where((id) => id != widget.state.currentUserId)
                         .firstOrNull;
+                    final otherProfile = otherId != null
+                        ? widget.state.profiles[otherId]
+                        : null;
                     final status = otherId != null
                         ? widget.state.presenceByUser[otherId]
                         : null;
                     return _ChannelRow(
                       label: title,
+                      subtitle: otherProfile?.customStatus,
                       selected: widget.state.activeChannelId == channel.id,
                       unreadCount:
                           widget.state.unreadByChannel[channel.id] ?? 0,
                       isVoice: false,
                       leading: PikoAvatar(
-                        initials:
-                            title.isNotEmpty ? title[0].toUpperCase() : '?',
-                        radius: 11,
+                        initials: otherProfile?.initials ??
+                            (title.isNotEmpty ? title[0].toUpperCase() : '?'),
+                        imageUrl: YapinMediaUrlBuilder.resolve(
+                          'avatars',
+                          otherProfile?.avatarPath,
+                        ),
+                        tint: parseHexColor(otherProfile?.accentColor),
+                        radius: 13,
                         presenceStatus: status ?? 'off',
-                        cutoutColor: colors.sidebarBg,
+                        cutoutColor: widget.state.activeChannelId == channel.id
+                            ? colors.activeItemBg
+                            : colors.sidebarBg,
                       ),
                       onTap: () => widget.onSelectChannel(channel.id),
                     );

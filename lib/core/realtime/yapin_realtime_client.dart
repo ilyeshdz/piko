@@ -196,6 +196,12 @@ class YapinRealtimeClient {
           for (final item in rawRows) {
             if (item is Map) {
               rows.add(Map<String, dynamic>.from(item));
+            } else if (item is List && item.length >= 2) {
+              rows.add(<String, dynamic>{
+                'uid': item[0]?.toString() ?? '',
+                'st': item[1]?.toString() ?? 'off',
+                if (item.length >= 3 && item[2] != null) 'act': item[2],
+              });
             }
           }
         }
@@ -416,6 +422,22 @@ class YapinRealtimeClient {
       'act': activity,
       'at': _clock().millisecondsSinceEpoch,
       'auto': false,
+    });
+    return true;
+  }
+
+  bool sendPresenceAsk({
+    required List<String> ids,
+    String? serverId,
+    bool bots = true,
+  }) {
+    if (!_authenticated || _channel == null) return false;
+    final trimmed = ids.where((id) => id.isNotEmpty).take(500).toList();
+    _sendJson(<String, dynamic>{
+      'type': 'presence_ask',
+      'ids': trimmed,
+      'server': ?serverId,
+      if (bots) 'bots': true,
     });
     return true;
   }

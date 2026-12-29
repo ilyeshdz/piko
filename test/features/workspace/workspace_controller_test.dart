@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/core/auth/session_storage.dart';
+import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/bootstrap_payload.dart';
 import 'package:piko/core/models/channel.dart';
 import 'package:piko/core/models/message.dart';
@@ -215,6 +216,23 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }
 
   @override
+  void askPresence({required List<String> ids, String? serverId}) {}
+
+  @override
+  Future<Map<String, String>> fetchWhoOnline({
+    String? serverId,
+    List<String> extraIds = const <String>[],
+  }) async {
+    return const <String, String>{'u-2': 'online'};
+  }
+
+  @override
+  Future<void> sendHeartbeat(String status) async {}
+
+  @override
+  Future<String?> fetchMyStatusPref() async => 'online';
+
+  @override
   void updateAccessToken(String token) {}
 
   @override
@@ -240,6 +258,7 @@ void main() {
       overrides: [
         workspaceRepositoryProvider.overrideWithValue(fakeRepo),
         sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
       ],
     );
     addTearDown(container.dispose);
@@ -289,6 +308,7 @@ void main() {
       overrides: [
         workspaceRepositoryProvider.overrideWithValue(fakeRepo),
         sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
       ],
     );
     addTearDown(container.dispose);
@@ -354,6 +374,7 @@ void main() {
       overrides: [
         workspaceRepositoryProvider.overrideWithValue(fakeRepo),
         sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
       ],
     );
     addTearDown(container.dispose);
@@ -428,6 +449,7 @@ void main() {
       overrides: [
         workspaceRepositoryProvider.overrideWithValue(fakeRepo),
         sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
       ],
     );
     addTearDown(container.dispose);
@@ -490,6 +512,6 @@ void main() {
     ctrl.updateMyPresence('dnd');
     state = container.read(workspaceControllerProvider);
     expect(state.presenceByUser['u-me'], 'dnd');
-    expect(fakeRepo.sentPresences, <String>['dnd']);
+    expect(fakeRepo.sentPresences, <String>['online', 'dnd']);
   });
 }

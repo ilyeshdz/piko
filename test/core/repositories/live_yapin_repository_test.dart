@@ -239,4 +239,45 @@ void main() {
     }
     expect(adapter.requests[2].body, <String, dynamic>{'p': 'dnd'});
   });
+
+  test('fetchWhoOnline, sendHeartbeat, and fetchMyStatusPref call expected RPCs',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/rpc/who_online')) {
+        return _jsonBody(<String, dynamic>{
+          'rows': <List<dynamic>>[
+            <dynamic>['u-2', 'online', null],
+            <dynamic>['u-3', 'dnd', null],
+          ],
+        });
+      }
+      if (options.path.endsWith('/rpc/heartbeat')) {
+        return _jsonBody(<String, dynamic>{});
+      }
+      if (options.path.endsWith('/rpc/my_status_pref')) {
+        return _jsonBody('idle');
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 404);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final online = await repo.fetchWhoOnline(serverId: 's-1', extraIds: <String>['u-2']);
+    expect(online, <String, String>{'u-2': 'online', 'u-3': 'dnd'});
+    await repo.sendHeartbeat('off');
+    expect(adapter.requests[1].body, <String, dynamic>{'st': 'invisible', 'act': null});
+    expect(await repo.fetchMyStatusPref(), 'idle');
+  });
 }

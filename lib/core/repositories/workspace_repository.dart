@@ -70,6 +70,13 @@ abstract class WorkspaceRepository {
   void updateSubscriptions(Set<String> topics);
   void sendTyping(String channelId);
   void sendPresence(String status);
+  void askPresence({required List<String> ids, String? serverId});
+  Future<Map<String, String>> fetchWhoOnline({
+    String? serverId,
+    List<String> extraIds = const <String>[],
+  });
+  Future<void> sendHeartbeat(String status);
+  Future<String?> fetchMyStatusPref();
   void updateAccessToken(String token);
   Future<void> disconnectRealtime();
   Future<void> dispose();
@@ -406,6 +413,64 @@ class LiveYapinRepository implements WorkspaceRepository {
       );
     }
     realtimeClient.sendPresence(pref == 'invisible' ? 'off' : pref);
+  }
+
+  @override
+  void askPresence({required List<String> ids, String? serverId}) {
+    realtimeClient.sendPresenceAsk(ids: ids, serverId: serverId, bots: true);
+  }
+
+  @override
+  Future<Map<String, String>> fetchWhoOnline({
+    String? serverId,
+    List<String> extraIds = const <String>[],
+  }) async {
+    final raw = await httpClient.rpc(
+      'who_online',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'extra': extraIds.where((id) => id.isNotEmpty).take(500).toList(),
+        'since': null,
+      },
+    );
+    final result = <String, String>{};
+    if (raw is Map && raw['rows'] is List) {
+      for (final row in raw['rows'] as List) {
+        if (row is List && row.length >= 2) {
+          final uid = row[0]?.toString() ?? '';
+          final st = row[1]?.toString() ?? 'off';
+          if (uid.isNotEmpty) {
+            result[uid] = st;
+          }
+        } else if (row is Map) {
+          final uid = (row['uid'] ?? row['user_id'] ?? '').toString();
+          final st = (row['st'] ?? row['status'] ?? 'off').toString();
+          if (uid.isNotEmpty) {
+            result[uid] = st;
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<void> sendHeartbeat(String status) async {
+    final st = status == 'off' ? 'invisible' : status;
+    await httpClient.rpc(
+      'heartbeat',
+      params: <String, dynamic>{'st': st, 'act': null},
+    );
+  }
+
+  @override
+  Future<String?> fetchMyStatusPref() async {
+    final raw = await httpClient.rpc('my_status_pref');
+    if (raw is String &&
+        const <String>{'online', 'idle', 'dnd', 'invisible'}.contains(raw)) {
+      return raw;
+    }
+    return null;
   }
 
   @override
@@ -1339,6 +1404,31 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       );
     }
   }
+
+  @override
+  void askPresence({required List<String> ids, String? serverId}) {}
+
+  @override
+  Future<Map<String, String>> fetchWhoOnline({
+    String? serverId,
+    List<String> extraIds = const <String>[],
+  }) async {
+    return const <String, String>{
+      '00000000-0000-4000-8000-000000000001': 'online',
+      '00000000-0000-4000-8000-000000000002': 'online',
+      '00000000-0000-4000-8000-000000000003': 'online',
+      '00000000-0000-4000-8000-000000000004': 'dnd',
+      '00000000-0000-4000-8000-000000000005': 'idle',
+      '00000000-0000-4000-8000-000000000006': 'online',
+      '00000000-0000-4000-8000-000000000007': 'online',
+    };
+  }
+
+  @override
+  Future<void> sendHeartbeat(String status) async {}
+
+  @override
+  Future<String?> fetchMyStatusPref() async => 'online';
 
   @override
   void updateAccessToken(String token) {}

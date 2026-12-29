@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/app.dart';
 import 'package:piko/core/auth/session_storage.dart';
+import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/features/auth/auth_controller.dart';
@@ -54,6 +55,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
         workspaceRepositoryProvider.overrideWith((ref) {
           final auth = ref.watch(authControllerProvider);
           if (auth.status == AuthStatus.demo) {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/channel.dart';
 import '../../core/models/message.dart';
 import '../../core/models/profile.dart';
@@ -62,6 +63,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   WorkspaceRepository? _repo;
   StreamSubscription<RealtimeEvent>? _eventSub;
   StreamSubscription<RealtimeConnectionState>? _connSub;
+  Timer? _heartbeatTimer;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   int _generation = 0;
 
@@ -104,6 +106,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _eventSub = null;
     _connSub?.cancel();
     _connSub = null;
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     for (final timer in _typingTimers.values) {
       timer.cancel();
     }
@@ -117,8 +121,16 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         unawaited(repo.noteDevice(auth.deviceId!).catchError((_) {}));
       }
 
+      final cache = ref.read(pikoCacheStoreProvider);
+      final cachedProfiles = await cache.getCachedProfiles();
+      if (gen != _generation) return;
+
       final payload = await repo.bootstrap();
       if (gen != _generation) return;
+      unawaited(cache.putProfiles(payload.profiles.values));
+
+      final mergedProfiles = Map<String, YapinProfile>.from(cachedProfiles)
+        ..addAll(payload.profiles);
 
       String? initialServerId;
       String? initialChannelId;
@@ -142,7 +154,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         navSection: initialServerId != null
             ? WorkspaceNavSection.server
             : WorkspaceNavSection.dms,
-        profiles: payload.profiles,
+        profiles: mergedProfiles,
         servers: payload.servers,
         categories: payload.categories,
         channels: payload.channels,
@@ -164,6 +176,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       _connSub = repo.connectionStates.listen((connState) {
         if (gen == _generation) {
           state = state.copyWith(connectionState: connState);
+          if (connState == RealtimeConnectionState.connected) {
+            unawaited(_refreshPresence(serverId: state.activeServerId, gen: gen));
+          }
         }
       });
 
@@ -171,6 +186,35 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       await repo.connectRealtime(token);
       if (gen != _generation) return;
       _syncTopics();
+
+      final settingsCtrl = ref.read(settingsControllerProvider.notifier);
+      var myStatus = ref.read(settingsControllerProvider).presenceStatus;
+      if (!repo.isDemo) {
+        try {
+          final serverPref = await repo.fetchMyStatusPref();
+          if (gen == _generation && serverPref != null) {
+            myStatus = serverPref;
+            settingsCtrl.setPresenceStatus(serverPref);
+          }
+        } on Object {
+          // Non-fatal.
+        }
+      }
+      if (gen != _generation) return;
+      final initialPresence = Map<String, String>.from(state.presenceByUser)
+        ..[repo.currentUserId] = myStatus == 'invisible' ? 'off' : myStatus;
+      state = state.copyWith(presenceByUser: initialPresence);
+      if (!repo.isDemo) {
+        repo.sendPresence(myStatus);
+        unawaited(repo.sendHeartbeat(myStatus).catchError((_) {}));
+        _heartbeatTimer?.cancel();
+        _heartbeatTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+          if (gen != _generation || !ref.mounted) return;
+          final st = ref.read(settingsControllerProvider).presenceStatus;
+          unawaited(repo.sendHeartbeat(st).catchError((_) {}));
+        });
+      }
+      unawaited(_refreshPresence(serverId: initialServerId, gen: gen));
 
       if (initialChannelId != null) {
         await loadMessages(initialChannelId);
@@ -230,6 +274,41 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (serverId != null) {
       unawaited(_hydrateServerProfiles(serverId, _generation));
     }
+    unawaited(_refreshPresence(serverId: serverId, gen: _generation));
+  }
+
+  Future<void> _refreshPresence({
+    required String? serverId,
+    required int gen,
+  }) async {
+    final repo = _repo;
+    if (repo == null || gen != _generation) return;
+
+    final extra = <String>{};
+    for (final dm in state.dmChannels) {
+      extra.addAll(dm.memberIds);
+    }
+    if (serverId != null) {
+      extra.addAll((state.membersByServer[serverId] ?? const <String>[]).take(300));
+    }
+    extra.remove(state.currentUserId);
+    final extraList = extra.take(500).toList();
+    repo.askPresence(ids: extraList, serverId: serverId);
+
+    try {
+      final onlineMap = await repo.fetchWhoOnline(
+        serverId: serverId,
+        extraIds: extraList,
+      );
+      if (gen != _generation || onlineMap.isEmpty) return;
+      final next = Map<String, String>.from(state.presenceByUser)
+        ..addAll(onlineMap);
+      final selfPref = ref.read(settingsControllerProvider).presenceStatus;
+      next[state.currentUserId] = selfPref == 'invisible' ? 'off' : selfPref;
+      state = state.copyWith(presenceByUser: next);
+    } on Object {
+      // Non-fatal presence refresh.
+    }
   }
 
   Future<void> _hydrateServerProfiles(String serverId, int gen) async {
@@ -244,6 +323,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     try {
       final fetched = await repo.fetchProfiles(missing);
       if (gen != _generation || fetched.isEmpty) return;
+      unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
       final profiles = Map<String, YapinProfile>.from(state.profiles);
       for (final profile in fetched) {
         profiles[profile.id] = profile;
@@ -826,6 +906,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final status = (row['st'] ?? row['status'] ?? 'off').toString();
       if (uid.isNotEmpty) {
         next[uid] = status;
+      }
+    }
+    if (event.full && !next.containsKey(state.currentUserId)) {
+      final prevSelf = state.presenceByUser[state.currentUserId];
+      if (prevSelf != null) {
+        next[state.currentUserId] = prevSelf;
       }
     }
     state = state.copyWith(presenceByUser: next);
