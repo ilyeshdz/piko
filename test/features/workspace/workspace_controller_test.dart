@@ -20,6 +20,7 @@ import 'package:piko/core/models/media_picker.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
 import 'package:piko/core/models/server_event.dart';
+import 'package:piko/core/models/server_onboarding.dart';
 import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/platform/native_media_bridge.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
@@ -28,6 +29,15 @@ import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 
 class _FakeWorkspaceRepo implements WorkspaceRepository {
+  @override
+  Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async =>
+      const YapinOnboardingConfig();
+  @override
+  Future<void> saveServerOnboarding(
+    String serverId,
+    YapinOnboardingConfig config,
+  ) async {}
+
   @override
   Future<List<YapinServerEvent>> fetchServerEvents(String serverId) async => [];
   @override

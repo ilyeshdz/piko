@@ -13,6 +13,7 @@ import '../models/media_picker.dart';
 import '../models/profile.dart';
 import '../models/server.dart';
 import '../models/server_event.dart';
+import '../models/server_onboarding.dart';
 import '../models/server_template.dart';
 import '../network/yapin_http_client.dart';
 import '../realtime/realtime_models.dart';
@@ -168,6 +169,11 @@ abstract class WorkspaceRepository {
   Future<void> deleteRole(String roleId);
   Future<void> reorderRoles(String serverId, List<String> roleIds);
   Future<void> setEveryonePerms(String serverId, Map<String, dynamic> perms);
+  Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId);
+  Future<void> saveServerOnboarding(
+    String serverId,
+    YapinOnboardingConfig config,
+  );
   Future<List<YapinServerEvent>> fetchServerEvents(String serverId);
   Future<YapinServerEvent> saveServerEvent(
     String serverId,
@@ -1099,6 +1105,29 @@ class LiveYapinRepository implements WorkspaceRepository {
     await httpClient.rpc(
       'set_everyone_perms',
       params: <String, dynamic>{'sid': serverId, 'p': perms},
+    );
+  }
+
+  @override
+  Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async {
+    final raw = await httpClient.rpc(
+      'get_onboarding',
+      params: {'sid': serverId},
+    );
+    if (raw is! Map) {
+      throw const FormatException('Invalid onboarding configuration');
+    }
+    return YapinOnboardingConfig.fromJson(Map<String, dynamic>.from(raw));
+  }
+
+  @override
+  Future<void> saveServerOnboarding(
+    String serverId,
+    YapinOnboardingConfig config,
+  ) async {
+    await httpClient.rpc(
+      'save_onboarding',
+      params: {'sid': serverId, 'cfg': config.toJson()},
     );
   }
 
@@ -2282,6 +2311,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   final Map<String, List<YapinInteractionReply>> _interactionReplies =
       <String, List<YapinInteractionReply>>{};
   final Map<String, Map<String, dynamic>> _serverEvents = {};
+  final Map<String, Map<String, dynamic>> _serverOnboarding = {};
   final Map<String, List<YapinServerBan>> _bans =
       <String, List<YapinServerBan>>{};
   final Map<String, List<YapinServerTimeout>> _timeouts =
@@ -3626,6 +3656,20 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     Map<String, dynamic> perms,
   ) async {
     _recordAudit(serverId, 'everyone_perms_update');
+  }
+
+  @override
+  Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async =>
+      YapinOnboardingConfig.fromJson(
+        _serverOnboarding[serverId] ?? const <String, dynamic>{},
+      );
+
+  @override
+  Future<void> saveServerOnboarding(
+    String serverId,
+    YapinOnboardingConfig config,
+  ) async {
+    _serverOnboarding[serverId] = config.toJson();
   }
 
   @override

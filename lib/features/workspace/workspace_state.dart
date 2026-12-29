@@ -523,6 +523,36 @@ class WorkspaceState {
         role.position;
   }
 
+  bool canAssignOnboardingRole(String serverId, YapinRole role) {
+    if (!canManageRole(serverId, role) ||
+        !role.isManualRole ||
+        role.manageServer ||
+        role.manageMessages) {
+      return false;
+    }
+    final basic = <String>{...perms.basicPerms, 'view_channel'};
+    if (role.perms.entries.any(
+      (entry) =>
+          !basic.contains(entry.key) && entry.value.toString() != 'false',
+    )) {
+      return false;
+    }
+    const moderatorOverrides = <String>{
+      'manage_messages',
+      'mention_everyone',
+      'manage_channels',
+      'manage_roles',
+      'manage_threads',
+    };
+    return !(channelOverridesByServer[serverId] ??
+            const <YapinChannelOverride>[])
+        .any(
+          (override) =>
+              override.roleId == role.id &&
+              override.allow.any(moderatorOverrides.contains),
+        );
+  }
+
   bool outranksMember(String serverId, String targetUserId) {
     final server = _serverById(serverId);
     if (server == null) return false;

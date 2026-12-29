@@ -10,9 +10,11 @@ import '../../../ui/piko_ui.dart';
 import '../workspace_controller.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
+import 'server_onboarding_panel.dart';
 
 enum ServerSettingsTab {
   overview('Overview', LucideIcons.slidersHorizontal),
+  onboarding('Onboarding', LucideIcons.listChecks),
   roles('Roles', LucideIcons.shield),
   members('Members', LucideIcons.users),
   invites('Invites', LucideIcons.link),
@@ -68,6 +70,8 @@ class ServerSettingsDialog extends ConsumerStatefulWidget {
 
 class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   final _navSearchController = TextEditingController();
+  final _onboardingKey = GlobalKey<ServerOnboardingPanelState>();
+  bool _confirmingOnboarding = false;
   late final TextEditingController _nameController;
   late final TextEditingController _descController;
   final _memberSearchController = TextEditingController();
@@ -160,6 +164,11 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
 
     return <ServerSettingsTab>[
       if (canManageServer) ServerSettingsTab.overview,
+      if (canManageServer &&
+          canManageRoles &&
+          (state.isDemo ||
+              state.isFeatureFlagEnabled('server_onboarding', serverId: sid)))
+        ServerSettingsTab.onboarding,
       if (canManageRoles) ServerSettingsTab.roles,
       if (canManageRoles || canKick || canBan || canTimeout || canNick)
         ServerSettingsTab.members,
@@ -204,15 +213,58 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           _loadingAudit = false;
         });
       case ServerSettingsTab.overview:
+      case ServerSettingsTab.onboarding:
       case ServerSettingsTab.roles:
       case ServerSettingsTab.members:
         break;
     }
   }
 
-  void _selectTab(ServerSettingsTab tab) {
+  Future<bool> _confirmLeaveOnboarding() async {
+    if (_activeTab != ServerSettingsTab.onboarding ||
+        _onboardingKey.currentState?.hasChanges != true) {
+      return true;
+    }
+    if (_onboardingKey.currentState?.saving == true || _confirmingOnboarding) {
+      return false;
+    }
+    _confirmingOnboarding = true;
+    final discard = await showPikoDialog<bool>(
+      context: context,
+      barrierLabel: 'Discard onboarding changes',
+      builder: (dialogContext) => PikoDialog(
+        title: 'Discard unsaved changes?',
+        content: const Text('Your onboarding changes have not been saved.'),
+        actions: [
+          PikoButton(
+            label: 'Cancel',
+            variant: PikoButtonVariant.secondary,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          PikoButton(
+            label: 'Discard',
+            variant: PikoButtonVariant.danger,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    _confirmingOnboarding = false;
+    return mounted && discard == true;
+  }
+
+  Future<void> _selectTab(ServerSettingsTab tab) async {
+    if (_activeTab == tab) return;
+    if (!await _confirmLeaveOnboarding()) return;
+    if (!mounted) return;
     setState(() => _activeTab = tab);
-    _loadTabData(tab);
+    await _loadTabData(tab);
+  }
+
+  Future<void> _closeSettings() async {
+    if (!await _confirmLeaveOnboarding()) return;
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   void _selectRole(YapinRole? role) {
@@ -552,7 +604,12 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             ? allowedTabs.first
             : ServerSettingsTab.overview);
 
-    return PikoModalFrame(
+    return PopScope<Object?>(
+      canPop: currentTab != ServerSettingsTab.onboarding,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSettings();
+      },
+      child: PikoModalFrame(
       maxWidth: 920,
       maxHeight: 640,
       child: Row(
@@ -640,7 +697,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                         tooltip: 'Close',
                         shortcuts: const <String>['Esc'],
                         tooltipDirection: PikoTooltipDirection.bottom,
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: _closeSettings,
                       ),
                     ],
                   ),
@@ -662,6 +719,10 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                 child: switch (currentTab) {
                                   ServerSettingsTab.overview => _buildOverview(
                                     colors,
+                                  ),
+                                  ServerSettingsTab.onboarding => ServerOnboardingPanel(
+                                    key: _onboardingKey,
+                                    server: server,
                                   ),
                                   ServerSettingsTab.roles =>
                                     const SizedBox.shrink(),
@@ -697,6 +758,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

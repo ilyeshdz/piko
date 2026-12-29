@@ -14,6 +14,7 @@ import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
 import '../../core/models/server_event.dart';
+import '../../core/models/server_onboarding.dart';
 import '../../core/models/server_template.dart';
 import '../../core/network/yapin_http_client.dart';
 import '../../core/platform/native_media_bridge.dart';
@@ -994,6 +995,74 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       if (!ref.mounted) return;
       state = state.copyWith(noticeMessage: 'Could not leave server: $err');
     }
+  }
+
+  bool _canManageOnboarding(String serverId) =>
+      state.hasPermission(serverId, 'manage_server') &&
+      state.hasPermission(serverId, 'manage_roles');
+
+  Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async {
+    if (!_canManageOnboarding(serverId)) {
+      throw StateError('Missing permission to manage onboarding');
+    }
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected');
+    return repo.fetchServerOnboarding(serverId);
+  }
+
+  Future<void> saveServerOnboarding(
+    String serverId,
+    YapinOnboardingConfig config,
+  ) async {
+    if (!_canManageOnboarding(serverId)) {
+      throw StateError('Missing permission to manage onboarding');
+    }
+    if (config.questions.length > 5) {
+      throw const FormatException('Up to five questions are allowed.');
+    }
+    final channelId = config.defaultChannelId;
+    if (channelId != null &&
+        !state.channels.any(
+          (channel) =>
+              channel.id == channelId &&
+              channel.serverId == serverId &&
+              channel.kind == 'text' &&
+              !channel.isTicket,
+        )) {
+      throw const FormatException('Choose an available text channel.');
+    }
+    final roles = state.rolesByServer[serverId] ?? const <YapinRole>[];
+    for (final question in config.questions) {
+      if (question.title.trim().isEmpty ||
+          question.title.trim().length > 100 ||
+          question.answers.isEmpty ||
+          question.answers.length > 10) {
+        throw const FormatException(
+          'Each question needs a title and one to ten answers.',
+        );
+      }
+      for (final answer in question.answers) {
+        if (answer.label.trim().isEmpty ||
+            answer.label.trim().length > 60 ||
+            answer.roleIds.length > 5 ||
+            answer.roleIds.toSet().length != answer.roleIds.length) {
+          throw const FormatException(
+            'Check answer labels and the five-role limit.',
+          );
+        }
+        for (final roleId in answer.roleIds) {
+          final role = roles.where((role) => role.id == roleId).firstOrNull;
+          if (role == null || !state.canAssignOnboardingRole(serverId, role)) {
+            throw const FormatException(
+              'An answer contains a role that cannot be assigned through onboarding.',
+            );
+          }
+        }
+      }
+    }
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected');
+    await repo.saveServerOnboarding(serverId, config);
   }
 
   Future<List<YapinServerEvent>> fetchServerEvents(String serverId) async {
