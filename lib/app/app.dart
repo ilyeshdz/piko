@@ -5,6 +5,7 @@ import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/settings/settings_controller.dart';
 import '../features/startup/alpha_notice_gate.dart';
+import '../features/updates/update_widgets.dart';
 import '../features/workspace/widgets/workspace_shell.dart';
 import '../features/workspace/widgets/message_formatters.dart';
 import '../ui/piko_ui.dart';
@@ -32,8 +33,12 @@ class PikoApp extends ConsumerWidget {
           fontFamily: settings.fontFamily,
           highContrast: settings.highContrast,
         ),
-        home: AlphaNoticeGate(
-          child: auth.isSignedIn ? const WorkspaceShell() : const LoginScreen(),
+        home: PikoUpdateGate(
+          child: AlphaNoticeGate(
+            child: auth.isSignedIn
+                ? const WorkspaceShell()
+                : const LoginScreen(),
+          ),
         ),
       ),
     );

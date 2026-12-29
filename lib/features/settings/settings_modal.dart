@@ -13,6 +13,7 @@ import '../../core/network/yapin_media_url.dart';
 import '../../core/platform/native_media_bridge.dart';
 import '../../ui/piko_ui.dart';
 import '../auth/auth_controller.dart';
+import '../updates/update_controller.dart';
 import '../workspace/widgets/message_formatters.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
@@ -26,6 +27,7 @@ enum SettingsTab {
   appearance('Appearance', LucideIcons.brush),
   chat('Chat', LucideIcons.messageCircle),
   keybinds('Keybinds', LucideIcons.keyboard),
+  updates('Updates', LucideIcons.refreshCw),
   advanced('Advanced', LucideIcons.slidersHorizontal);
 
   const SettingsTab(this.label, this.icon);
@@ -280,6 +282,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               SettingsTab.appearance,
               SettingsTab.chat,
               SettingsTab.keybinds,
+              SettingsTab.updates,
               SettingsTab.advanced,
             ]
             .where(
@@ -383,6 +386,17 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                       ],
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                    child: Text(
+                      ref.watch(updateControllerProvider).currentBuild.displayVersion,
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -475,6 +489,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
       SettingsTab.keybinds => _buildKeybindsTab(context),
+      SettingsTab.updates => _buildUpdatesTab(context),
       SettingsTab.advanced => _buildAdvancedTab(context),
     };
   }
@@ -1074,6 +1089,162 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildUpdatesTab(BuildContext context) {
+    final update = ref.watch(updateControllerProvider);
+    final updateCtrl = ref.read(updateControllerProvider.notifier);
+    final settings = ref.watch(settingsControllerProvider);
+    final colors = context.pikoColors;
+    final canInstall =
+        update.eligibility.canInstallInPlace &&
+        update.latestRelease?.assetFor(update.platform) != null;
+
+    final statusText = switch (update.phase) {
+      UpdatePhase.idle => 'Not checked yet this session',
+      UpdatePhase.checking => 'Checking for updates…',
+      UpdatePhase.upToDate => "You're up to date",
+      UpdatePhase.available =>
+        'Update available: ${update.latestRelease?.displayTitle ?? ''}',
+      UpdatePhase.downloading =>
+        'Downloading ${update.latestRelease?.displayTitle ?? 'update'}… ${(update.downloadProgress * 100).round()}%',
+      UpdatePhase.verifying => 'Verifying checksum and extracting…',
+      UpdatePhase.readyToInstall =>
+        '${update.latestRelease?.displayTitle ?? 'Update'} is ready to install',
+      UpdatePhase.installing => 'Restarting Piko…',
+      UpdatePhase.error => update.errorMessage ?? 'Update check failed',
+    };
+
+    String formatLastChecked(DateTime? dt) {
+      if (dt == null) return 'Never';
+      final local = dt.toLocal();
+      final hh = local.hour.toString().padLeft(2, '0');
+      final mm = local.minute.toString().padLeft(2, '0');
+      return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')} $hh:$mm';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _InfoCard(
+          rows: <Widget>[
+            const _InfoRow(label: 'Release channel', value: 'Alpha'),
+            _InfoRow(
+              label: 'Installed version',
+              value: update.currentBuild.fullVersionLabel,
+              monospace: true,
+            ),
+            _InfoRow(
+              label: 'Last checked',
+              value: formatLastChecked(update.lastCheckedAt),
+            ),
+            _InfoRow(label: 'Status', value: statusText),
+          ],
+        ),
+        if (update.errorMessage != null) ...<Widget>[
+          const SizedBox(height: 12),
+          PikoBanner(
+            message: update.errorMessage!,
+            variant: PikoBannerVariant.danger,
+          ),
+        ],
+        if (!update.eligibility.canInstallInPlace &&
+            update.eligibility.reason != null) ...<Widget>[
+          const SizedBox(height: 12),
+          PikoBanner(
+            message: update.eligibility.reason!,
+            variant: PikoBannerVariant.info,
+          ),
+        ],
+        if (update.phase == UpdatePhase.downloading ||
+            update.phase == UpdatePhase.verifying) ...<Widget>[
+          const SizedBox(height: 14),
+          PikoProgressBar(value: update.downloadProgress),
+        ],
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            PikoButton(
+              label: 'Check for updates',
+              icon: LucideIcons.refreshCw,
+              loading: update.phase == UpdatePhase.checking,
+              onPressed: update.isBusy
+                  ? null
+                  : () => updateCtrl.checkForUpdates(
+                      manual: true,
+                      autoDownload: true,
+                    ),
+            ),
+            if (update.phase == UpdatePhase.readyToInstall)
+              PikoButton(
+                label: 'Restart & update',
+                onPressed: updateCtrl.installAndRestart,
+              )
+            else if (update.phase == UpdatePhase.downloading)
+              PikoButton(
+                label: 'Cancel',
+                variant: PikoButtonVariant.secondary,
+                onPressed: updateCtrl.cancelDownload,
+              )
+            else if (update.hasUpdateAvailable && canInstall)
+              PikoButton(
+                label: 'Download & install',
+                variant: PikoButtonVariant.secondary,
+                onPressed: updateCtrl.downloadAndStageUpdate,
+              )
+            else if (update.hasUpdateAvailable)
+              PikoButton(
+                label: 'Open download',
+                variant: PikoButtonVariant.secondary,
+                onPressed: updateCtrl.openReleasePage,
+              ),
+            PikoButton(
+              label: 'Releases',
+              variant: PikoButtonVariant.ghost,
+              onPressed: updateCtrl.openReleasePage,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        PikoSettingTile(
+          title: 'Automatic updates on launch',
+          description:
+              'Check for newer alpha builds and download them automatically whenever Piko opens.',
+          trailing: PikoSwitch(
+            value: settings.autoUpdateOnLaunch,
+            onChanged: (_) => ref
+                .read(settingsControllerProvider.notifier)
+                .toggleAutoUpdateOnLaunch(),
+          ),
+        ),
+        if (update.latestRelease?.changes.isNotEmpty == true) ...<Widget>[
+          const SizedBox(height: 18),
+          Text(
+            "What's changed in ${update.latestRelease!.displayTitle}",
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final item in update.latestRelease!.changes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '• $item',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
+            ),
+        ],
+      ],
     );
   }
 

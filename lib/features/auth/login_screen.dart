@@ -6,6 +6,7 @@ import '../../core/platform/window_bridge.dart';
 import '../../ui/piko_ui.dart';
 import '../auth/auth_controller.dart';
 import '../settings/settings_controller.dart';
+import '../updates/update_widgets.dart';
 
 class LoginScreen extends ConsumerWidget {
   const LoginScreen({super.key});
@@ -39,9 +40,11 @@ class LoginScreen extends ConsumerWidget {
         children: <Widget>[
           PikoWindowTitleBar(
             title: 'Piko',
+            trailing: const PikoUpdateTitlebarAction(),
             onStartDragging: windowBridge.startDragging,
             onDoubleTapZoom: windowBridge.zoom,
           ),
+          const PikoUpdateBar(),
           Expanded(
             child: Stack(
               children: <Widget>[

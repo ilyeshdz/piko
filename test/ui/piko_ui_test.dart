@@ -750,4 +750,20 @@ void main() {
       expect(checked, isTrue);
     },
   );
+
+  testWidgets('PikoWindowTitleBar renders optional trailing widget before title', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const PikoWindowTitleBar(
+          title: 'Piko',
+          trailing: Text('Update'),
+        ),
+      ),
+    );
+    final trailingRect = tester.getRect(find.text('Update'));
+    final titleRect = tester.getRect(find.text('Piko'));
+    expect(trailingRect.right, lessThan(titleRect.left));
+  });
 }

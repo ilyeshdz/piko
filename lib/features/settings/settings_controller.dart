@@ -32,6 +32,7 @@ class PikoSettingsState {
     this.showCustomNameStyles = true,
     this.showNameTextEffects = true,
     this.reduceMotion = false,
+    this.autoUpdateOnLaunch = true,
     this.keybindOverrides = const <String, int>{},
   });
 
@@ -58,6 +59,7 @@ class PikoSettingsState {
   final bool showCustomNameStyles;
   final bool showNameTextEffects;
   final bool reduceMotion;
+  final bool autoUpdateOnLaunch;
   final Map<String, int> keybindOverrides;
 
   PikoCosmeticsConfig get cosmeticsConfig => PikoCosmeticsConfig(
@@ -94,6 +96,7 @@ class PikoSettingsState {
     bool? showCustomNameStyles,
     bool? showNameTextEffects,
     bool? reduceMotion,
+    bool? autoUpdateOnLaunch,
     Map<String, int>? keybindOverrides,
   }) {
     return PikoSettingsState(
@@ -123,6 +126,7 @@ class PikoSettingsState {
       showCustomNameStyles: showCustomNameStyles ?? this.showCustomNameStyles,
       showNameTextEffects: showNameTextEffects ?? this.showNameTextEffects,
       reduceMotion: reduceMotion ?? this.reduceMotion,
+      autoUpdateOnLaunch: autoUpdateOnLaunch ?? this.autoUpdateOnLaunch,
       keybindOverrides: keybindOverrides ?? this.keybindOverrides,
     );
   }
@@ -158,6 +162,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kShowNameTextEffects =
       'piko.settings.showNameTextEffects';
   static const String _kReduceMotion = 'piko.settings.reduceMotion';
+  static const String _kAutoUpdateOnLaunch =
+      'piko.settings.autoUpdateOnLaunch';
   static const String _kKeybinds = 'piko.settings.keybinds';
 
   SharedPreferences? _prefs;
@@ -215,6 +221,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
         showNameTextEffects:
             prefs.getBool(_kShowNameTextEffects) ?? state.showNameTextEffects,
         reduceMotion: prefs.getBool(_kReduceMotion) ?? state.reduceMotion,
+        autoUpdateOnLaunch:
+            prefs.getBool(_kAutoUpdateOnLaunch) ?? state.autoUpdateOnLaunch,
         keybindOverrides: _readKeybindOverrides(prefs.getString(_kKeybinds)),
       );
     } on Object {
@@ -388,6 +396,12 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.reduceMotion;
     state = state.copyWith(reduceMotion: next);
     _save((p) => p.setBool(_kReduceMotion, next));
+  }
+
+  void toggleAutoUpdateOnLaunch() {
+    final next = !state.autoUpdateOnLaunch;
+    state = state.copyWith(autoUpdateOnLaunch: next);
+    _save((p) => p.setBool(_kAutoUpdateOnLaunch, next));
   }
 
   Map<String, int> _readKeybindOverrides(String? encoded) {

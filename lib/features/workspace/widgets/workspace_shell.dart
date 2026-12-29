@@ -16,6 +16,7 @@ import '../../../ui/piko_ui.dart';
 import '../../auth/auth_controller.dart';
 import '../../settings/settings_controller.dart';
 import '../../settings/settings_modal.dart';
+import '../../updates/update_widgets.dart';
 import '../workspace_controller.dart';
 import '../workspace_state.dart';
 import 'channel_sidebar.dart';
@@ -991,9 +992,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         children: <Widget>[
           PikoWindowTitleBar(
             title: 'Piko',
+            trailing: const PikoUpdateTitlebarAction(),
             onStartDragging: windowBridge.startDragging,
             onDoubleTapZoom: windowBridge.zoom,
           ),
+          const PikoUpdateBar(),
           Expanded(child: body),
         ],
       ),

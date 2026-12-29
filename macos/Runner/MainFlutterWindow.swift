@@ -54,6 +54,11 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       case "zoom":
         self.performZoom(nil)
         result(nil)
+      case "quitApp":
+        result(nil)
+        DispatchQueue.main.async {
+          NSApp.terminate(nil)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -87,6 +92,10 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   @IBAction func openPikoSettings(_ sender: Any?) {
     windowChannel?.invokeMethod("openSettings", arguments: nil)
+  }
+
+  @IBAction func checkForUpdates(_ sender: Any?) {
+    windowChannel?.invokeMethod("checkForUpdates", arguments: nil)
   }
 
   override func close() {

@@ -12,12 +12,14 @@ class PikoWindowTitleBar extends StatelessWidget {
     super.key,
     this.title = 'Piko',
     this.center,
+    this.trailing,
     this.onStartDragging,
     this.onDoubleTapZoom,
   });
 
   final String title;
   final Widget? center;
+  final Widget? trailing;
   final VoidCallback? onStartDragging;
   final VoidCallback? onDoubleTapZoom;
 
@@ -45,6 +47,10 @@ class PikoWindowTitleBar extends StatelessWidget {
             Expanded(
               child: center ?? const SizedBox.shrink(),
             ),
+            if (trailing != null) ...<Widget>[
+              trailing!,
+              const SizedBox(width: 8),
+            ],
             Text(
               title,
               style: TextStyle(

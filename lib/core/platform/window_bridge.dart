@@ -15,12 +15,18 @@ class WindowBridge {
   final MethodChannel _channel;
   final StreamController<void> _openSettingsController =
       StreamController<void>.broadcast();
+  final StreamController<void> _checkForUpdatesController =
+      StreamController<void>.broadcast();
 
   Stream<void> get onOpenSettings => _openSettingsController.stream;
+  Stream<void> get onCheckForUpdates => _checkForUpdatesController.stream;
 
   Future<void> _handleIncomingCall(MethodCall call) async {
     if (call.method == 'openSettings' && !_openSettingsController.isClosed) {
       _openSettingsController.add(null);
+    } else if (call.method == 'checkForUpdates' &&
+        !_checkForUpdatesController.isClosed) {
+      _checkForUpdatesController.add(null);
     }
   }
 
@@ -44,9 +50,21 @@ class WindowBridge {
     }
   }
 
+  Future<bool> quitApp() async {
+    try {
+      await _channel.invokeMethod<void>('quitApp');
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   void dispose() {
     _channel.setMethodCallHandler(null);
     _openSettingsController.close();
+    _checkForUpdatesController.close();
   }
 }
 

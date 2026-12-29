@@ -76,7 +76,7 @@ class _AlphaNoticeDialog extends StatelessWidget {
       scrollable: false,
       backgroundColor: colors.chatBg,
       content: Text(
-        'This is an early build and may contain a lot of bugs or unfinished features. Things may not always work as expected.',
+        'This is an early alpha build, so expect bugs and unfinished features. Piko checks for newer alpha builds on launch and updates automatically so you can follow its progress.',
         style: TextStyle(
           color: colors.textSecondary,
           fontSize: 14,
