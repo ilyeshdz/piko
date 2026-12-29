@@ -9,6 +9,7 @@ export 'piko_cosmetics_scope.dart';
 export 'piko_dialog.dart';
 export 'piko_dropdown.dart';
 export 'piko_icon_button.dart';
+export 'piko_image_cache.dart';
 export 'piko_input.dart';
 export 'piko_logo.dart';
 export 'piko_media_image.dart';

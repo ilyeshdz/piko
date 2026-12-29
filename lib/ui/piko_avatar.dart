@@ -4,9 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/network/yapin_media_url.dart';
 import 'piko_cosmetics_scope.dart';
+import 'piko_image_cache.dart';
 import 'tokens.dart';
 
-/// Circular desktop avatar with initials fallback, optional resized network
+/// Circular desktop avatar with initials fallback, bucketed resized network
 /// image, thick card cutout ring, presence dot, and real Yapin `avatar_deco`
 /// SVG/PNG asset rendering.
 class PikoAvatar extends StatelessWidget {
@@ -22,6 +23,7 @@ class PikoAvatar extends StatelessWidget {
     this.showRing = false,
     this.decoration,
     this.ignoreCosmeticsScope = false,
+    this.opacity = 1.0,
   });
 
   final String initials;
@@ -39,38 +41,34 @@ class PikoAvatar extends StatelessWidget {
   /// - built-in SVG asset slug (`flames`, `crown`, `halo`, `horns`, `cat`, `wings`, `headphones`, `laurel`, `snow`, `hearts`, `stars`, `lightning`)
   final String? decoration;
   final bool ignoreCosmeticsScope;
+  final double opacity;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final clampedOpacity = opacity.clamp(0.0, 1.0);
+    final imageOpacity = clampedOpacity < 1.0
+        ? AlwaysStoppedAnimation<double>(clampedOpacity)
+        : null;
     final accent = tint ?? colors.accent;
     final ring = cutoutColor ?? colors.sidebarBg;
     final outerSize = radius * 2 + (showRing ? 8 : 0);
     final dotSize = (radius * 0.62).clamp(8.0, 18.0);
-    final decodePx = (radius * 4).round().clamp(32, 384);
+    final decodePx = PikoImageCache.avatarBucket(radius);
     final initialsWidget = Container(
       width: radius * 2,
       height: radius * 2,
-      color: accent.withValues(alpha: 0.24),
+      color: accent.withValues(alpha: 0.24 * clampedOpacity),
       alignment: Alignment.center,
       child: Text(
         initials,
         style: TextStyle(
-          color: accent,
+          color: accent.withValues(alpha: accent.a * clampedOpacity),
           fontSize: radius * 0.72,
           fontWeight: FontWeight.w700,
         ),
       ),
     );
-    final isGifAvatar =
-        imageUrl != null &&
-        imageUrl!
-            .toLowerCase()
-            .split('?')
-            .first
-            .split('#')
-            .first
-            .endsWith('.gif');
 
     final avatar = ClipOval(
       child: SizedBox(
@@ -78,23 +76,30 @@ class PikoAvatar extends StatelessWidget {
         height: radius * 2,
         child: imageProvider != null
             ? Image(
-                image: ResizeImage.resizeIfNeeded(
-                  decodePx,
-                  decodePx,
+                image: PikoImageCache.boundedProvider(
                   imageProvider!,
+                  maxWidth: decodePx,
+                  maxHeight: decodePx,
                 ),
                 width: radius * 2,
                 height: radius * 2,
                 fit: BoxFit.cover,
+                opacity: imageOpacity,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (_, _, _) => initialsWidget,
               )
             : imageUrl != null
-            ? Image.network(
-                imageUrl!,
+            ? Image(
+                image: PikoImageCache.boundedNetworkProvider(
+                  imageUrl!,
+                  maxWidth: decodePx,
+                  maxHeight: decodePx,
+                ),
                 width: radius * 2,
                 height: radius * 2,
                 fit: BoxFit.cover,
-                cacheWidth: isGifAvatar ? null : decodePx,
+                opacity: imageOpacity,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (_, _, _) => initialsWidget,
               )
             : initialsWidget,
@@ -115,7 +120,11 @@ class PikoAvatar extends StatelessWidget {
             child: CustomPaint(
               size: Size.square(fxSize),
               painter: _FxRingPainter(
-                colors: fxColors,
+                colors: clampedOpacity < 1.0
+                    ? fxColors
+                          .map((c) => c.withValues(alpha: c.a * clampedOpacity))
+                          .toList()
+                    : fxColors,
                 strokeWidth: radius >= 24 ? 2.6 : 1.8,
                 glowBlur: radius >= 24 ? 6 : 3,
               ),
@@ -124,17 +133,14 @@ class PikoAvatar extends StatelessWidget {
         }
       } else {
         final resolved = YapinMediaUrlBuilder.resolveAvatarDecoration(deco);
-        final fallbackIcon = _builtInFallbackOverlay(deco.toLowerCase(), ring);
+        final fallbackIcon = _builtInFallbackOverlay(
+          deco.toLowerCase(),
+          ring,
+          clampedOpacity,
+        );
         if (resolved != null) {
           final decoSize = outerSize * (deco.startsWith('c:') ? 1.24 : 1.28);
-          final decoDecodePx = (decoSize * 2).round().clamp(64, 384);
-          final isGifDeco = resolved.url
-              .toLowerCase()
-              .split('?')
-              .first
-              .split('#')
-              .first
-              .endsWith('.gif');
+          final decoDecodePx = PikoImageCache.avatarBucket(decoSize / 2);
           decoOverlay = IgnorePointer(
             child: OverflowBox(
               maxWidth: decoSize,
@@ -145,16 +151,27 @@ class PikoAvatar extends StatelessWidget {
                       width: decoSize,
                       height: decoSize,
                       fit: BoxFit.contain,
+                      colorFilter: clampedOpacity < 1.0
+                          ? ColorFilter.mode(
+                              Colors.white.withValues(alpha: clampedOpacity),
+                              BlendMode.modulate,
+                            )
+                          : null,
                       placeholderBuilder: (_) => const SizedBox.shrink(),
                       errorBuilder: (_, _, _) =>
                           fallbackIcon ?? const SizedBox.shrink(),
                     )
-                  : Image.network(
-                      resolved.url,
+                  : Image(
+                      image: PikoImageCache.boundedNetworkProvider(
+                        resolved.url,
+                        maxWidth: decoDecodePx,
+                        maxHeight: decoDecodePx,
+                      ),
                       width: decoSize,
                       height: decoSize,
-                      cacheWidth: isGifDeco ? null : decoDecodePx,
                       fit: BoxFit.contain,
+                      opacity: imageOpacity,
+                      filterQuality: FilterQuality.low,
                       errorBuilder: (_, _, _) =>
                           fallbackIcon ?? const SizedBox.shrink(),
                     ),
@@ -165,6 +182,10 @@ class PikoAvatar extends StatelessWidget {
         }
       }
     }
+
+    final dotColor = presenceStatus != null
+        ? colors.presenceColor(presenceStatus!)
+        : null;
 
     return SizedBox(
       width: outerSize,
@@ -184,7 +205,7 @@ class PikoAvatar extends StatelessWidget {
           else
             avatar,
           ?decoOverlay,
-          if (presenceStatus != null)
+          if (dotColor != null)
             Positioned(
               right: showRing ? 1 : -1,
               bottom: showRing ? 1 : -1,
@@ -192,7 +213,7 @@ class PikoAvatar extends StatelessWidget {
                 width: dotSize,
                 height: dotSize,
                 decoration: BoxDecoration(
-                  color: colors.presenceColor(presenceStatus),
+                  color: dotColor.withValues(alpha: dotColor.a * clampedOpacity),
                   shape: BoxShape.circle,
                   border: Border.all(color: ring, width: dotSize >= 14 ? 3 : 2),
                 ),
@@ -203,7 +224,11 @@ class PikoAvatar extends StatelessWidget {
     );
   }
 
-  Widget? _builtInFallbackOverlay(String name, Color ring) {
+  Widget? _builtInFallbackOverlay(
+    String name,
+    Color ring,
+    double clampedOpacity,
+  ) {
     final spec = _builtInDeco(name);
     if (spec == null) return null;
     return IgnorePointer(
@@ -217,7 +242,7 @@ class PikoAvatar extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: spec.color.withValues(alpha: 0.85),
+                color: spec.color.withValues(alpha: 0.85 * clampedOpacity),
                 width: radius >= 24 ? 2.5 : 1.6,
               ),
             ),
@@ -230,7 +255,7 @@ class PikoAvatar extends StatelessWidget {
               child: Icon(
                 spec.icon,
                 size: radius >= 24 ? 15 : 10,
-                color: spec.color,
+                color: spec.color.withValues(alpha: spec.color.a * clampedOpacity),
               ),
             ),
           ),

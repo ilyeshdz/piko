@@ -56,7 +56,8 @@ class PikoProfileEffect extends StatelessWidget {
       return PikoMediaImage(
         url: url,
         fit: BoxFit.fill,
-        cacheWidth: 600,
+        cacheWidth: 512,
+        cacheHeight: 512,
         errorWidget: fallback,
       );
     }

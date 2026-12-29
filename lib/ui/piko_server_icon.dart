@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'piko_image_cache.dart';
 import 'tokens.dart';
 
 /// Rounded square server icon with bounded image decoding and initials
@@ -31,7 +32,7 @@ class PikoServerIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final decodePx = (size * 2).round().clamp(32, 256);
+    final decodePx = PikoImageCache.quantize((size * 2).round(), min: 64, max: 256);
 
     final fallback = Center(
       child: Text(
@@ -62,13 +63,16 @@ class PikoServerIcon extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(innerRadius),
         child: imageUrl != null
-            ? Image.network(
-                imageUrl!,
+            ? Image(
+                image: PikoImageCache.boundedNetworkProvider(
+                  imageUrl!,
+                  maxWidth: decodePx,
+                  maxHeight: decodePx,
+                ),
                 width: size,
                 height: size,
-                cacheWidth: decodePx,
-                cacheHeight: decodePx,
                 fit: BoxFit.cover,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (_, _, _) => fallback,
               )
             : fallback,

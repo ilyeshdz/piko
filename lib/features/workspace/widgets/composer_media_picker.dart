@@ -231,6 +231,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
+    PikoImageCache.scheduleTrimKeepAlive();
     super.dispose();
   }
 
@@ -921,7 +922,8 @@ class _PickerTileState extends State<_PickerTile> {
                               url: widget.entry.imageUrl!,
                               width: isGif ? double.infinity : size,
                               height: isGif ? double.infinity : size,
-                              cacheWidth: isGif ? null : 192,
+                              cacheWidth: isGif ? 256 : 128,
+                              cacheHeight: isGif ? 256 : 128,
                               fit: BoxFit.contain,
                               errorWidget: Icon(
                                 LucideIcons.imageOff,
@@ -1026,10 +1028,11 @@ class _SuggestionTileState extends State<_SuggestionTile> {
             fit: StackFit.expand,
             children: <Widget>[
               if (widget.imageUrl != null)
-                Image.network(
-                  widget.imageUrl!,
+                PikoMediaImage(
+                  url: widget.imageUrl!,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  cacheWidth: 384,
+                  cacheHeight: 256,
                 ),
               DecoratedBox(
                 decoration: BoxDecoration(

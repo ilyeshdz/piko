@@ -132,8 +132,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   Future<void> _clearCache() async {
     await ref.read(pikoCacheStoreProvider).clearAll();
     if (!mounted) return;
-    PaintingBinding.instance.imageCache.clear();
-    PaintingBinding.instance.imageCache.clearLiveImages();
+    PikoImageCache.clearAll(includeLive: true);
     await _refreshCacheStats();
   }
 

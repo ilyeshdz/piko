@@ -41,7 +41,7 @@ class _ProfileBanner extends StatelessWidget {
   const _ProfileBanner({
     required this.profile,
     required this.height,
-    this.cacheWidth = 640,
+    this.cacheWidth = 512,
   });
 
   final YapinProfile profile;
@@ -92,10 +92,14 @@ class _ProfileBanner extends StatelessWidget {
               placeholderBuilder: (_) => fallback,
               errorBuilder: (_, _, _) => fallback,
             )
-          : Image.network(
-              bannerUrl,
-              cacheWidth: cacheWidth,
+          : Image(
+              image: PikoImageCache.boundedNetworkProvider(
+                bannerUrl,
+                maxWidth: cacheWidth,
+                maxHeight: 384,
+              ),
               fit: BoxFit.cover,
+              filterQuality: FilterQuality.low,
               alignment: Alignment(alignX, alignY),
               errorBuilder: (_, _, _) => fallback,
             ),
@@ -1190,7 +1194,7 @@ class _FullProfileModalState extends State<FullProfileModal> {
                     _ProfileBanner(
                       profile: profile,
                       height: 150,
-                      cacheWidth: 1160,
+                      cacheWidth: 768,
                     ),
                     Positioned(
                       top: 12,

@@ -270,7 +270,8 @@ class _DiscoverServerCard extends StatelessWidget {
                         width: double.infinity,
                         height: 150,
                         fit: BoxFit.cover,
-                        cacheWidth: 960,
+                        cacheWidth: 512,
+                        cacheHeight: 256,
                         errorWidget: DecoratedBox(
                           decoration: BoxDecoration(color: colors.activeItemBg),
                         ),

@@ -464,11 +464,16 @@ class _PikoRichTextState extends State<PikoRichText> {
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9),
-                    child: Image.network(
-                      url,
+                    child: Image(
+                      image: PikoImageCache.boundedNetworkProvider(
+                        url,
+                        maxWidth: 512,
+                        maxHeight: 384,
+                      ),
                       width: 280,
                       height: 158,
                       fit: BoxFit.cover,
+                      filterQuality: FilterQuality.low,
                       errorBuilder: (_, _, _) => Text(
                         url,
                         style: effectiveBase.copyWith(color: colors.link),

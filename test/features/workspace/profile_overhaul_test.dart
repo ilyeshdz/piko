@@ -280,9 +280,14 @@ void main() {
         img,
       ) {
         final provider = img.image;
-        return provider is NetworkImage &&
-            provider.url ==
-                'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif';
+        if (provider is! ResizeImage) return false;
+        final inner = provider.imageProvider;
+        return inner is NetworkImage &&
+            inner.url ==
+                'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif' &&
+            provider.policy == ResizeImagePolicy.fit &&
+            (provider.width ?? 9999) <= 384 &&
+            (provider.height ?? 9999) <= 128;
       }).toList();
       expect(animatedImages, hasLength(1));
       await gesture.removePointer();

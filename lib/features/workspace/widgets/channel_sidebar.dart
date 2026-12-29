@@ -756,10 +756,14 @@ class _ServerBannerHeader extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          Image.network(
-            bannerUrl,
-            cacheWidth: 520,
+          Image(
+            image: PikoImageCache.boundedNetworkProvider(
+              bannerUrl,
+              maxWidth: 512,
+              maxHeight: 256,
+            ),
             fit: BoxFit.cover,
+            filterQuality: FilterQuality.low,
             alignment: Alignment(alignX, alignY),
             errorBuilder: (_, _, _) => Container(color: colors.surfaceElevated),
           ),

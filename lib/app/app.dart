@@ -11,11 +11,42 @@ import '../features/workspace/widgets/message_formatters.dart';
 import '../ui/piko_ui.dart';
 import 'theme.dart';
 
-class PikoApp extends ConsumerWidget {
+class PikoApp extends ConsumerStatefulWidget {
   const PikoApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PikoApp> createState() => _PikoAppState();
+}
+
+class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
+  bool _paused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final shouldPause =
+        state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
+    if (shouldPause) {
+      PikoImageCache.trimKeepAlive();
+    }
+    if (shouldPause != _paused && mounted) {
+      setState(() => _paused = shouldPause);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final auth = ref.watch(authControllerProvider);
     final preset = settings.themePreset;
@@ -33,11 +64,14 @@ class PikoApp extends ConsumerWidget {
           fontFamily: settings.fontFamily,
           highContrast: settings.highContrast,
         ),
-        home: PikoUpdateGate(
-          child: AlphaNoticeGate(
-            child: auth.isSignedIn
-                ? const WorkspaceShell()
-                : const LoginScreen(),
+        home: TickerMode(
+          enabled: !_paused,
+          child: PikoUpdateGate(
+            child: AlphaNoticeGate(
+              child: auth.isSignedIn
+                  ? const WorkspaceShell()
+                  : const LoginScreen(),
+            ),
           ),
         ),
       ),

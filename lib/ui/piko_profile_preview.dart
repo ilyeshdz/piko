@@ -6,6 +6,7 @@ import '../core/network/yapin_media_url.dart';
 import 'piko_avatar.dart';
 import 'piko_badge.dart';
 import 'piko_icon_button.dart';
+import 'piko_image_cache.dart';
 import 'piko_media_image.dart';
 import 'piko_nameplate.dart';
 import 'piko_profile_effect.dart';
@@ -84,12 +85,13 @@ class PikoProfilePreview extends StatelessWidget {
                           onTap: onPickBanner,
                           child: bannerImageProvider != null
                               ? Image(
-                                  image: ResizeImage.resizeIfNeeded(
-                                    552,
-                                    null,
+                                  image: PikoImageCache.boundedProvider(
                                     bannerImageProvider!,
+                                    maxWidth: 512,
+                                    maxHeight: 256,
                                   ),
                                   fit: BoxFit.cover,
+                                  filterQuality: FilterQuality.low,
                                   errorBuilder: (_, _, _) =>
                                       const SizedBox.shrink(),
                                 )
@@ -98,7 +100,8 @@ class PikoProfilePreview extends StatelessWidget {
                                   url: bannerUrl,
                                   fit: BoxFit.cover,
                                   alignment: bannerAlignment,
-                                  cacheWidth: 600,
+                                  cacheWidth: 512,
+                                  cacheHeight: 256,
                                   errorWidget: const SizedBox.shrink(),
                                 )
                               : DecoratedBox(

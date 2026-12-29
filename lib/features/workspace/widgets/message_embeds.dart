@@ -1138,10 +1138,14 @@ class PikoInviteCardView extends StatelessWidget {
             if (bannerUrl != null)
               SizedBox(
                 height: 96,
-                child: Image.network(
-                  bannerUrl,
-                  cacheWidth: 840,
+                child: Image(
+                  image: PikoImageCache.boundedNetworkProvider(
+                    bannerUrl,
+                    maxWidth: 768,
+                    maxHeight: 256,
+                  ),
                   fit: BoxFit.cover,
+                  filterQuality: FilterQuality.low,
                   alignment: Alignment(
                     card.bannerX.clamp(-1.0, 1.0),
                     card.bannerY.clamp(-1.0, 1.0),
@@ -1308,37 +1312,50 @@ class PikoImagePreview extends StatelessWidget {
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.85),
       barrierLabel: 'Close image preview',
-      builder: (dlgCtx) => Stack(
-        children: <Widget>[
-          Positioned.fill(
-            child: GestureDetector(
-              onTap: () => Navigator.of(dlgCtx).pop(),
-              onSecondaryTapDown: (d) =>
-                  _openImageMenu(dlgCtx, d.globalPosition, inLightbox: true),
-              child: InteractiveViewer(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Image.network(imageUrl, fit: BoxFit.contain),
+      builder: (dlgCtx) {
+        final size = MediaQuery.sizeOf(dlgCtx);
+        final dpr = MediaQuery.devicePixelRatioOf(dlgCtx);
+        final maxW = (size.width * dpr).round().clamp(512, 1920);
+        final maxH = (size.height * dpr).round().clamp(512, 1440);
+        return Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => Navigator.of(dlgCtx).pop(),
+                onSecondaryTapDown: (d) =>
+                    _openImageMenu(dlgCtx, d.globalPosition, inLightbox: true),
+                child: InteractiveViewer(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Image(
+                        image: PikoImageCache.boundedNetworkProvider(
+                          imageUrl,
+                          maxWidth: maxW,
+                          maxHeight: maxH,
+                        ),
+                        fit: BoxFit.contain,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Positioned(
-            top: 20,
-            right: 20,
-            child: PikoIconButton(
-              icon: LucideIcons.x,
-              tooltip: 'Close',
-              shortcuts: const <String>['ESC'],
-              color: Colors.white,
-              tooltipDirection: PikoTooltipDirection.bottom,
-              onPressed: () => Navigator.of(dlgCtx).pop(),
+            Positioned(
+              top: 20,
+              right: 20,
+              child: PikoIconButton(
+                icon: LucideIcons.x,
+                tooltip: 'Close',
+                shortcuts: const <String>['ESC'],
+                color: Colors.white,
+                tooltipDirection: PikoTooltipDirection.bottom,
+                onPressed: () => Navigator.of(dlgCtx).pop(),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 
@@ -1394,10 +1411,14 @@ class PikoImagePreview extends StatelessWidget {
             borderRadius: BorderRadius.circular(PikoRadii.md),
             child: Container(
               color: colors.railBg,
-              child: Image.network(
-                imageUrl,
-                cacheWidth: 880,
+              child: Image(
+                image: PikoImageCache.boundedNetworkProvider(
+                  imageUrl,
+                  maxWidth: 768,
+                  maxHeight: 768,
+                ),
                 fit: BoxFit.contain,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (_, _, _) => Padding(
                   padding: const EdgeInsets.all(10),
                   child: Text(

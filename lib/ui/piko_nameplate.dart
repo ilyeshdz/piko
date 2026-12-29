@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/network/yapin_media_url.dart';
 import 'piko_cosmetics_scope.dart';
+import 'piko_image_cache.dart';
 import 'tokens.dart';
 
 const Map<String, List<Color>> _palettes = <String, List<Color>>{
@@ -155,11 +156,15 @@ class _PikoNameplateState extends State<PikoNameplate> {
                               errorBuilder: (_, _, _) =>
                                   const SizedBox.shrink(),
                             )
-                          : Image.network(
-                              stillUrl,
+                          : Image(
+                              image: PikoImageCache.boundedNetworkProvider(
+                                stillUrl,
+                                maxWidth: 384,
+                                maxHeight: 128,
+                              ),
                               fit: BoxFit.cover,
                               alignment: Alignment.centerRight,
-                              cacheWidth: 720,
+                              filterQuality: FilterQuality.low,
                               errorBuilder: (_, _, _) {
                                 if (animatedUrl != null) {
                                   _markStillFailed();
@@ -169,10 +174,15 @@ class _PikoNameplateState extends State<PikoNameplate> {
                             ),
                     if (animatedUrl != null &&
                         ((_hovered && !cosmetics.reduceMotion) || _stillFailed))
-                      Image.network(
-                        animatedUrl,
+                      Image(
+                        image: PikoImageCache.boundedNetworkProvider(
+                          animatedUrl,
+                          maxWidth: 384,
+                          maxHeight: 128,
+                        ),
                         fit: BoxFit.cover,
                         alignment: Alignment.centerRight,
+                        filterQuality: FilterQuality.low,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
                     DecoratedBox(
