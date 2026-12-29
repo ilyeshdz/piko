@@ -1227,6 +1227,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         noticeMessage: 'Nickname updated.',
       );
       return null;
+    } on YapinApiException catch (err) {
+      final message = err.statusCode == 403 || err.code == '42501'
+          ? 'You do not have permission to change this nickname.'
+          : err.message;
+      if (!ref.mounted) return message;
+      state = state.copyWith(noticeMessage: 'Nickname update failed: $message');
+      return message;
     } on Object catch (err) {
       if (!ref.mounted) return err.toString();
       state = state.copyWith(noticeMessage: 'Nickname update failed: $err');

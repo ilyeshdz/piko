@@ -1027,15 +1027,13 @@ class LiveYapinRepository implements WorkspaceRepository {
     String userId,
     String nickname,
   ) async {
-    final trimmed = nickname.trim();
-    await httpClient.restPatch(
-      'server_members',
-      queryParameters: <String, dynamic>{
-        'server_id': 'eq.$serverId',
-        'user_id': 'eq.$userId',
+    await httpClient.rpc(
+      'set_nickname',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'target': userId,
+        'nick': nickname.trim(),
       },
-      body: <String, dynamic>{'nickname': trimmed.isEmpty ? null : trimmed},
-      headers: const <String, String>{'Prefer': 'return=minimal'},
     );
   }
 
