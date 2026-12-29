@@ -100,6 +100,8 @@ class PikoEmbedCard extends StatelessWidget {
                                             embed.authorIconUrl!,
                                             width: 18,
                                             height: 18,
+                                            cacheWidth: 64,
+                                            cacheHeight: 64,
                                             fit: BoxFit.cover,
                                             errorBuilder: (_, _, _) =>
                                                 const SizedBox.shrink(),
@@ -229,6 +231,8 @@ class PikoEmbedCard extends StatelessWidget {
                                 embed.thumbnailUrl!,
                                 width: 68,
                                 height: 68,
+                                cacheWidth: 160,
+                                cacheHeight: 160,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, _, _) =>
                                     const SizedBox.shrink(),
@@ -253,6 +257,8 @@ class PikoEmbedCard extends StatelessWidget {
                                   embed.footerIconUrl!,
                                   width: 14,
                                   height: 14,
+                                  cacheWidth: 48,
+                                  cacheHeight: 48,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, _, _) =>
                                       const SizedBox.shrink(),
@@ -424,6 +430,8 @@ class PikoInviteCardView extends StatelessWidget {
                   child: iconUrl != null
                       ? Image.network(
                           iconUrl,
+                          cacheWidth: 128,
+                          cacheHeight: 128,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Center(
                             child: Text(
@@ -583,6 +591,7 @@ class PikoImagePreview extends StatelessWidget {
               color: colors.railBg,
               child: Image.network(
                 imageUrl,
+                cacheWidth: 880,
                 fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => Padding(
                   padding: const EdgeInsets.all(10),

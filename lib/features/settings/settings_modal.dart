@@ -99,6 +99,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Future<void> _clearCache() async {
     await ref.read(pikoCacheStoreProvider).clearAll();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
     await _refreshCacheStats();
   }
 
@@ -943,6 +945,13 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             _InfoRow(
               label: 'Cached custom emojis',
               value: stats == null ? '—' : '${stats.emojiCount}',
+              monospace: true,
+            ),
+            _InfoRow(
+              label: 'Decoded image cache (RAM)',
+              value: PikoCacheStats.formatBytes(
+                PaintingBinding.instance.imageCache.currentSizeBytes,
+              ),
               monospace: true,
             ),
             _InfoRow(

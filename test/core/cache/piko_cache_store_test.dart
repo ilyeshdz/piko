@@ -67,4 +67,23 @@ void main() {
     expect(stats.profileCount, 1);
     expect(stats.bytesOnDisk, 0);
   });
+
+  test('PikoCacheStore caps profiles and emojis to bounded sizes', () async {
+    final store = PikoCacheStore.inMemory();
+    await store.putProfileMaps(
+      List<Map<String, dynamic>>.generate(
+        PikoCacheStore.maxCachedProfiles + 25,
+        (i) => <String, dynamic>{'id': 'u-$i', 'username': 'user_$i'},
+      ),
+    );
+    await store.putEmojiMaps(
+      List<Map<String, dynamic>>.generate(
+        PikoCacheStore.maxCachedEmojis + 15,
+        (i) => <String, dynamic>{'id': 'e-$i', 'name': 'e$i', 'path': 'p/$i'},
+      ),
+    );
+    final stats = await store.getStats();
+    expect(stats.profileCount, PikoCacheStore.maxCachedProfiles);
+    expect(stats.emojiCount, PikoCacheStore.maxCachedEmojis);
+  });
 }

@@ -27,10 +27,12 @@ class _ProfileBanner extends StatelessWidget {
   const _ProfileBanner({
     required this.profile,
     required this.height,
+    this.cacheWidth = 640,
   });
 
   final YapinProfile profile;
   final double height;
+  final int cacheWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +65,7 @@ class _ProfileBanner extends StatelessWidget {
       width: double.infinity,
       child: Image.network(
         bannerUrl,
+        cacheWidth: cacheWidth,
         fit: BoxFit.cover,
         alignment: Alignment(alignX, alignY),
         errorBuilder: (_, _, _) => fallback,
@@ -1052,7 +1055,11 @@ class _FullProfileModalState extends State<FullProfileModal> {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: <Widget>[
-                    _ProfileBanner(profile: profile, height: 150),
+                    _ProfileBanner(
+                      profile: profile,
+                      height: 150,
+                      cacheWidth: 1160,
+                    ),
                     Positioned(
                       top: 12,
                       right: 12,

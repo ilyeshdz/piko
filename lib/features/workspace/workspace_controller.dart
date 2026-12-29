@@ -63,12 +63,15 @@ final workspaceControllerProvider =
 
 class WorkspaceController extends Notifier<WorkspaceState> {
   static const Uuid _uuid = Uuid();
+  static const int maxCachedChannels = 12;
+  static const int maxMessagesPerInactiveChannel = 120;
 
   WorkspaceRepository? _repo;
   StreamSubscription<RealtimeEvent>? _eventSub;
   StreamSubscription<RealtimeConnectionState>? _connSub;
   Timer? _heartbeatTimer;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
+  final List<String> _recentChannelIds = <String>[];
   int _generation = 0;
 
   @override
@@ -776,7 +779,54 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
     if (!state.messagesByChannel.containsKey(channelId)) {
       await loadMessages(channelId);
+    } else {
+      _touchAndPruneChannelCache(channelId);
     }
+  }
+
+  void _touchAndPruneChannelCache(String activeChannelId) {
+    _recentChannelIds
+      ..remove(activeChannelId)
+      ..add(activeChannelId);
+
+    final nextMessages =
+        Map<String, List<YapinMessage>>.from(state.messagesByChannel);
+    var changed = false;
+
+    while (_recentChannelIds.length > maxCachedChannels) {
+      final oldest = _recentChannelIds.removeAt(0);
+      if (oldest != activeChannelId && nextMessages.remove(oldest) != null) {
+        changed = true;
+      }
+    }
+
+    // Trim long scrollbacks on inactive channels to keep RAM flat.
+    for (final entry in nextMessages.entries.toList()) {
+      if (entry.key != activeChannelId &&
+          entry.value.length > maxMessagesPerInactiveChannel) {
+        nextMessages[entry.key] = entry.value.sublist(
+          entry.value.length - maxMessagesPerInactiveChannel,
+        );
+        changed = true;
+      }
+    }
+
+    if (!changed) return;
+
+    final aliveMessageIds = <String>{};
+    for (final list in nextMessages.values) {
+      for (final msg in list) {
+        aliveMessageIds.add(msg.id);
+      }
+    }
+    final nextReactions =
+        Map<String, List<YapinReaction>>.from(state.reactionsByMessage)
+          ..removeWhere((mid, _) => !aliveMessageIds.contains(mid));
+
+    state = state.copyWith(
+      messagesByChannel: nextMessages,
+      reactionsByMessage: nextReactions,
+    );
   }
 
   Future<void> loadMessages(
@@ -837,6 +887,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         loadingChannels: nextLoading,
         hasMoreByChannel: nextHasMore,
       );
+      _touchAndPruneChannelCache(state.activeChannelId ?? channelId);
       final texts = <String>[
         for (final m in page.messages) ...<String>[
           m.content,

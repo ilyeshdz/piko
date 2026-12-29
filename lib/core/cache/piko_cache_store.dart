@@ -16,12 +16,14 @@ class PikoCacheStats {
   final int emojiCount;
   final int bytesOnDisk;
 
-  String get formattedSize {
-    if (bytesOnDisk < 1024) return '$bytesOnDisk B';
-    if (bytesOnDisk < 1024 * 1024) {
-      return '${(bytesOnDisk / 1024).toStringAsFixed(1)} KB';
+  String get formattedSize => formatBytes(bytesOnDisk);
+
+  static String formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
-    return '${(bytesOnDisk / (1024 * 1024)).toStringAsFixed(2)} MB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
   }
 }
 
@@ -29,6 +31,9 @@ class PikoCacheStats {
 /// storing profiles, custom emojis, and raw bootstrap snapshots so Piko starts
 /// quickly and avoids redundant RPC lookups.
 class PikoCacheStore {
+  static const int maxCachedProfiles = 2000;
+  static const int maxCachedEmojis = 1000;
+
   PikoCacheStore({Directory? directory})
       : _directory = directory ?? _defaultCacheDirectory(),
         _inMemoryOnly = false;
@@ -85,9 +90,11 @@ class PikoCacheStore {
     for (final raw in profiles) {
       final id = raw['id']?.toString();
       if (id == null || id.isEmpty) continue;
+      map.remove(id);
       map[id] = Map<String, dynamic>.from(raw);
       changed = true;
     }
+    _trimOldest(map, maxCachedProfiles);
     if (changed) {
       await _writeJsonFile('profiles.json', map);
     }
@@ -108,11 +115,19 @@ class PikoCacheStore {
     for (final raw in emojis) {
       final id = raw['id']?.toString();
       if (id == null || id.isEmpty) continue;
+      map.remove(id);
       map[id] = Map<String, dynamic>.from(raw);
       changed = true;
     }
+    _trimOldest(map, maxCachedEmojis);
     if (changed) {
       await _writeJsonFile('emojis.json', map);
+    }
+  }
+
+  void _trimOldest(Map<String, Map<String, dynamic>> map, int maxEntries) {
+    while (map.length > maxEntries) {
+      map.remove(map.keys.first);
     }
   }
 

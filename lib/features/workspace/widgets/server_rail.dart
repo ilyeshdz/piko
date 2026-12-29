@@ -305,6 +305,8 @@ class ServerRail extends StatelessWidget {
                 iconUrl,
                 width: 42,
                 height: 42,
+                cacheWidth: 96,
+                cacheHeight: 96,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Center(
                   child: Text(

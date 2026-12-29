@@ -343,6 +343,8 @@ class PikoRichText extends StatelessWidget {
                         url,
                         width: 19,
                         height: 19,
+                        cacheWidth: 64,
+                        cacheHeight: 64,
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) => Text(
                           ':$name:',

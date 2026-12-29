@@ -370,8 +370,9 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                 Expanded(
                   child: Row(
                     children: <Widget>[
-                      ServerRail(
-                        servers: state.servers,
+                      RepaintBoundary(
+                        child: ServerRail(
+                          servers: state.servers,
                         folders: state.serverFolders,
                         openFolderIds: settings.openFolderIds,
                         mutedServerIds: state.mutedServerIds,
@@ -408,10 +409,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                         onRemoveFromFolder: controller.removeServerFromFolder,
                         onResetServerOrder: controller.resetServerOrder,
                         onLeaveServer: controller.leaveServer,
+                        ),
                       ),
                       Expanded(
-                        child: ChannelSidebar(
-                          state: state,
+                        child: RepaintBoundary(
+                          child: ChannelSidebar(
+                            state: state,
                           favoriteChannelIds: settings.favoriteChannelIds,
                           hideMutedChannels: state.activeServerId != null &&
                               settings.hideMutedChannelsServerIds
@@ -441,6 +444,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                             sid,
                             name: name,
                             description: description,
+                          ),
                           ),
                         ),
                       ),
@@ -513,9 +517,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             ),
           ),
           if (state.showMembers)
-            MemberListPane(
-              state: state,
-              onMemberTap: openMemberCard,
+            RepaintBoundary(
+              child: MemberListPane(
+                state: state,
+                onMemberTap: openMemberCard,
+              ),
             ),
         ],
       );

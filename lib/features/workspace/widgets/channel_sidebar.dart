@@ -565,6 +565,7 @@ class _ServerBannerHeader extends StatelessWidget {
         children: <Widget>[
           Image.network(
             bannerUrl,
+            cacheWidth: 520,
             fit: BoxFit.cover,
             alignment: Alignment(alignX, alignY),
             errorBuilder: (_, _, _) => Container(color: colors.surfaceElevated),

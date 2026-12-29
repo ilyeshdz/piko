@@ -40,10 +40,17 @@ class PikoAvatar extends StatelessWidget {
     final outerSize = radius * 2 + (showRing ? 8 : 0);
     final dotSize = (radius * 0.62).clamp(8.0, 18.0);
 
+    final decodePx = (radius * 4).round().clamp(32, 384);
     final avatar = CircleAvatar(
       radius: radius,
       backgroundColor: accent.withValues(alpha: 0.24),
-      backgroundImage: imageUrl != null ? NetworkImage(imageUrl!) : null,
+      backgroundImage: imageUrl != null
+          ? ResizeImage.resizeIfNeeded(
+              decodePx,
+              decodePx,
+              NetworkImage(imageUrl!),
+            )
+          : null,
       child: imageUrl == null
           ? Text(
               initials,
@@ -63,6 +70,7 @@ class PikoAvatar extends StatelessWidget {
         final assetUrl = YapinMediaUrlBuilder.resolve('avatars', deco.substring(2));
         if (assetUrl != null) {
           final decoSize = outerSize * 1.24;
+          final decoDecodePx = (decoSize * 2).round().clamp(64, 384);
           decoOverlay = IgnorePointer(
             child: OverflowBox(
               maxWidth: decoSize,
@@ -71,6 +79,8 @@ class PikoAvatar extends StatelessWidget {
                 assetUrl,
                 width: decoSize,
                 height: decoSize,
+                cacheWidth: decoDecodePx,
+                cacheHeight: decoDecodePx,
                 fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
