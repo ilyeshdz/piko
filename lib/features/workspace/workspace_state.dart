@@ -47,6 +47,7 @@ class WorkspaceState {
     this.messagesByChannel = const <String, List<YapinMessage>>{},
     this.reactionsByMessage = const <String, List<YapinReaction>>{},
     this.loadingChannels = const <String>{},
+    this.loadingMembersServers = const <String>{},
     this.hasMoreByChannel = const <String, bool>{},
     this.typingByChannel = const <String, Map<String, String>>{},
     this.showMembers = true,
@@ -96,6 +97,7 @@ class WorkspaceState {
   final Map<String, List<YapinMessage>> messagesByChannel;
   final Map<String, List<YapinReaction>> reactionsByMessage;
   final Set<String> loadingChannels;
+  final Set<String> loadingMembersServers;
   final Map<String, bool> hasMoreByChannel;
   final Map<String, Map<String, String>> typingByChannel;
 
@@ -308,6 +310,7 @@ class WorkspaceState {
     Map<String, List<YapinMessage>>? messagesByChannel,
     Map<String, List<YapinReaction>>? reactionsByMessage,
     Set<String>? loadingChannels,
+    Set<String>? loadingMembersServers,
     Map<String, bool>? hasMoreByChannel,
     Map<String, Map<String, String>>? typingByChannel,
     bool? showMembers,
@@ -354,6 +357,8 @@ class WorkspaceState {
       messagesByChannel: messagesByChannel ?? this.messagesByChannel,
       reactionsByMessage: reactionsByMessage ?? this.reactionsByMessage,
       loadingChannels: loadingChannels ?? this.loadingChannels,
+      loadingMembersServers:
+          loadingMembersServers ?? this.loadingMembersServers,
       hasMoreByChannel: hasMoreByChannel ?? this.hasMoreByChannel,
       typingByChannel: typingByChannel ?? this.typingByChannel,
       showMembers: showMembers ?? this.showMembers,

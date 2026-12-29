@@ -494,4 +494,60 @@ void main() {
     expect(adapter.requests[2].uri.queryParameters['blocker'], 'eq.u-1');
     expect(adapter.requests[2].uri.queryParameters['blocked'], 'eq.u-2');
   });
+
+  test('fetchServerMembers calls server_members_slice, server_role_assignments, and roles',
+      () async {
+    final adapter = _FakeAdapter((options) async {
+      if (options.path.endsWith('/rpc/server_members_slice')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{'server_id': 's-1', 'user_id': 'u-2', 'nickname': 'Lex'},
+        ]);
+      }
+      if (options.path.endsWith('/rpc/server_role_assignments')) {
+        return _jsonBody(<List<dynamic>>[
+          <dynamic>['s-1', 'u-2', 'r-1'],
+        ]);
+      }
+      if (options.path.endsWith('/roles')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'r-1',
+            'server_id': 's-1',
+            'name': 'Admin',
+            'color': '#10B981',
+            'position': 5,
+          },
+        ]);
+      }
+      if (options.path.endsWith('/rpc/find_server_members')) {
+        return _jsonBody(<Map<String, dynamic>>[
+          <String, dynamic>{'user_id': 'u-2'},
+        ]);
+      }
+      return _jsonBody(<String, dynamic>{}, statusCode: 404);
+    });
+
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final snap = await repo.fetchServerMembers('s-1');
+    expect(snap.memberIds, <String>['u-2']);
+    expect(snap.nicknames['u-2'], 'Lex');
+    expect(snap.memberRoles['u-2'], <String>['r-1']);
+    expect(snap.roles.single.name, 'Admin');
+
+    final found = await repo.searchServerMembers('s-1', 'le');
+    expect(found, <String>['u-2']);
+  });
 }

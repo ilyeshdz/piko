@@ -522,6 +522,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               child: MemberListPane(
                 state: state,
                 onMemberTap: openMemberCard,
+                onSearchMembers: controller.searchServerMembers,
               ),
             ),
         ],

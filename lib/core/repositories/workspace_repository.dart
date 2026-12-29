@@ -14,6 +14,22 @@ import '../network/yapin_http_client.dart';
 import '../realtime/realtime_models.dart';
 import '../realtime/yapin_realtime_client.dart';
 
+/// Member roster + role snapshot fetched via `server_members_slice`,
+/// `server_role_assignments`, and `roles`.
+class ServerMembersSnapshot {
+  const ServerMembersSnapshot({
+    this.memberIds = const <String>[],
+    this.nicknames = const <String, String>{},
+    this.memberRoles = const <String, List<String>>{},
+    this.roles = const <YapinRole>[],
+  });
+
+  final List<String> memberIds;
+  final Map<String, String> nicknames;
+  final Map<String, List<String>> memberRoles;
+  final List<YapinRole> roles;
+}
+
 /// Abstraction over Yapin's REST/RPC + Realtime layers so controllers and UI
 /// can run identically against live servers, demo fixtures, or test fakes.
 abstract class WorkspaceRepository {
@@ -90,6 +106,8 @@ abstract class WorkspaceRepository {
   });
   Future<YapinMutuals> fetchMutuals(String otherUserId);
   Future<void> setUserBlocked(String userId, {required bool blocked});
+  Future<ServerMembersSnapshot> fetchServerMembers(String serverId);
+  Future<List<String>> searchServerMembers(String serverId, String query);
 
   Stream<RealtimeEvent> get liveEvents;
   Stream<RealtimeConnectionState> get connectionStates;
@@ -755,6 +773,119 @@ class LiveYapinRepository implements WorkspaceRepository {
         },
       );
     }
+  }
+
+  @override
+  Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async {
+    final memberIds = <String>[];
+    final seenIds = <String>{};
+    final nicknames = <String, String>{};
+    final memberRoles = <String, List<String>>{};
+    final roles = <YapinRole>[];
+
+    try {
+      final rawMembers = await httpClient.rpc(
+        'server_members_slice',
+        params: <String, dynamic>{
+          'sids': <String>[serverId],
+        },
+      );
+      if (rawMembers is List) {
+        for (final row in rawMembers) {
+          if (row is Map) {
+            final uid = (row['user_id'] ?? '').toString();
+            if (uid.isNotEmpty && seenIds.add(uid)) {
+              memberIds.add(uid);
+              final nick = row['nickname'];
+              if (nick is String && nick.trim().isNotEmpty) {
+                nicknames[uid] = nick.trim();
+              }
+            }
+          }
+        }
+      }
+    } on Object {
+      // Fall back to keeping any bootstrap members.
+    }
+
+    try {
+      final rawAssigns = await httpClient.rpc(
+        'server_role_assignments',
+        params: <String, dynamic>{
+          'sids': <String>[serverId],
+        },
+      );
+      if (rawAssigns is List) {
+        for (final entry in rawAssigns) {
+          if (entry is List && entry.length >= 3) {
+            final sid = entry[0]?.toString() ?? '';
+            final uid = entry[1]?.toString() ?? '';
+            final rid = entry[2]?.toString() ?? '';
+            if (sid == serverId && uid.isNotEmpty && rid.isNotEmpty) {
+              memberRoles.putIfAbsent(uid, () => <String>[]).add(rid);
+            }
+          }
+        }
+      }
+    } on Object {
+      // Optional role assignments enrichment.
+    }
+
+    try {
+      final rawRoles = await httpClient.restGet(
+        'roles',
+        queryParameters: <String, dynamic>{
+          'server_id': 'eq.$serverId',
+          'select': '*',
+        },
+      );
+      if (rawRoles is List) {
+        for (final item in rawRoles) {
+          if (item is Map) {
+            final role = YapinRole.fromJson(Map<String, dynamic>.from(item));
+            if (role.id.isNotEmpty) roles.add(role);
+          }
+        }
+        roles.sort((a, b) => b.position.compareTo(a.position));
+      }
+    } on Object {
+      // Optional roles refresh.
+    }
+
+    return ServerMembersSnapshot(
+      memberIds: memberIds,
+      nicknames: nicknames,
+      memberRoles: memberRoles,
+      roles: roles,
+    );
+  }
+
+  @override
+  Future<List<String>> searchServerMembers(
+    String serverId,
+    String query,
+  ) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 2) return const <String>[];
+    final raw = await httpClient.rpc(
+      'find_server_members',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'q': trimmed,
+        'with_display': true,
+        'lim': 25,
+      },
+    );
+    final ids = <String>[];
+    if (raw is List) {
+      for (final row in raw) {
+        if (row is Map) {
+          final uid = (row['user_id'] ?? '').toString();
+          if (uid.isNotEmpty) ids.add(uid);
+        }
+      }
+    }
+    return ids;
   }
 
   @override
@@ -1998,6 +2129,37 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<void> setUserBlocked(String userId, {required bool blocked}) async {}
+
+  @override
+  Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async {
+    return ServerMembersSnapshot(
+      memberIds:
+          List<String>.from(_bootstrap.membersByServer[serverId] ?? const <String>[]),
+      nicknames: Map<String, String>.from(
+        _bootstrap.memberNicknames[serverId] ?? const <String, String>{},
+      ),
+      memberRoles: Map<String, List<String>>.from(
+        _bootstrap.memberRolesByServer[serverId] ?? const <String, List<String>>{},
+      ),
+      roles: List<YapinRole>.from(_bootstrap.rolesByServer[serverId] ?? const <YapinRole>[]),
+    );
+  }
+
+  @override
+  Future<List<String>> searchServerMembers(
+    String serverId,
+    String query,
+  ) async {
+    final q = query.trim().toLowerCase();
+    if (q.length < 2) return const <String>[];
+    final members = _bootstrap.membersByServer[serverId] ?? const <String>[];
+    return members.where((uid) {
+      final p = _profiles[uid];
+      if (p == null) return false;
+      return p.username.toLowerCase().contains(q) ||
+          p.effectiveName.toLowerCase().contains(q);
+    }).toList();
+  }
 
   @override
   Stream<RealtimeEvent> get liveEvents => _events.stream;

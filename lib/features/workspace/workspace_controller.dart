@@ -72,6 +72,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   Timer? _heartbeatTimer;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final List<String> _recentChannelIds = <String>[];
+  final Set<String> _hydratedMembersServers = <String>{};
   int _generation = 0;
 
   @override
@@ -255,7 +256,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         await loadMessages(initialChannelId);
       }
       if (initialServerId != null) {
-        unawaited(_hydrateServerProfiles(initialServerId, gen));
+        unawaited(_hydrateServerMembers(initialServerId, gen));
         unawaited(_loadServerCommands(initialServerId, gen));
       }
     } on Object catch (err) {
@@ -308,7 +309,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       await _openAndMarkRead(nextChannelId);
     }
     if (serverId != null) {
-      unawaited(_hydrateServerProfiles(serverId, _generation));
+      unawaited(_hydrateServerMembers(serverId, _generation));
       if (!state.commandsByServer.containsKey(serverId)) {
         unawaited(_loadServerCommands(serverId, _generation));
       }
@@ -350,24 +351,113 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<void> _hydrateServerMembers(
+    String serverId,
+    int gen, {
+    bool force = false,
+  }) async {
+    final repo = _repo;
+    if (repo == null || gen != _generation) return;
+    if (!force && _hydratedMembersServers.contains(serverId)) {
+      unawaited(_hydrateServerProfiles(serverId, gen));
+      return;
+    }
+
+    final loading = Set<String>.from(state.loadingMembersServers)..add(serverId);
+    state = state.copyWith(loadingMembersServers: loading);
+
+    try {
+      final snap = await repo.fetchServerMembers(serverId);
+      if (gen != _generation) return;
+
+      final nextMembers = Map<String, List<String>>.from(state.membersByServer);
+      if (snap.memberIds.isNotEmpty) {
+        nextMembers[serverId] = snap.memberIds;
+      }
+      final nextNicks =
+          Map<String, Map<String, String>>.from(state.memberNicknames);
+      if (snap.nicknames.isNotEmpty) {
+        nextNicks[serverId] = snap.nicknames;
+      }
+      final nextMemberRoles =
+          Map<String, Map<String, List<String>>>.from(state.memberRolesByServer);
+      if (snap.memberRoles.isNotEmpty) {
+        nextMemberRoles[serverId] = snap.memberRoles;
+      }
+      final nextRoles = Map<String, List<YapinRole>>.from(state.rolesByServer);
+      if (snap.roles.isNotEmpty) {
+        nextRoles[serverId] = snap.roles;
+      }
+
+      _hydratedMembersServers.add(serverId);
+      state = state.copyWith(
+        membersByServer: nextMembers,
+        memberNicknames: nextNicks,
+        memberRolesByServer: nextMemberRoles,
+        rolesByServer: nextRoles,
+        loadingMembersServers:
+            Set<String>.from(state.loadingMembersServers)..remove(serverId),
+      );
+      await _hydrateServerProfiles(serverId, gen);
+      unawaited(_refreshPresence(serverId: serverId, gen: gen));
+    } on Object {
+      if (gen == _generation) {
+        state = state.copyWith(
+          loadingMembersServers:
+              Set<String>.from(state.loadingMembersServers)..remove(serverId),
+        );
+      }
+    }
+  }
+
+  Future<List<String>> searchServerMembers(String serverId, String query) async {
+    final repo = _repo;
+    if (repo == null) return const <String>[];
+    try {
+      final ids = await repo.searchServerMembers(serverId, query);
+      final missing = ids.where((id) => !state.profiles.containsKey(id)).toList();
+      if (missing.isNotEmpty) {
+        final fetched = await repo.fetchProfiles(missing);
+        if (fetched.isNotEmpty) {
+          unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
+          final profiles = Map<String, YapinProfile>.from(state.profiles);
+          for (final p in fetched) {
+            profiles[p.id] = p;
+          }
+          state = state.copyWith(profiles: profiles);
+        }
+      }
+      return ids;
+    } on Object {
+      return const <String>[];
+    }
+  }
+
   Future<void> _hydrateServerProfiles(String serverId, int gen) async {
     final repo = _repo;
     if (repo == null) return;
     final members = state.membersByServer[serverId] ?? const <String>[];
     final missing = members
         .where((id) => !state.profiles.containsKey(id))
-        .take(160)
+        .take(300)
         .toList();
     if (missing.isEmpty) return;
     try {
-      final fetched = await repo.fetchProfiles(missing);
-      if (gen != _generation || fetched.isEmpty) return;
-      unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
-      final profiles = Map<String, YapinProfile>.from(state.profiles);
-      for (final profile in fetched) {
-        profiles[profile.id] = profile;
+      for (var i = 0; i < missing.length; i += 150) {
+        final chunk = missing.sublist(
+          i,
+          i + 150 > missing.length ? missing.length : i + 150,
+        );
+        final fetched = await repo.fetchProfiles(chunk);
+        if (gen != _generation) return;
+        if (fetched.isEmpty) continue;
+        unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
+        final profiles = Map<String, YapinProfile>.from(state.profiles);
+        for (final profile in fetched) {
+          profiles[profile.id] = profile;
+        }
+        state = state.copyWith(profiles: profiles);
       }
-      state = state.copyWith(profiles: profiles);
     } on Object {
       // Non-fatal background hydration.
     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
@@ -10,24 +12,99 @@ import '../workspace_state.dart';
 import 'message_formatters.dart';
 import 'rich_text_renderer.dart';
 
-class MemberListPane extends StatelessWidget {
+class MemberListPane extends StatefulWidget {
   const MemberListPane({
     super.key,
     required this.state,
     required this.onMemberTap,
+    this.onMemberSecondaryTap,
+    this.onSearchMembers,
   });
 
   final WorkspaceState state;
   final void Function(String userId, Offset globalPosition) onMemberTap;
+  final void Function(String userId, Offset globalPosition)?
+      onMemberSecondaryTap;
+  final Future<List<String>> Function(String serverId, String query)?
+      onSearchMembers;
+
+  @override
+  State<MemberListPane> createState() => _MemberListPaneState();
+}
+
+class _MemberListPaneState extends State<MemberListPane> {
+  final _searchController = TextEditingController();
+  Timer? _debounce;
+  String _query = '';
+  List<String> _remoteHitIds = const <String>[];
+
+  @override
+  void didUpdateWidget(covariant MemberListPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state.activeServerId != widget.state.activeServerId) {
+      _debounce?.cancel();
+      _searchController.clear();
+      _query = '';
+      _remoteHitIds = const <String>[];
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String raw) {
+    final trimmed = raw.trim();
+    setState(() {
+      _query = trimmed.toLowerCase();
+      if (trimmed.length < 2) {
+        _remoteHitIds = const <String>[];
+      }
+    });
+    _debounce?.cancel();
+    final sid =
+        widget.state.activeServerId ?? widget.state.activeChannel?.serverId;
+    if (sid == null || trimmed.length < 2 || widget.onSearchMembers == null) {
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 280), () async {
+      final hits = await widget.onSearchMembers!(sid, trimmed);
+      if (mounted && _query == trimmed.toLowerCase()) {
+        setState(() => _remoteHitIds = hits);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final memberIds = state.activeMemberIds;
+    final state = widget.state;
     final serverId = state.activeServerId ?? state.activeChannel?.serverId;
     final nicknames = serverId != null
         ? (state.memberNicknames[serverId] ?? const <String, String>{})
         : const <String, String>{};
+    final isLoading =
+        serverId != null && state.loadingMembersServers.contains(serverId);
+
+    final baseIds = <String>{
+      ...state.activeMemberIds,
+      ..._remoteHitIds,
+    }.toList();
+
+    final memberIds = _query.isEmpty
+        ? baseIds
+        : baseIds.where((uid) {
+            if (_remoteHitIds.contains(uid)) return true;
+            final p = state.profiles[uid];
+            final nick = nicknames[uid] ?? '';
+            return nick.toLowerCase().contains(_query) ||
+                (p?.effectiveName.toLowerCase().contains(_query) ?? false) ||
+                (p?.username.toLowerCase().contains(_query) ?? false) ||
+                uid.toLowerCase().contains(_query);
+          }).toList();
 
     final roleGroups = <String, _RoleGroup>{};
     final onlineNoRole = <String>[];
@@ -66,49 +143,106 @@ class MemberListPane extends StatelessWidget {
         color: colors.sidebarBg,
         border: Border(left: BorderSide(color: colors.border)),
       ),
-      child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      child: Column(
         children: <Widget>[
-          for (final group in sortedRoleGroups) ...<Widget>[
-            _SectionHeader(
-              label: '${group.role.name}—${group.members.length}',
-              showRoleIcon: true,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+            child: PikoInput(
+              controller: _searchController,
+              isDense: true,
+              hintText: 'Search members',
+              prefixIcon: Icons.search_rounded,
+              suffix: _query.isNotEmpty
+                  ? InkWell(
+                      onTap: () {
+                        _searchController.clear();
+                        _onSearchChanged('');
+                      },
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 14,
+                        color: colors.textMuted,
+                      ),
+                    )
+                  : null,
+              onChanged: _onSearchChanged,
             ),
-            for (final uid in group.members)
-              _buildMemberRow(
-                uid: uid,
-                name: nicknames[uid] ??
-                    state.profiles[uid]?.effectiveName ??
-                    uid,
-                status: state.presenceByUser[uid],
-                roleColor: parseHexColor(group.role.color),
-              ),
-            const SizedBox(height: 14),
-          ],
-          if (onlineNoRole.isNotEmpty) ...<Widget>[
-            _SectionHeader(label: 'Online—${onlineNoRole.length}'),
-            for (final uid in onlineNoRole)
-              _buildMemberRow(
-                uid: uid,
-                name: nicknames[uid] ??
-                    state.profiles[uid]?.effectiveName ??
-                    uid,
-                status: state.presenceByUser[uid],
-              ),
-            const SizedBox(height: 14),
-          ],
-          if (offline.isNotEmpty) ...<Widget>[
-            _SectionHeader(label: 'Offline—${offline.length}'),
-            for (final uid in offline)
-              _buildMemberRow(
-                uid: uid,
-                name: nicknames[uid] ??
-                    state.profiles[uid]?.effectiveName ??
-                    uid,
-                status: 'off',
-                dimmed: true,
-              ),
-          ],
+          ),
+          Expanded(
+            child: isLoading && memberIds.isEmpty
+                ? Center(
+                    child: CircularProgressIndicator(
+                      color: colors.accent,
+                      strokeWidth: 2,
+                    ),
+                  )
+                : memberIds.isEmpty
+                    ? Center(
+                        child: Text(
+                          _query.isEmpty
+                              ? 'No members loaded'
+                              : 'No matching members',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        children: <Widget>[
+                          _SectionHeader(
+                            label: 'Members—${memberIds.length}',
+                          ),
+                          const SizedBox(height: 6),
+                          for (final group in sortedRoleGroups) ...<Widget>[
+                            _SectionHeader(
+                              label: '${group.role.name}—${group.members.length}',
+                              showRoleIcon: true,
+                            ),
+                            for (final uid in group.members)
+                              _buildMemberRow(
+                                uid: uid,
+                                name: nicknames[uid] ??
+                                    state.profiles[uid]?.effectiveName ??
+                                    uid,
+                                status: state.presenceByUser[uid],
+                                roleColor: parseHexColor(group.role.color),
+                              ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (onlineNoRole.isNotEmpty) ...<Widget>[
+                            _SectionHeader(
+                              label: 'Online—${onlineNoRole.length}',
+                            ),
+                            for (final uid in onlineNoRole)
+                              _buildMemberRow(
+                                uid: uid,
+                                name: nicknames[uid] ??
+                                    state.profiles[uid]?.effectiveName ??
+                                    uid,
+                                status: state.presenceByUser[uid],
+                              ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (offline.isNotEmpty) ...<Widget>[
+                            _SectionHeader(label: 'Offline—${offline.length}'),
+                            for (final uid in offline)
+                              _buildMemberRow(
+                                uid: uid,
+                                name: nicknames[uid] ??
+                                    state.profiles[uid]?.effectiveName ??
+                                    uid,
+                                status: 'off',
+                                dimmed: true,
+                              ),
+                          ],
+                        ],
+                      ),
+          ),
         ],
       ),
     );
@@ -121,6 +255,7 @@ class MemberListPane extends StatelessWidget {
     Color? roleColor,
     bool dimmed = false,
   }) {
+    final state = widget.state;
     final profile = state.profiles[uid];
     return _MemberRow(
       name: name,
@@ -135,7 +270,11 @@ class MemberListPane extends StatelessWidget {
       avatarColor: parseHexColor(profile?.accentColor),
       isBot: profile?.badges.contains('bot') ?? false,
       dimmed: dimmed,
-      onTapDown: (details) => onMemberTap(uid, details.globalPosition),
+      onTapDown: (details) => widget.onMemberTap(uid, details.globalPosition),
+      onSecondaryTapDown: widget.onMemberSecondaryTap == null
+          ? null
+          : (details) =>
+              widget.onMemberSecondaryTap!(uid, details.globalPosition),
     );
   }
 }
@@ -194,6 +333,7 @@ class _MemberRow extends StatefulWidget {
     required this.initials,
     required this.status,
     required this.onTapDown,
+    this.onSecondaryTapDown,
     this.avatarUrl,
     this.decoration,
     this.nameStyle,
@@ -218,6 +358,7 @@ class _MemberRow extends StatefulWidget {
   final bool isBot;
   final bool dimmed;
   final GestureTapDownCallback onTapDown;
+  final GestureTapDownCallback? onSecondaryTapDown;
 
   @override
   State<_MemberRow> createState() => _MemberRowState();
@@ -236,6 +377,7 @@ class _MemberRowState extends State<_MemberRow> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         onTapDown: widget.onTapDown,
+        onSecondaryTapDown: widget.onSecondaryTapDown,
         child: Opacity(
           opacity: widget.dimmed && !_hovered ? 0.52 : 1,
           child: Container(
@@ -287,6 +429,8 @@ class _MemberRowState extends State<_MemberRow> {
                           channels: const <YapinChannel>[],
                           roles: const <YapinRole>[],
                           emojisById: widget.emojisById,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           baseStyle: TextStyle(
                             color: colors.textMuted,
                             fontSize: 11,

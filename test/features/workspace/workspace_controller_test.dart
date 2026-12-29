@@ -273,6 +273,19 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<void> setUserBlocked(String userId, {required bool blocked}) async {}
 
   @override
+  Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async =>
+      const ServerMembersSnapshot(
+        memberIds: <String>['u-me', 'u-2'],
+      );
+
+  @override
+  Future<List<String>> searchServerMembers(
+    String serverId,
+    String query,
+  ) async =>
+      const <String>['u-2'];
+
+  @override
   Stream<RealtimeEvent> get liveEvents => eventCtrl.stream;
 
   @override
