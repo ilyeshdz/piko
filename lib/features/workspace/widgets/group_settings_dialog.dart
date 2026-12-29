@@ -130,6 +130,18 @@ class _GroupSettingsDialogState extends State<GroupSettingsDialog> {
     Navigator.of(context).pop();
   }
 
+  bool get _hasDraftChanges =>
+      _nameController.text.trim() != (widget.channel.name ?? '').trim() ||
+      _iconFile != null;
+
+  void _resetDraft() {
+    setState(() {
+      _nameController.text = widget.channel.name ?? '';
+      _iconFile = null;
+      _error = null;
+    });
+  }
+
   Future<void> _remove(String uid) async {
     final err = await widget.onRemoveMember(widget.channel.id, uid);
     if (!mounted) return;
@@ -214,6 +226,7 @@ class _GroupSettingsDialogState extends State<GroupSettingsDialog> {
               controller: _nameController,
               hintText: 'Group name',
               maxLength: 60,
+              onChanged: (_) => setState(() => _error = null),
             ),
           ),
           const SizedBox(height: 14),
@@ -271,6 +284,16 @@ class _GroupSettingsDialogState extends State<GroupSettingsDialog> {
             const SizedBox(height: 10),
             PikoBanner(message: _error!, variant: PikoBannerVariant.danger),
           ],
+          if (_hasDraftChanges) ...<Widget>[
+            const SizedBox(height: 12),
+            PikoUnsavedChangesBar(
+              onReset: _resetDraft,
+              onSave: _save,
+              loading: _saving,
+              message: 'Group changes are not saved',
+              saveLabel: 'Save',
+            ),
+          ],
         ],
       ),
       actions: <Widget>[
@@ -282,19 +305,6 @@ class _GroupSettingsDialogState extends State<GroupSettingsDialog> {
             Navigator.of(context).pop();
             widget.onLeave(widget.channel.id);
           },
-        ),
-        const SizedBox(width: 8),
-        PikoButton(
-          label: 'Cancel',
-          variant: PikoButtonVariant.ghost,
-          size: PikoButtonSize.sm,
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        PikoButton(
-          label: 'Save',
-          size: PikoButtonSize.sm,
-          loading: _saving,
-          onPressed: _save,
         ),
       ],
     );

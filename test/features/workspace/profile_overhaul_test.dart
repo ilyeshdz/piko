@@ -73,6 +73,75 @@ void main() {
     },
   );
 
+  test('YapinProfile.copyWith can clear nullable profile cosmetics', () {
+    final profile = YapinProfile.fromJson(<String, dynamic>{
+      'id': 'u-1',
+      'username': 'kari',
+      'avatar_path': 'avatar.png',
+      'banner_path': 'banner.png',
+      'profile_effect': 'embers',
+      'avatar_deco': 'halo',
+      'name_banner': 'advent',
+      'name_style': <String, dynamic>{'f': 'mono'},
+    });
+
+    final cleared = profile.copyWith(
+      avatarPath: null,
+      bannerPath: null,
+      profileEffect: null,
+      avatarDeco: null,
+      nameBanner: null,
+      nameStyle: null,
+    );
+
+    expect(cleared.avatarPath, isNull);
+    expect(cleared.bannerPath, isNull);
+    expect(cleared.profileEffect, isNull);
+    expect(cleared.avatarDeco, isNull);
+    expect(cleared.nameBanner, isNull);
+    expect(cleared.nameStyle, isNull);
+  });
+
+  testWidgets('PikoProfilePreview reflects user cosmetics and edit targets', (
+    tester,
+  ) async {
+    var avatarPicked = false;
+    var bannerPicked = false;
+    final profile = YapinProfile.fromJson(<String, dynamic>{
+      'id': 'u-1',
+      'username': 'kari',
+      'display_name': 'Kari Studio',
+      'bio': 'A live preview',
+      'accent_color': '#4E5CF6',
+      'accent_color2': '#10B981',
+      'avatar_deco': 'fx:neon',
+      'name_banner': 'advent',
+      'name_style': <String, dynamic>{'f': 'mono', 'c': '#22D3EE'},
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: Center(
+            child: PikoProfilePreview(
+              profile: profile,
+              onPickAvatar: () => avatarPicked = true,
+              onPickBanner: () => bannerPicked = true,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Kari Studio'), findsOneWidget);
+    expect(find.text('A live preview'), findsOneWidget);
+    expect(find.byType(PikoNameplate), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Change profile picture'));
+    await tester.tap(find.bySemanticsLabel('Change profile banner'));
+    expect(avatarPicked, isTrue);
+    expect(bannerPicked, isTrue);
+  });
+
   testWidgets('PikoStyledName and PikoAvatar decorations render cleanly', (
     tester,
   ) async {
@@ -145,8 +214,7 @@ void main() {
                 PikoNameplate(value: 'advent', child: Text('Candy Cane')),
                 PikoNameplate(value: 'midnight', child: Text('Midnight Row')),
                 PikoNameplate(
-                  value:
-                      'c:12345678-1234-1234-1234-123456789012/nameplate.gif',
+                  value: 'c:12345678-1234-1234-1234-123456789012/nameplate.gif',
                   child: Text('Community plate'),
                 ),
               ],
@@ -208,46 +276,49 @@ void main() {
       await gesture.addPointer(location: Offset.zero);
       await gesture.moveTo(tester.getCenter(find.text('Community plate')));
       await tester.pump();
-      final animatedImages = tester.widgetList<Image>(find.byType(Image)).where(
-        (img) {
-          final provider = img.image;
-          return provider is NetworkImage &&
-              provider.url ==
-                  'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif';
-        },
-      ).toList();
+      final animatedImages = tester.widgetList<Image>(find.byType(Image)).where((
+        img,
+      ) {
+        final provider = img.image;
+        return provider is NetworkImage &&
+            provider.url ==
+                'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif';
+      }).toList();
       expect(animatedImages, hasLength(1));
       await gesture.removePointer();
       expect(find.byType(CustomPaint), findsWidgets);
     },
   );
 
-  testWidgets('PikoAvatar fx:* decoration paints a stroke ring without covering initials', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: PikoTheme.forPreset(PikoThemePreset.oled),
-        home: const Scaffold(
-          body: PikoAvatar(initials: 'FX', decoration: 'fx:neon', radius: 22),
+  testWidgets(
+    'PikoAvatar fx:* decoration paints a stroke ring without covering initials',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(
+            body: PikoAvatar(initials: 'FX', decoration: 'fx:neon', radius: 22),
+          ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('FX'), findsOneWidget);
-    expect(find.byType(CustomPaint), findsWidgets);
-    // Ensure no opaque SweepGradient Container sits over the avatar.
-    final sweepContainers = tester.widgetList<Container>(
-      find.descendant(
-        of: find.byType(PikoAvatar),
-        matching: find.byType(Container),
-      ),
-    ).where((c) {
-      final d = c.decoration;
-      return d is BoxDecoration && d.gradient is SweepGradient;
-    });
-    expect(sweepContainers, isEmpty);
-  });
+      expect(find.text('FX'), findsOneWidget);
+      expect(find.byType(CustomPaint), findsWidgets);
+      // Ensure no opaque SweepGradient Container sits over the avatar.
+      final sweepContainers = tester
+          .widgetList<Container>(
+            find.descendant(
+              of: find.byType(PikoAvatar),
+              matching: find.byType(Container),
+            ),
+          )
+          .where((c) {
+            final d = c.decoration;
+            return d is BoxDecoration && d.gradient is SweepGradient;
+          });
+      expect(sweepContainers, isEmpty);
+    },
+  );
 
   testWidgets(
     'MemberProfilePopover and FullProfileModal show PLUS badge, Markdown bio, links, and mutual tabs',
@@ -379,54 +450,65 @@ void main() {
     },
   );
 
-  test('YapinNameStyle parses animations, normalizes shine, and handles expiry',
-      () {
-    final futureSec =
-        DateTime.now().toUtc().add(const Duration(hours: 2)).millisecondsSinceEpoch ~/
-        1000;
-    final pastSec =
-        DateTime.now().toUtc().subtract(const Duration(hours: 2)).millisecondsSinceEpoch ~/
-        1000;
+  test(
+    'YapinNameStyle parses animations, normalizes shine, and handles expiry',
+    () {
+      final futureSec =
+          DateTime.now()
+              .toUtc()
+              .add(const Duration(hours: 2))
+              .millisecondsSinceEpoch ~/
+          1000;
+      final pastSec =
+          DateTime.now()
+              .toUtc()
+              .subtract(const Duration(hours: 2))
+              .millisecondsSinceEpoch ~/
+          1000;
 
-    final shine = YapinNameStyle.fromJson(const <String, dynamic>{
-      'f': 'display',
-      'c': '#22D3EE',
-      'a': 'shine',
-    });
-    expect(shine.animation, 'shimmer');
-    expect(shine.effectiveAnimation, 'shimmer');
-    expect(shine.toJson()['a'], 'shimmer');
+      final shine = YapinNameStyle.fromJson(const <String, dynamic>{
+        'f': 'display',
+        'c': '#22D3EE',
+        'a': 'shine',
+      });
+      expect(shine.animation, 'shimmer');
+      expect(shine.effectiveAnimation, 'shimmer');
+      expect(shine.toJson()['a'], 'shimmer');
 
-    final activeXmas = YapinNameStyle.fromJson(<String, dynamic>{
-      'a': 'xmas',
-      'u': futureSec,
-    });
-    expect(activeXmas.isAnimationExpired, isFalse);
-    expect(activeXmas.effectiveAnimation, 'xmas');
+      final activeXmas = YapinNameStyle.fromJson(<String, dynamic>{
+        'a': 'xmas',
+        'u': futureSec,
+      });
+      expect(activeXmas.isAnimationExpired, isFalse);
+      expect(activeXmas.effectiveAnimation, 'xmas');
 
-    final expiredXmas = YapinNameStyle.fromJson(<String, dynamic>{
-      'a': 'xmas',
-      'u': pastSec,
-    });
-    expect(expiredXmas.isAnimationExpired, isTrue);
-    expect(expiredXmas.effectiveAnimation, isNull);
+      final expiredXmas = YapinNameStyle.fromJson(<String, dynamic>{
+        'a': 'xmas',
+        'u': pastSec,
+      });
+      expect(expiredXmas.isAnimationExpired, isTrue);
+      expect(expiredXmas.effectiveAnimation, isNull);
 
-    for (final anim in YapinNameStyle.validAnimations) {
-      final style = YapinNameStyle(animation: anim);
-      expect(style.isEmpty, isFalse);
-      expect(YapinNameStyle.fromJson(style.toJson()), style);
-    }
+      for (final anim in YapinNameStyle.validAnimations) {
+        final style = YapinNameStyle(animation: anim);
+        expect(style.isEmpty, isFalse);
+        expect(YapinNameStyle.fromJson(style.toJson()), style);
+      }
 
-    expect(
-      const YapinNameStyle(font: 'mono', color: '#22D3EE', color2: '#A855F7')
-          .copyWith(color: null)
-          .color2,
-      isNull,
-    );
-  });
+      expect(
+        const YapinNameStyle(
+          font: 'mono',
+          color: '#22D3EE',
+          color2: '#A855F7',
+        ).copyWith(color: null).color2,
+        isNull,
+      );
+    },
+  );
 
-  testWidgets('PikoStyledName animates all effects and disposes cleanly',
-      (tester) async {
+  testWidgets('PikoStyledName animates all effects and disposes cleanly', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: PikoTheme.forPreset(PikoThemePreset.oled),
@@ -435,7 +517,10 @@ void main() {
             children: <Widget>[
               PikoStyledName(
                 text: 'Shimmer',
-                nameStyle: YapinNameStyle(color: '#22D3EE', animation: 'shimmer'),
+                nameStyle: YapinNameStyle(
+                  color: '#22D3EE',
+                  animation: 'shimmer',
+                ),
               ),
               PikoStyledName(
                 text: 'Flow',
@@ -473,8 +558,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('PikoCosmeticsScope toggles decorations, effects, and motion',
-      (tester) async {
+  testWidgets('PikoCosmeticsScope toggles decorations, effects, and motion', (
+    tester,
+  ) async {
     const profileWithEffect = YapinProfile(
       id: 'u-fx',
       username: 'nova',

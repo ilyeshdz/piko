@@ -7,8 +7,10 @@ import 'package:piko/core/auth/session_models.dart';
 import 'package:piko/core/auth/session_storage.dart';
 import 'package:piko/core/auth/yapin_auth_client.dart';
 import 'package:piko/core/cache/piko_cache_store.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:piko/core/models/bootstrap_payload.dart';
 import 'package:piko/core/models/channel.dart';
 import 'package:piko/core/models/command.dart';
@@ -268,6 +270,13 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String? bio,
     String? customStatus,
     String? accentColor,
+    String? accentColor2,
+    String? avatarPath,
+    String? bannerPath,
+    String? profileEffect,
+    String? avatarDeco,
+    YapinNameStyle? nameStyle,
+    String? nameBanner,
   }) async {
     if (failNextProfileUpdate) {
       failNextProfileUpdate = false;
@@ -281,6 +290,13 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       bio: bio ?? '',
       customStatus: customStatus,
       accentColor: accentColor,
+      accentColor2: accentColor2,
+      avatarPath: avatarPath,
+      bannerPath: bannerPath,
+      profileEffect: profileEffect,
+      avatarDeco: avatarDeco,
+      nameStyle: nameStyle,
+      nameBanner: nameBanner,
     );
   }
 
@@ -469,8 +485,9 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<YapinServer?> fetchPublicServerById(String serverId) async => null;
 
   @override
-  Future<List<YapinServer>> fetchDiscoverableServers({String query = ''}) async =>
-      const <YapinServer>[];
+  Future<List<YapinServer>> fetchDiscoverableServers({
+    String query = '',
+  }) async => const <YapinServer>[];
 
   @override
   Future<YapinServer> createServer({
@@ -807,40 +824,42 @@ void main() {
     },
   );
 
-  test('markChannelRead clears unread without switching active channel', () async {
-    final fakeRepo = _FakeWorkspaceRepo();
-    final container = ProviderContainer(
-      overrides: [
-        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
-        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
-        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
-      ],
-    );
-    addTearDown(container.dispose);
+  test(
+    'markChannelRead clears unread without switching active channel',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    container.read(workspaceControllerProvider);
-    await _pumpMicrotasks();
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
 
-    expect(
-      container.read(workspaceControllerProvider).activeChannelId,
-      'c1',
-    );
-    expect(
-      container.read(workspaceControllerProvider).unreadByChannel['c2'],
-      3,
-    );
+      expect(container.read(workspaceControllerProvider).activeChannelId, 'c1');
+      expect(
+        container.read(workspaceControllerProvider).unreadByChannel['c2'],
+        3,
+      );
 
-    container.read(workspaceControllerProvider.notifier).markChannelRead('c2');
-    expect(
-      container.read(workspaceControllerProvider).activeChannelId,
-      'c1',
-    );
-    expect(
-      container.read(workspaceControllerProvider).unreadByChannel.containsKey('c2'),
-      isFalse,
-    );
-    expect(fakeRepo.markedRead, contains('c2'));
-  });
+      container
+          .read(workspaceControllerProvider.notifier)
+          .markChannelRead('c2');
+      expect(container.read(workspaceControllerProvider).activeChannelId, 'c1');
+      expect(
+        container
+            .read(workspaceControllerProvider)
+            .unreadByChannel
+            .containsKey('c2'),
+        isFalse,
+      );
+      expect(fakeRepo.markedRead, contains('c2'));
+    },
+  );
 
   test(
     'workspaceRepositoryProvider preserves instance across token refresh',
@@ -849,7 +868,9 @@ void main() {
       String makeJwt(String sub) {
         final h = base64Url.encode(utf8.encode('{"alg":"HS256"}'));
         final p = base64Url.encode(
-          utf8.encode(jsonEncode(<String, dynamic>{'sub': sub, 'exp': 2000000000})),
+          utf8.encode(
+            jsonEncode(<String, dynamic>{'sub': sub, 'exp': 2000000000}),
+          ),
         );
         return '$h.$p.sig';
       }
@@ -1360,8 +1381,7 @@ class _StaticAuthAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async =>
-      handler(options);
+  ) async => handler(options);
 
   @override
   void close({bool force = false}) {}

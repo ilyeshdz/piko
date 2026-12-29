@@ -1,6 +1,7 @@
 import '../utils/text_initials.dart';
 
 const Object _styleSentinel = Object();
+const Object _profileSentinel = Object();
 
 /// Typography, color, and animation styling stored in `profiles.name_style`.
 ///
@@ -69,10 +70,12 @@ class YapinNameStyle {
     Object? animation = _styleSentinel,
     Object? animationUntil = _styleSentinel,
   }) {
-    final nextColor =
-        identical(color, _styleSentinel) ? this.color : color as String?;
-    final rawColor2 =
-        identical(color2, _styleSentinel) ? this.color2 : color2 as String?;
+    final nextColor = identical(color, _styleSentinel)
+        ? this.color
+        : color as String?;
+    final rawColor2 = identical(color2, _styleSentinel)
+        ? this.color2
+        : color2 as String?;
     return YapinNameStyle(
       font: identical(font, _styleSentinel) ? this.font : font as String?,
       color: nextColor,
@@ -88,18 +91,21 @@ class YapinNameStyle {
 
   factory YapinNameStyle.fromJson(Map<String, dynamic> json) {
     final rawFont = json['f']?.toString().trim().toLowerCase();
-    final font = rawFont != null && validFonts.contains(rawFont) ? rawFont : null;
+    final font = rawFont != null && validFonts.contains(rawFont)
+        ? rawFont
+        : null;
     final rawC = json['c']?.toString().trim();
     final color = rawC != null && _hex6.hasMatch(rawC) ? rawC : null;
     final rawC2 = json['c2']?.toString().trim();
-    final color2 =
-        color != null && rawC2 != null && _hex6.hasMatch(rawC2) ? rawC2 : null;
+    final color2 = color != null && rawC2 != null && _hex6.hasMatch(rawC2)
+        ? rawC2
+        : null;
     final rawAnim = json['a']?.toString().trim().toLowerCase();
     final normalizedAnim = rawAnim == 'shine' ? 'shimmer' : rawAnim;
     final animation =
         normalizedAnim != null && validAnimations.contains(normalizedAnim)
-            ? normalizedAnim
-            : null;
+        ? normalizedAnim
+        : null;
     final rawUntil = json['u'];
     final animationUntil = rawUntil is num ? rawUntil.toInt() : null;
     return YapinNameStyle(
@@ -138,10 +144,7 @@ class YapinNameStyle {
 
 /// External link entry stored in `profiles.links`.
 class YapinProfileLink {
-  const YapinProfileLink({
-    required this.label,
-    required this.url,
-  });
+  const YapinProfileLink({required this.label, required this.url});
 
   final String label;
   final String url;
@@ -159,8 +162,9 @@ class YapinProfileLink {
     if (raw is Map) {
       final url = (raw['url'] ?? raw['href'] ?? '').toString().trim();
       if (url.isEmpty) return null;
-      final labelRaw =
-          (raw['label'] ?? raw['title'] ?? raw['name'] ?? '').toString().trim();
+      final labelRaw = (raw['label'] ?? raw['title'] ?? raw['name'] ?? '')
+          .toString()
+          .trim();
       final host = Uri.tryParse(url)?.host;
       return YapinProfileLink(
         label: labelRaw.isNotEmpty
@@ -173,10 +177,7 @@ class YapinProfileLink {
   }
 
   Map<String, dynamic> toJson() {
-    return <String, dynamic>{
-      'label': label,
-      'url': url,
-    };
+    return <String, dynamic>{'label': label, 'url': url};
   }
 }
 
@@ -193,10 +194,16 @@ class YapinMutuals {
   factory YapinMutuals.fromJson(dynamic raw) {
     if (raw is! Map) return const YapinMutuals();
     final friends = raw['friends'] is List
-        ? (raw['friends'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        ? (raw['friends'] as List)
+              .map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList()
         : const <String>[];
     final servers = raw['servers'] is List
-        ? (raw['servers'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        ? (raw['servers'] as List)
+              .map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList()
         : const <String>[];
     return YapinMutuals(friendIds: friends, serverIds: servers);
   }
@@ -310,9 +317,13 @@ class YapinProfile {
     String? customStatus,
     String? pronouns,
     String? accentColor,
-    String? accentColor2,
-    String? avatarDeco,
-    YapinNameStyle? nameStyle,
+    Object? accentColor2 = _profileSentinel,
+    Object? avatarPath = _profileSentinel,
+    Object? bannerPath = _profileSentinel,
+    Object? profileEffect = _profileSentinel,
+    Object? avatarDeco = _profileSentinel,
+    Object? nameStyle = _profileSentinel,
+    Object? nameBanner = _profileSentinel,
     List<YapinProfileLink>? links,
   }) {
     return YapinProfile(
@@ -320,15 +331,21 @@ class YapinProfile {
       username: username,
       displayName: displayName ?? this.displayName,
       bio: bio ?? this.bio,
-      avatarPath: avatarPath,
-      bannerPath: bannerPath,
+      avatarPath: identical(avatarPath, _profileSentinel)
+          ? this.avatarPath
+          : avatarPath as String?,
+      bannerPath: identical(bannerPath, _profileSentinel)
+          ? this.bannerPath
+          : bannerPath as String?,
       bannerX: bannerX,
       bannerY: bannerY,
       bannerZoom: bannerZoom,
       customStatus: customStatus ?? this.customStatus,
       pronouns: pronouns ?? this.pronouns,
       accentColor: accentColor ?? this.accentColor,
-      accentColor2: accentColor2 ?? this.accentColor2,
+      accentColor2: identical(accentColor2, _profileSentinel)
+          ? this.accentColor2
+          : accentColor2 as String?,
       discriminator: discriminator,
       createdAt: createdAt,
       badges: badges,
@@ -341,10 +358,18 @@ class YapinProfile {
       serverTag: serverTag,
       tag: tag,
       shownBadge: shownBadge,
-      profileEffect: profileEffect,
-      avatarDeco: avatarDeco ?? this.avatarDeco,
-      nameStyle: nameStyle ?? this.nameStyle,
-      nameBanner: nameBanner,
+      profileEffect: identical(profileEffect, _profileSentinel)
+          ? this.profileEffect
+          : profileEffect as String?,
+      avatarDeco: identical(avatarDeco, _profileSentinel)
+          ? this.avatarDeco
+          : avatarDeco as String?,
+      nameStyle: identical(nameStyle, _profileSentinel)
+          ? this.nameStyle
+          : nameStyle as YapinNameStyle?,
+      nameBanner: identical(nameBanner, _profileSentinel)
+          ? this.nameBanner
+          : nameBanner as String?,
       accountLevel: accountLevel,
       giftsGiven: giftsGiven,
       links: links ?? this.links,
@@ -357,10 +382,9 @@ class YapinProfile {
   YapinProfile mergeWith(YapinProfile incoming) {
     return YapinProfile(
       id: incoming.id.isNotEmpty ? incoming.id : id,
-      username:
-          incoming.username.isNotEmpty && incoming.username != 'unknown'
-              ? incoming.username
-              : username,
+      username: incoming.username.isNotEmpty && incoming.username != 'unknown'
+          ? incoming.username
+          : username,
       displayName: incoming.displayName ?? displayName,
       bio: incoming.bio.isNotEmpty ? incoming.bio : bio,
       avatarPath: incoming.avatarPath ?? avatarPath,
@@ -375,8 +399,9 @@ class YapinProfile {
       discriminator: incoming.discriminator ?? discriminator,
       createdAt: incoming.createdAt ?? createdAt,
       badges: incoming.badges.isNotEmpty ? incoming.badges : badges,
-      serverOrder:
-          incoming.serverOrder.isNotEmpty ? incoming.serverOrder : serverOrder,
+      serverOrder: incoming.serverOrder.isNotEmpty
+          ? incoming.serverOrder
+          : serverOrder,
       plusUntil: incoming.plusUntil ?? plusUntil,
       plusBadgeHidden: incoming.plusBadgeHidden || plusBadgeHidden,
       plusSince: incoming.plusSince ?? plusSince,
@@ -449,8 +474,7 @@ class YapinProfile {
       customStatus: json['custom_status'] is String
           ? json['custom_status'] as String
           : null,
-      pronouns:
-          json['pronouns'] is String ? json['pronouns'] as String : null,
+      pronouns: json['pronouns'] is String ? json['pronouns'] as String : null,
       accentColor: json['accent_color'] is String
           ? json['accent_color'] as String
           : null,
@@ -470,22 +494,27 @@ class YapinProfile {
       plusUntil: _parseDate(json['plus_until']),
       plusBadgeHidden: json['plus_badge_hidden'] == true,
       plusSince: _parseDate(json['plus_since']),
-      verifiedAs:
-          json['verified_as'] is String ? json['verified_as'] as String : null,
+      verifiedAs: json['verified_as'] is String
+          ? json['verified_as'] as String
+          : null,
       verifiedHidden: json['verified_hidden'] == true,
-      serverTag:
-          json['server_tag'] is String ? json['server_tag'] as String : null,
+      serverTag: json['server_tag'] is String
+          ? json['server_tag'] as String
+          : null,
       tag: json['tag'] is String ? json['tag'] as String : null,
-      shownBadge:
-          json['shown_badge'] is String ? json['shown_badge'] as String : null,
+      shownBadge: json['shown_badge'] is String
+          ? json['shown_badge'] as String
+          : null,
       profileEffect: json['profile_effect'] is String
           ? json['profile_effect'] as String
           : null,
-      avatarDeco:
-          json['avatar_deco'] is String ? json['avatar_deco'] as String : null,
+      avatarDeco: json['avatar_deco'] is String
+          ? json['avatar_deco'] as String
+          : null,
       nameStyle: parsedStyle,
-      nameBanner:
-          json['name_banner'] is String ? json['name_banner'] as String : null,
+      nameBanner: json['name_banner'] is String
+          ? json['name_banner'] as String
+          : null,
       accountLevel: _parseInt(json['account_level']),
       giftsGiven: _parseInt(json['gifts_given']) ?? 0,
       links: links,
@@ -526,8 +555,7 @@ class YapinProfile {
       if (nameBanner != null) 'name_banner': nameBanner,
       if (accountLevel != null) 'account_level': accountLevel,
       if (giftsGiven > 0) 'gifts_given': giftsGiven,
-      if (links.isNotEmpty)
-        'links': links.map((l) => l.toJson()).toList(),
+      if (links.isNotEmpty) 'links': links.map((l) => l.toJson()).toList(),
     };
   }
 }

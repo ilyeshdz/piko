@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/network/yapin_http_client.dart';
 import 'package:piko/core/realtime/yapin_realtime_client.dart';
@@ -61,40 +62,37 @@ ResponseBody _jsonBody(Object data, {int statusCode = 200}) {
 }
 
 void main() {
-  test('bootstrap unpacks bootstrap_v5 packed response and falls back on 42883/PGRST202',
-      () async {
+  test('bootstrap unpacks bootstrap_v5 packed response and falls back on 42883/PGRST202', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.path.endsWith('/rpc/bootstrap_v5')) {
-        return _jsonBody(
-          <String, dynamic>{'code': 'PGRST202', 'message': 'not found'},
-          statusCode: 404,
-        );
+        return _jsonBody(<String, dynamic>{
+          'code': 'PGRST202',
+          'message': 'not found',
+        }, statusCode: 404);
       }
       if (options.path.endsWith('/rpc/bootstrap_v4')) {
-        return _jsonBody(
-          <String, dynamic>{'code': '42883', 'message': 'function missing'},
-          statusCode: 400,
-        );
+        return _jsonBody(<String, dynamic>{
+          'code': '42883',
+          'message': 'function missing',
+        }, statusCode: 400);
       }
       if (options.path.endsWith('/rpc/bootstrap_v3')) {
-        return _jsonBody(
-          <String, dynamic>{
-            'profiles': <String, dynamic>{
-              'c': <String>['id', 'username', 'display_name'],
-              'r': <List<dynamic>>[
-                <dynamic>['u-1', 'kari', 'Kari'],
-              ],
-            },
-            'servers': <String, dynamic>{
-              'c': <String>['id', 'name', 'owner_id'],
-              'r': <List<dynamic>>[
-                <dynamic>['s-1', 'Piko HQ', 'u-1'],
-              ],
-            },
-            'channels': <dynamic>[],
-            'dm_channels': <dynamic>[],
+        return _jsonBody(<String, dynamic>{
+          'profiles': <String, dynamic>{
+            'c': <String>['id', 'username', 'display_name'],
+            'r': <List<dynamic>>[
+              <dynamic>['u-1', 'kari', 'Kari'],
+            ],
           },
-        );
+          'servers': <String, dynamic>{
+            'c': <String>['id', 'name', 'owner_id'],
+            'r': <List<dynamic>>[
+              <dynamic>['s-1', 'Piko HQ', 'u-1'],
+            ],
+          },
+          'channels': <dynamic>[],
+          'dm_channels': <dynamic>[],
+        });
       }
       return _jsonBody(<String, dynamic>{}, statusCode: 500);
     });
@@ -116,18 +114,14 @@ void main() {
     final payload = await repo.bootstrap();
     expect(payload.profiles['u-1']?.displayName, 'Kari');
     expect(payload.servers.single.name, 'Piko HQ');
-    expect(
-      adapter.requests.map((r) => r.uri.path).toList(),
-      <String>[
-        '/rest/v1/rpc/bootstrap_v5',
-        '/rest/v1/rpc/bootstrap_v4',
-        '/rest/v1/rpc/bootstrap_v3',
-      ],
-    );
+    expect(adapter.requests.map((r) => r.uri.path).toList(), <String>[
+      '/rest/v1/rpc/bootstrap_v5',
+      '/rest/v1/rpc/bootstrap_v4',
+      '/rest/v1/rpc/bootstrap_v3',
+    ]);
   });
 
-  test('updateProfile uses Prefer return=minimal and explicit granted SELECT columns',
-      () async {
+  test('updateProfile uses Prefer return=minimal and explicit granted SELECT columns', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.method == 'PATCH' && options.path.endsWith('/profiles')) {
         return ResponseBody.fromString('', 204);
@@ -165,6 +159,13 @@ void main() {
       bio: '   ',
       customStatus: '',
       accentColor: 'invalid',
+      accentColor2: '#112233',
+      avatarPath: 'avatars/current.png',
+      bannerPath: 'banners/current.webp',
+      profileEffect: 'starry-night',
+      avatarDeco: 'fx:neon',
+      nameStyle: const YapinNameStyle(font: 'mono', color: '#AABBCC'),
+      nameBanner: 'advent',
     );
 
     expect(updated.displayName, 'Kari Live');
@@ -180,6 +181,13 @@ void main() {
       'bio': '',
       'custom_status': null,
       'accent_color': null,
+      'accent_color2': '#112233',
+      'avatar_path': 'avatars/current.png',
+      'banner_path': 'banners/current.webp',
+      'profile_effect': 'starry-night',
+      'avatar_deco': 'fx:neon',
+      'name_style': <String, dynamic>{'f': 'mono', 'c': '#AABBCC'},
+      'name_banner': 'advent',
     });
 
     final getReq = adapter.requests[1];
@@ -192,8 +200,7 @@ void main() {
     expect(getReq.uri.queryParameters['limit'], '1');
   });
 
-  test('fetchProfiles queries explicit granted columns and sendPresence calls set_status_pref',
-      () async {
+  test('fetchProfiles queries explicit granted columns and sendPresence calls set_status_pref', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.method == 'GET' && options.path.endsWith('/profiles')) {
         return _jsonBody(<Map<String, dynamic>>[
@@ -242,49 +249,56 @@ void main() {
     expect(adapter.requests[2].body, <String, dynamic>{'p': 'dnd'});
   });
 
-  test('fetchWhoOnline, sendHeartbeat, and fetchMyStatusPref call expected RPCs',
-      () async {
-    final adapter = _FakeAdapter((options) async {
-      if (options.path.endsWith('/rpc/who_online')) {
-        return _jsonBody(<String, dynamic>{
-          'rows': <List<dynamic>>[
-            <dynamic>['u-2', 'online', null],
-            <dynamic>['u-3', 'dnd', null],
-          ],
-        });
-      }
-      if (options.path.endsWith('/rpc/heartbeat')) {
-        return _jsonBody(<String, dynamic>{});
-      }
-      if (options.path.endsWith('/rpc/my_status_pref')) {
-        return _jsonBody('idle');
-      }
-      return _jsonBody(<String, dynamic>{}, statusCode: 404);
-    });
+  test(
+    'fetchWhoOnline, sendHeartbeat, and fetchMyStatusPref call expected RPCs',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        if (options.path.endsWith('/rpc/who_online')) {
+          return _jsonBody(<String, dynamic>{
+            'rows': <List<dynamic>>[
+              <dynamic>['u-2', 'online', null],
+              <dynamic>['u-3', 'dnd', null],
+            ],
+          });
+        }
+        if (options.path.endsWith('/rpc/heartbeat')) {
+          return _jsonBody(<String, dynamic>{});
+        }
+        if (options.path.endsWith('/rpc/my_status_pref')) {
+          return _jsonBody('idle');
+        }
+        return _jsonBody(<String, dynamic>{}, statusCode: 404);
+      });
 
-    final dio = Dio(BaseOptions(validateStatus: (_) => true))
-      ..httpClientAdapter = adapter;
-    final repo = LiveYapinRepository(
-      httpClient: YapinHttpClient(
-        dio: dio,
-        getAccessToken: () => 'tok',
-        refreshAccessToken: () async => null,
-        useHetznerProxy: false,
-      ),
-      realtimeClient: YapinRealtimeClient(),
-      currentUserId: 'u-1',
-    );
-    addTearDown(repo.dispose);
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
 
-    final online = await repo.fetchWhoOnline(serverId: 's-1', extraIds: <String>['u-2']);
-    expect(online, <String, String>{'u-2': 'online', 'u-3': 'dnd'});
-    await repo.sendHeartbeat('off');
-    expect(adapter.requests[1].body, <String, dynamic>{'st': 'invisible', 'act': null});
-    expect(await repo.fetchMyStatusPref(), 'idle');
-  });
+      final online = await repo.fetchWhoOnline(
+        serverId: 's-1',
+        extraIds: <String>['u-2'],
+      );
+      expect(online, <String, String>{'u-2': 'online', 'u-3': 'dnd'});
+      await repo.sendHeartbeat('off');
+      expect(adapter.requests[1].body, <String, dynamic>{
+        'st': 'invisible',
+        'act': null,
+      });
+      expect(await repo.fetchMyStatusPref(), 'idle');
+    },
+  );
 
-  test('fetchEmojisByIds, fetchInviteCard, joinServerByInvite, and pressMessageButton call expected RPCs',
-      () async {
+  test('fetchEmojisByIds, fetchInviteCard, joinServerByInvite, and pressMessageButton call expected RPCs', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.path.endsWith('/rpc/emojis_by_ids')) {
         return _jsonBody(<Map<String, dynamic>>[
@@ -328,9 +342,10 @@ void main() {
     );
     addTearDown(repo.dispose);
 
-    final emojis = await repo.fetchEmojisByIds(
-      <String>['da829044-61f2-4665-b4b6-1570bd35aee6', 'da829044-61f2-4665-b4b6-1570bd35aee6'],
-    );
+    final emojis = await repo.fetchEmojisByIds(<String>[
+      'da829044-61f2-4665-b4b6-1570bd35aee6',
+      'da829044-61f2-4665-b4b6-1570bd35aee6',
+    ]);
     expect(emojis.single.name, 'cat');
     expect(adapter.requests[0].uri.path, '/rest/v1/rpc/emojis_by_ids');
     expect(adapter.requests[0].body, <String, dynamic>{
@@ -340,12 +355,16 @@ void main() {
     final card = await repo.fetchInviteCard('piko123');
     expect(card?.serverId, 's-9');
     expect(card?.partner, isTrue);
-    expect(adapter.requests[1].body, <String, dynamic>{'invite_code': 'piko123'});
+    expect(adapter.requests[1].body, <String, dynamic>{
+      'invite_code': 'piko123',
+    });
 
     final joinedSid = await repo.joinServerByInvite('piko123');
     expect(joinedSid, 's-9');
     expect(adapter.requests[2].uri.path, '/rest/v1/rpc/join_server');
-    expect(adapter.requests[2].body, <String, dynamic>{'invite_code': 'piko123'});
+    expect(adapter.requests[2].body, <String, dynamic>{
+      'invite_code': 'piko123',
+    });
 
     await repo.pressMessageButton('m-1', 'btn_ok');
     expect(adapter.requests[3].uri.path, '/rest/v1/rpc/press_button');
@@ -355,11 +374,13 @@ void main() {
     });
   });
 
-  test('fetchServerCommands falls back to server_bot_commands and runBotCommand calls run_command',
-      () async {
+  test('fetchServerCommands falls back to server_bot_commands and runBotCommand calls run_command', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.path.endsWith('/rpc/server_command_menu')) {
-        return _jsonBody(<String, dynamic>{'code': 'PGRST202', 'message': 'missing'}, statusCode: 404);
+        return _jsonBody(<String, dynamic>{
+          'code': 'PGRST202',
+          'message': 'missing',
+        }, statusCode: 404);
       }
       if (options.path.endsWith('/rpc/server_bot_commands')) {
         return _jsonBody(<Map<String, dynamic>>[
@@ -427,8 +448,7 @@ void main() {
     });
   });
 
-  test('profileSelectColumns exposes extended granted fields and mutuals/blocks call expected endpoints',
-      () async {
+  test('profileSelectColumns exposes extended granted fields and mutuals/blocks call expected endpoints', () async {
     final cols = LiveYapinRepository.profileSelectColumns.split(',');
     for (final col in <String>[
       'avatar_deco',
@@ -497,12 +517,15 @@ void main() {
     expect(adapter.requests[2].uri.queryParameters['blocked'], 'eq.u-2');
   });
 
-  test('fetchServerMembers calls server_members_slice, server_role_assignments, and roles',
-      () async {
+  test('fetchServerMembers calls server_members_slice, server_role_assignments, and roles', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.path.endsWith('/rpc/server_members_slice')) {
         return _jsonBody(<Map<String, dynamic>>[
-          <String, dynamic>{'server_id': 's-1', 'user_id': 'u-2', 'nickname': 'Lex'},
+          <String, dynamic>{
+            'server_id': 's-1',
+            'user_id': 'u-2',
+            'nickname': 'Lex',
+          },
         ]);
       }
       if (options.path.endsWith('/rpc/server_role_assignments')) {
@@ -553,123 +576,142 @@ void main() {
     expect(found, <String>['u-2']);
   });
 
-  test('moderation, role, and invite RPCs call expected endpoints and params',
-      () async {
-    final adapter = _FakeAdapter((options) async {
-      return _jsonBody(<String, dynamic>{});
-    });
+  test(
+    'moderation, role, and invite RPCs call expected endpoints and params',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        return _jsonBody(<String, dynamic>{});
+      });
 
-    final dio = Dio(BaseOptions(validateStatus: (_) => true))
-      ..httpClientAdapter = adapter;
-    final repo = LiveYapinRepository(
-      httpClient: YapinHttpClient(
-        dio: dio,
-        getAccessToken: () => 'tok',
-        refreshAccessToken: () async => null,
-        useHetznerProxy: false,
-      ),
-      realtimeClient: YapinRealtimeClient(),
-      currentUserId: 'u-1',
-    );
-    addTearDown(repo.dispose);
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
 
-    await repo.kickMember('s-1', 'u-2');
-    await repo.banMember('s-1', 'u-2');
-    await repo.timeoutMember('s-1', 'u-2', minutes: 10, reason: 'spam');
-    await repo.removeMemberRole('s-1', 'u-2', 'r-1');
-    await repo.reorderRoles('s-1', <String>['r-2', 'r-1']);
-    await repo.setEveryonePerms('s-1', <String, dynamic>{'send_messages': true});
-    await repo.setVanityInvite('s-1', 'piko');
+      await repo.kickMember('s-1', 'u-2');
+      await repo.banMember('s-1', 'u-2');
+      await repo.timeoutMember('s-1', 'u-2', minutes: 10, reason: 'spam');
+      await repo.removeMemberRole('s-1', 'u-2', 'r-1');
+      await repo.reorderRoles('s-1', <String>['r-2', 'r-1']);
+      await repo.setEveryonePerms('s-1', <String, dynamic>{
+        'send_messages': true,
+      });
+      await repo.setVanityInvite('s-1', 'piko');
 
-    expect(adapter.requests[0].uri.path, '/rest/v1/rpc/kick_member');
-    expect(adapter.requests[0].body, <String, dynamic>{'sid': 's-1', 'target': 'u-2'});
-    expect(adapter.requests[1].uri.path, '/rest/v1/rpc/ban_member');
-    expect(adapter.requests[2].uri.path, '/rest/v1/rpc/server_timeout');
-    expect(adapter.requests[2].body, <String, dynamic>{
-      'sid': 's-1',
-      'target': 'u-2',
-      'minutes': 10,
-      'why': 'spam',
-    });
-    expect(adapter.requests[3].uri.path, '/rest/v1/rpc/drop_member_role');
-    expect(adapter.requests[3].body, <String, dynamic>{
-      'sid': 's-1',
-      'uid': 'u-2',
-      'rid': 'r-1',
-    });
-    expect(adapter.requests[4].uri.path, '/rest/v1/rpc/reorder_roles');
-    expect(adapter.requests[4].body, <String, dynamic>{
-      'sid': 's-1',
-      'ids': <String>['r-2', 'r-1'],
-    });
-    expect(adapter.requests[5].uri.path, '/rest/v1/rpc/set_everyone_perms');
-    expect(adapter.requests[6].uri.path, '/rest/v1/rpc/set_vanity_invite');
-    expect(adapter.requests[6].body, <String, dynamic>{'sid': 's-1', 'p_code': 'piko'});
-  });
+      expect(adapter.requests[0].uri.path, '/rest/v1/rpc/kick_member');
+      expect(adapter.requests[0].body, <String, dynamic>{
+        'sid': 's-1',
+        'target': 'u-2',
+      });
+      expect(adapter.requests[1].uri.path, '/rest/v1/rpc/ban_member');
+      expect(adapter.requests[2].uri.path, '/rest/v1/rpc/server_timeout');
+      expect(adapter.requests[2].body, <String, dynamic>{
+        'sid': 's-1',
+        'target': 'u-2',
+        'minutes': 10,
+        'why': 'spam',
+      });
+      expect(adapter.requests[3].uri.path, '/rest/v1/rpc/drop_member_role');
+      expect(adapter.requests[3].body, <String, dynamic>{
+        'sid': 's-1',
+        'uid': 'u-2',
+        'rid': 'r-1',
+      });
+      expect(adapter.requests[4].uri.path, '/rest/v1/rpc/reorder_roles');
+      expect(adapter.requests[4].body, <String, dynamic>{
+        'sid': 's-1',
+        'ids': <String>['r-2', 'r-1'],
+      });
+      expect(adapter.requests[5].uri.path, '/rest/v1/rpc/set_everyone_perms');
+      expect(adapter.requests[6].uri.path, '/rest/v1/rpc/set_vanity_invite');
+      expect(adapter.requests[6].body, <String, dynamic>{
+        'sid': 's-1',
+        'p_code': 'piko',
+      });
+    },
+  );
 
-  test('media upload uses Yapin attachment path format and scans after PUT',
-      () async {
-    final adapter = _FakeAdapter((options) async {
-      if (options.path.endsWith('/api/media/upload-url')) {
+  test(
+    'media upload uses Yapin attachment path format and scans after PUT',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        if (options.path.endsWith('/api/media/upload-url')) {
+          return _jsonBody(<String, dynamic>{
+            'url': 'https://storage.example/upload',
+            'headers': <String, String>{'x-upload-token': 'upload-token'},
+          });
+        }
+        if (options.path.endsWith('/api/media/scan')) {
+          return _jsonBody(<String, dynamic>{'verdict': 'ok'});
+        }
+        if (options.path.endsWith('/upload')) {
+          return ResponseBody.fromString('', 200);
+        }
         return _jsonBody(<String, dynamic>{
-          'url': 'https://storage.example/upload',
-          'headers': <String, String>{'x-upload-token': 'upload-token'},
-        });
-      }
-      if (options.path.endsWith('/api/media/scan')) {
-        return _jsonBody(<String, dynamic>{'verdict': 'ok'});
-      }
-      if (options.path.endsWith('/upload')) {
-        return ResponseBody.fromString('', 200);
-      }
-      return _jsonBody(<String, dynamic>{
-        'error': 'unexpected ${options.method} ${options.uri}',
-      }, statusCode: 404);
-    });
-    final dio = Dio(BaseOptions(validateStatus: (_) => true))
-      ..httpClientAdapter = adapter;
-    final repo = LiveYapinRepository(
-      httpClient: YapinHttpClient(
-        dio: dio,
-        getAccessToken: () => 'tok',
-        refreshAccessToken: () async => null,
-        useHetznerProxy: false,
-      ),
-      realtimeClient: YapinRealtimeClient(),
-      currentUserId: 'u-1',
-    );
-    addTearDown(repo.dispose);
-    final directory = await Directory.systemTemp.createTemp('piko-upload-test');
-    addTearDown(() => directory.delete(recursive: true));
-    final file = File('${directory.path}/voice.m4a');
-    await file.writeAsBytes(<int>[1, 2, 3, 4]);
+          'error': 'unexpected ${options.method} ${options.uri}',
+        }, statusCode: 404);
+      });
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+      final directory = await Directory.systemTemp.createTemp(
+        'piko-upload-test',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/voice.m4a');
+      await file.writeAsBytes(<int>[1, 2, 3, 4]);
 
-    final uploaded = await repo.uploadAndScanAttachment(
-      localPath: file.path,
-      name: 'voice.m4a',
-      mime: 'audio/mp4',
-      serverId: 's-1',
-      voiceMessage: true,
-    );
+      final uploaded = await repo.uploadAndScanAttachment(
+        localPath: file.path,
+        name: 'voice.m4a',
+        mime: 'audio/mp4',
+        serverId: 's-1',
+        voiceMessage: true,
+      );
 
-    expect(uploaded.path,
-        matches(RegExp(r'^u-1/voice-\d+-[a-f0-9]{6}\.m4a$')));
-    expect(adapter.requests.map((request) => request.method),
-        <String>['POST', 'PUT', 'POST']);
-    expect(adapter.requests[0].body, <String, dynamic>{
-      'bucket': 'attachments',
-      'path': uploaded.path,
-      'type': 'audio/mp4',
-      'size': 4,
-      'serverId': 's-1',
-    });
-    expect(adapter.requests[1].headers['x-upload-token'], 'upload-token');
-    expect(adapter.requests[2].body, <String, dynamic>{
-      'bucket': 'attachments',
-      'path': uploaded.path,
-      'serverId': 's-1',
-    });
-  });
+      expect(
+        uploaded.path,
+        matches(RegExp(r'^u-1/voice-\d+-[a-f0-9]{6}\.m4a$')),
+      );
+      expect(adapter.requests.map((request) => request.method), <String>[
+        'POST',
+        'PUT',
+        'POST',
+      ]);
+      expect(adapter.requests[0].body, <String, dynamic>{
+        'bucket': 'attachments',
+        'path': uploaded.path,
+        'type': 'audio/mp4',
+        'size': 4,
+        'serverId': 's-1',
+      });
+      expect(adapter.requests[1].headers['x-upload-token'], 'upload-token');
+      expect(adapter.requests[2].body, <String, dynamic>{
+        'bucket': 'attachments',
+        'path': uploaded.path,
+        'serverId': 's-1',
+      });
+    },
+  );
 
   test('createServer uses Yapin RPCs for blank and template layouts', () async {
     final adapter = _FakeAdapter((options) async {
@@ -679,7 +721,9 @@ void main() {
       if (options.path.endsWith('/rpc/create_server_from_layout')) {
         return _jsonBody('server-gaming');
       }
-      return _jsonBody(<String, dynamic>{'error': 'unexpected request'}, statusCode: 404);
+      return _jsonBody(<String, dynamic>{
+        'error': 'unexpected request',
+      }, statusCode: 404);
     });
     final dio = Dio(BaseOptions(validateStatus: (_) => true))
       ..httpClientAdapter = adapter;
@@ -712,12 +756,20 @@ void main() {
       'server_name': 'Blank test',
       'server_icon': null,
     });
-    final layoutRequest = Map<String, dynamic>.from(adapter.requests.last.body as Map);
-    expect(layoutRequest.keys.toSet(), <String>{'p_layout', 'server_name', 'server_icon'});
+    final layoutRequest = Map<String, dynamic>.from(
+      adapter.requests.last.body as Map,
+    );
+    expect(layoutRequest.keys.toSet(), <String>{
+      'p_layout',
+      'server_name',
+      'server_icon',
+    });
     expect(layoutRequest['server_name'], 'Gaming test');
     final layout = Map<String, dynamic>.from(layoutRequest['p_layout'] as Map);
-    expect((layout['categories'] as List).map((value) => (value as Map)['name']),
-        <String>['Info', 'Chat', 'Gaming', 'Voice']);
+    expect(
+      (layout['categories'] as List).map((value) => (value as Map)['name']),
+      <String>['Info', 'Chat', 'Gaming', 'Voice'],
+    );
     expect((layout['channels'] as List).length, 11);
     expect((layout['roles'] as List).length, 3);
   });

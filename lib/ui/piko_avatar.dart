@@ -14,6 +14,7 @@ class PikoAvatar extends StatelessWidget {
     super.key,
     required this.initials,
     this.imageUrl,
+    this.imageProvider,
     this.radius = 16,
     this.tint,
     this.presenceStatus,
@@ -25,6 +26,7 @@ class PikoAvatar extends StatelessWidget {
 
   final String initials;
   final String? imageUrl;
+  final ImageProvider? imageProvider;
   final double radius;
   final Color? tint;
   final String? presenceStatus;
@@ -62,13 +64,31 @@ class PikoAvatar extends StatelessWidget {
     );
     final isGifAvatar =
         imageUrl != null &&
-        imageUrl!.toLowerCase().split('?').first.split('#').first.endsWith('.gif');
+        imageUrl!
+            .toLowerCase()
+            .split('?')
+            .first
+            .split('#')
+            .first
+            .endsWith('.gif');
 
     final avatar = ClipOval(
       child: SizedBox(
         width: radius * 2,
         height: radius * 2,
-        child: imageUrl != null
+        child: imageProvider != null
+            ? Image(
+                image: ResizeImage.resizeIfNeeded(
+                  decodePx,
+                  decodePx,
+                  imageProvider!,
+                ),
+                width: radius * 2,
+                height: radius * 2,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => initialsWidget,
+              )
+            : imageUrl != null
             ? Image.network(
                 imageUrl!,
                 width: radius * 2,

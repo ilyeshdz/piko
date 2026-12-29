@@ -111,6 +111,13 @@ abstract class WorkspaceRepository {
     String? bio,
     String? customStatus,
     String? accentColor,
+    String? accentColor2,
+    String? avatarPath,
+    String? bannerPath,
+    String? profileEffect,
+    String? avatarDeco,
+    YapinNameStyle? nameStyle,
+    String? nameBanner,
   });
 
   Future<void> markRead(String channelId);
@@ -655,6 +662,13 @@ class LiveYapinRepository implements WorkspaceRepository {
     String? bio,
     String? customStatus,
     String? accentColor,
+    String? accentColor2,
+    String? avatarPath,
+    String? bannerPath,
+    String? profileEffect,
+    String? avatarDeco,
+    YapinNameStyle? nameStyle,
+    String? nameBanner,
   }) async {
     final hexPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
     final body = <String, dynamic>{
@@ -671,6 +685,23 @@ class LiveYapinRepository implements WorkspaceRepository {
         'accent_color': hexPattern.hasMatch(accentColor.trim())
             ? accentColor.trim()
             : null,
+      if (accentColor2 != null)
+        'accent_color2': hexPattern.hasMatch(accentColor2.trim())
+            ? accentColor2.trim()
+            : null,
+      if (avatarPath != null)
+        'avatar_path': avatarPath.trim().isEmpty ? null : avatarPath.trim(),
+      if (bannerPath != null)
+        'banner_path': bannerPath.trim().isEmpty ? null : bannerPath.trim(),
+      if (profileEffect != null)
+        'profile_effect': profileEffect.trim().isEmpty
+            ? null
+            : profileEffect.trim(),
+      if (avatarDeco != null)
+        'avatar_deco': avatarDeco.trim().isEmpty ? null : avatarDeco.trim(),
+      if (nameStyle != null) 'name_style': nameStyle.toJson(),
+      if (nameBanner != null)
+        'name_banner': nameBanner.trim().isEmpty ? null : nameBanner.trim(),
     };
     await httpClient.restPatch(
       'profiles',
@@ -3130,6 +3161,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String? bio,
     String? customStatus,
     String? accentColor,
+    String? accentColor2,
+    String? avatarPath,
+    String? bannerPath,
+    String? profileEffect,
+    String? avatarDeco,
+    YapinNameStyle? nameStyle,
+    String? nameBanner,
   }) async {
     final current = _profiles[demoUserId]!;
     final hexPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
@@ -3146,20 +3184,56 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     final nextAccent = accentColor == null
         ? current.accentColor
         : (hexPattern.hasMatch(accentColor.trim()) ? accentColor.trim() : null);
+    final nextAccent2 = accentColor2 == null
+        ? current.accentColor2
+        : (hexPattern.hasMatch(accentColor2.trim())
+              ? accentColor2.trim()
+              : null);
     final updated = YapinProfile(
       id: current.id,
       username: current.username,
       displayName: nextDisplayName,
       bio: nextBio,
-      avatarPath: current.avatarPath,
-      bannerPath: current.bannerPath,
+      avatarPath: avatarPath == null
+          ? current.avatarPath
+          : (avatarPath.trim().isEmpty ? null : avatarPath.trim()),
+      bannerPath: bannerPath == null
+          ? current.bannerPath
+          : (bannerPath.trim().isEmpty ? null : bannerPath.trim()),
+      bannerX: current.bannerX,
+      bannerY: current.bannerY,
+      bannerZoom: current.bannerZoom,
       customStatus: nextStatus,
       pronouns: nextPronouns,
       accentColor: nextAccent,
+      accentColor2: nextAccent2,
+      profileEffect: profileEffect == null
+          ? current.profileEffect
+          : (profileEffect.trim().isEmpty ? null : profileEffect.trim()),
+      avatarDeco: avatarDeco == null
+          ? current.avatarDeco
+          : (avatarDeco.trim().isEmpty ? null : avatarDeco.trim()),
+      nameStyle: nameStyle == null
+          ? current.nameStyle
+          : (nameStyle.isEmpty ? null : nameStyle),
+      nameBanner: nameBanner == null
+          ? current.nameBanner
+          : (nameBanner.trim().isEmpty ? null : nameBanner.trim()),
+      plusUntil: current.plusUntil,
+      plusBadgeHidden: current.plusBadgeHidden,
+      plusSince: current.plusSince,
+      verifiedAs: current.verifiedAs,
+      verifiedHidden: current.verifiedHidden,
+      serverTag: current.serverTag,
+      tag: current.tag,
+      shownBadge: current.shownBadge,
       discriminator: current.discriminator,
       createdAt: current.createdAt,
       badges: current.badges,
       serverOrder: current.serverOrder,
+      accountLevel: current.accountLevel,
+      giftsGiven: current.giftsGiven,
+      links: current.links,
     );
     _profiles[demoUserId] = updated;
     return updated;

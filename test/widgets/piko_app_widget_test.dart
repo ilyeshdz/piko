@@ -32,6 +32,13 @@ class _FailingProfileDemoRepo extends DemoWorkspaceRepository {
     String? bio,
     String? customStatus,
     String? accentColor,
+    String? accentColor2,
+    String? avatarPath,
+    String? bannerPath,
+    String? profileEffect,
+    String? avatarDeco,
+    YapinNameStyle? nameStyle,
+    String? nameBanner,
   }) async {
     if (failNextUpdate) {
       failNextUpdate = false;
@@ -43,6 +50,13 @@ class _FailingProfileDemoRepo extends DemoWorkspaceRepository {
       bio: bio,
       customStatus: customStatus,
       accentColor: accentColor,
+      accentColor2: accentColor2,
+      avatarPath: avatarPath,
+      bannerPath: bannerPath,
+      profileEffect: profileEffect,
+      avatarDeco: avatarDeco,
+      nameStyle: nameStyle,
+      nameBanner: nameBanner,
     );
   }
 }
@@ -194,6 +208,9 @@ void main() {
 
       // Failed profile save shows inline error banner and never shows Saved!
       demoRepo.failNextUpdate = true;
+      final displayNameField = find.widgetWithText(TextField, 'Kari');
+      await tester.enterText(displayNameField, 'Kari Draft');
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Save changes'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save changes'));
@@ -205,8 +222,11 @@ void main() {
       expect(find.text('Saved!'), findsNothing);
 
       // Update display name and succeed
-      final displayNameField = find.widgetWithText(TextField, 'Kari');
-      await tester.enterText(displayNameField, 'Kari Dev');
+      final failedDraftField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.controller?.text == 'Kari Draft',
+      );
+      await tester.enterText(failedDraftField, 'Kari Dev');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Save changes'));
       await tester.pumpAndSettle();

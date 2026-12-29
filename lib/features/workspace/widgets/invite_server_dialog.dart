@@ -43,6 +43,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
   bool _copiedPrimary = false;
   String? _vanityError;
   String? _vanitySaved;
+  String _savedVanityCode = '';
   String _query = '';
 
   @override
@@ -69,6 +70,7 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
       if (vanity != null && _vanityController.text.isEmpty) {
         _vanityController.text = vanity.code;
       }
+      _savedVanityCode = vanity?.code ?? '';
       _primaryUrl ??= list.isNotEmpty ? list.first.url : null;
     });
   }
@@ -150,8 +152,22 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
       setState(() => _vanityError = err);
       return;
     }
-    setState(() => _vanitySaved = 'Vanity URL updated.');
+    setState(() {
+      _savedVanityCode = code;
+      _vanitySaved = 'Vanity URL updated.';
+    });
     await _loadInvites();
+  }
+
+  bool get _hasVanityChanges =>
+      _vanityController.text.trim() != _savedVanityCode;
+
+  void _resetVanityDraft() {
+    setState(() {
+      _vanityController.text = _savedVanityCode;
+      _vanityError = null;
+      _vanitySaved = null;
+    });
   }
 
   Future<void> _revoke(String code) async {
@@ -217,303 +233,302 @@ class _InviteServerDialogState extends ConsumerState<InviteServerDialog> {
             isDense: true,
             hintText: 'Search contacts',
             prefixIcon: LucideIcons.search,
-            onChanged: (v) =>
-                setState(() => _query = v.trim().toLowerCase()),
+            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
           ),
-                const SizedBox(height: 10),
-                if (contacts.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(
-                      _query.isEmpty
-                          ? 'No DM contacts yet. Share the invite link below.'
-                          : 'No contacts matching "$_query".',
-                      style: TextStyle(color: colors.textMuted, fontSize: 12.5),
-                    ),
-                  )
-                else
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 160),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: contacts.length,
-                      itemBuilder: (context, idx) {
-                        final uid = contacts[idx];
-                        final profile = state.profiles[uid];
-                        final sent = _sentUserIds.contains(uid);
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: <Widget>[
-                              PikoAvatar(
-                                initials: profile?.initials ?? '?',
-                                imageUrl: YapinMediaUrlBuilder.resolve(
-                                  'avatars',
-                                  profile?.avatarPath,
-                                ),
-                                radius: 15,
-                                tint: parseHexColor(profile?.accentColor),
-                                decoration: profile?.avatarDeco,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  profile?.effectiveName ?? uid,
-                                  style: TextStyle(
-                                    color: colors.textPrimary,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              PikoButton(
-                                label: sent ? 'Sent' : 'Invite',
-                                size: PikoButtonSize.sm,
-                                variant: sent
-                                    ? PikoButtonVariant.secondary
-                                    : PikoButtonVariant.primary,
-                                onPressed: sent ? null : () => _inviteUser(uid),
-                              ),
-                            ],
+          const SizedBox(height: 10),
+          if (contacts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                _query.isEmpty
+                    ? 'No DM contacts yet. Share the invite link below.'
+                    : 'No contacts matching "$_query".',
+                style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: contacts.length,
+                itemBuilder: (context, idx) {
+                  final uid = contacts[idx];
+                  final profile = state.profiles[uid];
+                  final sent = _sentUserIds.contains(uid);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: <Widget>[
+                        PikoAvatar(
+                          initials: profile?.initials ?? '?',
+                          imageUrl: YapinMediaUrlBuilder.resolve(
+                            'avatars',
+                            profile?.avatarPath,
                           ),
-                        );
-                      },
+                          radius: 15,
+                          tint: parseHexColor(profile?.accentColor),
+                          decoration: profile?.avatarDeco,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            profile?.effectiveName ?? uid,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        PikoButton(
+                          label: sent ? 'Sent' : 'Invite',
+                          size: PikoButtonSize.sm,
+                          variant: sent
+                              ? PikoButtonVariant.secondary
+                              : PikoButtonVariant.primary,
+                          onPressed: sent ? null : () => _inviteUser(uid),
+                        ),
+                      ],
                     ),
+                  );
+                },
+              ),
+            ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: colors.border),
+          const SizedBox(height: 14),
+          Text(
+            'INVITE LINK',
+            style: TextStyle(
+              color: colors.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 9,
                   ),
-                const SizedBox(height: 14),
-                Divider(height: 1, color: colors.border),
-                const SizedBox(height: 14),
-                Text(
-                  'INVITE LINK',
-                  style: TextStyle(
-                    color: colors.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
+                  decoration: BoxDecoration(
+                    color: colors.composerBg,
+                    borderRadius: BorderRadius.circular(PikoRadii.sm),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Text(
+                    _primaryUrl ?? 'Click Generate to create a link',
+                    style: TextStyle(
+                      color: _primaryUrl != null
+                          ? colors.textPrimary
+                          : colors.textMuted,
+                      fontSize: 12.5,
+                      fontFamily: 'monospace',
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const SizedBox(height: 8),
-                Row(
+              ),
+              const SizedBox(width: 8),
+              PikoButton(
+                label: _copiedPrimary ? 'Copied!' : 'Copy',
+                size: PikoButtonSize.sm,
+                onPressed: () async {
+                  final url = await _ensureInviteUrl();
+                  if (url == null) return;
+                  await Clipboard.setData(ClipboardData(text: url));
+                  if (mounted) setState(() => _copiedPrimary = true);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: <Widget>[
+              PikoButton(
+                label: 'Generate new link',
+                icon: LucideIcons.link2,
+                variant: PikoButtonVariant.secondary,
+                size: PikoButtonSize.sm,
+                loading: _busy,
+                onPressed: _busy ? null : _generateNewLink,
+              ),
+              if (canSkipApply)
+                PikoButton(
+                  label: 'Skip-apply invite',
+                  icon: LucideIcons.badgeCheck,
+                  variant: PikoButtonVariant.ghost,
+                  size: PikoButtonSize.sm,
+                  onPressed: _busy ? null : _createSkipApply,
+                ),
+            ],
+          ),
+          if (canManageServer) ...<Widget>[
+            const SizedBox(height: 16),
+            Text(
+              'VANITY URL',
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: <Widget>[
+                Text(
+                  'yapin.gg/invite/',
+                  style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: PikoInput(
+                    controller: _vanityController,
+                    isDense: true,
+                    hintText: 'custom-code',
+                    onChanged: (_) => setState(() {
+                      _vanityError = null;
+                      _vanitySaved = null;
+                    }),
+                  ),
+                ),
+              ],
+            ),
+            if (_hasVanityChanges) ...<Widget>[
+              const SizedBox(height: 8),
+              PikoUnsavedChangesBar(
+                onReset: _resetVanityDraft,
+                onSave: _saveVanity,
+                loading: _busy,
+                message: 'Vanity URL is not saved',
+                saveLabel: 'Save',
+              ),
+            ],
+            if (_vanityError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: PikoBanner(
+                  message: _vanityError!,
+                  variant: PikoBannerVariant.danger,
+                ),
+              ),
+            if (_vanitySaved != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: PikoBanner(
+                  message: _vanitySaved!,
+                  variant: PikoBannerVariant.success,
+                ),
+              ),
+          ],
+          const SizedBox(height: 16),
+          Text(
+            'ACTIVE INVITES',
+            style: TextStyle(
+              color: colors.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (_loadingInvites)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(child: PikoSpinner(size: 18)),
+            )
+          else if (_invites.isEmpty)
+            Text(
+              'No active invites yet.',
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            )
+          else
+            for (final inv in _invites.take(8))
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.composerBg,
+                  borderRadius: BorderRadius.circular(PikoRadii.sm),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Row(
                   children: <Widget>[
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.composerBg,
-                          borderRadius: BorderRadius.circular(PikoRadii.sm),
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: Text(
-                          _primaryUrl ?? 'Click Generate to create a link',
-                          style: TextStyle(
-                            color: _primaryUrl != null
-                                ? colors.textPrimary
-                                : colors.textMuted,
-                            fontSize: 12.5,
-                            fontFamily: 'monospace',
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    PikoButton(
-                      label: _copiedPrimary ? 'Copied!' : 'Copy',
-                      size: PikoButtonSize.sm,
-                      onPressed: () async {
-                        final url = await _ensureInviteUrl();
-                        if (url == null) return;
-                        await Clipboard.setData(ClipboardData(text: url));
-                        if (mounted) setState(() => _copiedPrimary = true);
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    PikoButton(
-                      label: 'Generate new link',
-                      icon: LucideIcons.link2,
-                      variant: PikoButtonVariant.secondary,
-                      size: PikoButtonSize.sm,
-                      loading: _busy,
-                      onPressed: _busy ? null : _generateNewLink,
-                    ),
-                    if (canSkipApply)
-                      PikoButton(
-                        label: 'Skip-apply invite',
-                        icon: LucideIcons.badgeCheck,
-                        variant: PikoButtonVariant.ghost,
-                        size: PikoButtonSize.sm,
-                        onPressed: _busy ? null : _createSkipApply,
-                      ),
-                  ],
-                ),
-                if (canManageServer) ...<Widget>[
-                  const SizedBox(height: 16),
-                  Text(
-                    'VANITY URL',
-                    style: TextStyle(
-                      color: colors.textMuted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: <Widget>[
-                      Text(
-                        'yapin.gg/invite/',
-                        style: TextStyle(
-                          color: colors.textMuted,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: PikoInput(
-                          controller: _vanityController,
-                          isDense: true,
-                          hintText: 'custom-code',
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      PikoButton(
-                        label: 'Save',
-                        variant: PikoButtonVariant.secondary,
-                        size: PikoButtonSize.sm,
-                        onPressed: _saveVanity,
-                      ),
-                    ],
-                  ),
-                  if (_vanityError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: PikoBanner(
-                        message: _vanityError!,
-                        variant: PikoBannerVariant.danger,
-                      ),
-                    ),
-                  if (_vanitySaved != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: PikoBanner(
-                        message: _vanitySaved!,
-                        variant: PikoBannerVariant.success,
-                      ),
-                    ),
-                ],
-                const SizedBox(height: 16),
-                Text(
-                  'ACTIVE INVITES',
-                  style: TextStyle(
-                    color: colors.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                if (_loadingInvites)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Center(child: PikoSpinner(size: 18)),
-                  )
-                else if (_invites.isEmpty)
-                  Text(
-                    'No active invites yet.',
-                    style: TextStyle(color: colors.textMuted, fontSize: 12),
-                  )
-                else
-                  for (final inv in _invites.take(8))
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.composerBg,
-                        borderRadius: BorderRadius.circular(PikoRadii.sm),
-                        border: Border.all(color: colors.border),
-                      ),
                       child: Row(
                         children: <Widget>[
-                          Expanded(
-                            child: Row(
-                              children: <Widget>[
-                                Flexible(
-                                  child: Text(
-                                    inv.code,
-                                    style: TextStyle(
-                                      color: colors.textPrimary,
-                                      fontSize: 12.5,
-                                      fontFamily: 'monospace',
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (inv.vanity) ...<Widget>[
-                                  const SizedBox(width: 6),
-                                  PikoBadgePill(
-                                    label: 'VANITY',
-                                    backgroundColor: colors.accentSoft,
-                                    foregroundColor: colors.accent,
-                                    compact: true,
-                                  ),
-                                ],
-                                if (inv.skipApply) ...<Widget>[
-                                  const SizedBox(width: 6),
-                                  PikoBadgePill(
-                                    label: 'SKIP APPLY',
-                                    backgroundColor: colors.online.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    foregroundColor: colors.online,
-                                    compact: true,
-                                  ),
-                                ],
-                              ],
+                          Flexible(
+                            child: Text(
+                              inv.code,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 12.5,
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w600,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          Text(
-                            '${inv.uses} uses',
-                            style: TextStyle(
-                              color: colors.textMuted,
-                              fontSize: 11,
+                          if (inv.vanity) ...<Widget>[
+                            const SizedBox(width: 6),
+                            PikoBadgePill(
+                              label: 'VANITY',
+                              backgroundColor: colors.accentSoft,
+                              foregroundColor: colors.accent,
+                              compact: true,
                             ),
-                          ),
-                          const SizedBox(width: 6),
-                          PikoIconButton(
-                            icon: LucideIcons.copy,
-                            tooltip: 'Copy invite URL',
-                            size: 26,
-                            iconSize: 14,
-                            onPressed: () =>
-                                Clipboard.setData(ClipboardData(text: inv.url)),
-                          ),
-                          if (canManageServer ||
-                              inv.createdBy == state.currentUserId)
-                            PikoIconButton(
-                              icon: LucideIcons.trash2,
-                              tooltip: 'Revoke invite',
-                              danger: true,
-                              size: 26,
-                              iconSize: 14,
-                              onPressed: () => _revoke(inv.code),
+                          ],
+                          if (inv.skipApply) ...<Widget>[
+                            const SizedBox(width: 6),
+                            PikoBadgePill(
+                              label: 'SKIP APPLY',
+                              backgroundColor: colors.online.withValues(
+                                alpha: 0.16,
+                              ),
+                              foregroundColor: colors.online,
+                              compact: true,
                             ),
+                          ],
                         ],
                       ),
                     ),
+                    Text(
+                      '${inv.uses} uses',
+                      style: TextStyle(color: colors.textMuted, fontSize: 11),
+                    ),
+                    const SizedBox(width: 6),
+                    PikoIconButton(
+                      icon: LucideIcons.copy,
+                      tooltip: 'Copy invite URL',
+                      size: 26,
+                      iconSize: 14,
+                      onPressed: () =>
+                          Clipboard.setData(ClipboardData(text: inv.url)),
+                    ),
+                    if (canManageServer || inv.createdBy == state.currentUserId)
+                      PikoIconButton(
+                        icon: LucideIcons.trash2,
+                        tooltip: 'Revoke invite',
+                        danger: true,
+                        size: 26,
+                        iconSize: 14,
+                        onPressed: () => _revoke(inv.code),
+                      ),
+                  ],
+                ),
+              ),
         ],
       ),
     );

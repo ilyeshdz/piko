@@ -1817,16 +1817,50 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     String? bio,
     String? customStatus,
     String? accentColor,
+    String? accentColor2,
+    String? avatarPath,
+    String? bannerPath,
+    String? profileEffect,
+    String? avatarDeco,
+    YapinNameStyle? nameStyle,
+    String? nameBanner,
+    PickedLocalFile? avatarFile,
+    PickedLocalFile? bannerFile,
   }) async {
     final repo = _repo;
     if (repo == null) return 'Not connected to workspace.';
     try {
+      if (avatarFile != null) {
+        avatarPath = await repo.uploadMediaAsset(
+          bucket: 'avatars',
+          localPath: avatarFile.path,
+          name: avatarFile.name,
+          mime: avatarFile.mime,
+        );
+        if (!ref.mounted) return null;
+      }
+      if (bannerFile != null) {
+        bannerPath = await repo.uploadMediaAsset(
+          bucket: 'banners',
+          localPath: bannerFile.path,
+          name: bannerFile.name,
+          mime: bannerFile.mime,
+        );
+        if (!ref.mounted) return null;
+      }
       final updated = await repo.updateProfile(
         displayName: displayName,
         pronouns: pronouns,
         bio: bio,
         customStatus: customStatus,
         accentColor: accentColor,
+        accentColor2: accentColor2,
+        avatarPath: avatarPath,
+        bannerPath: bannerPath,
+        profileEffect: profileEffect,
+        avatarDeco: avatarDeco,
+        nameStyle: nameStyle,
+        nameBanner: nameBanner,
       );
       if (!ref.mounted) return null;
       final profiles = Map<String, YapinProfile>.from(state.profiles)

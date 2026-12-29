@@ -80,13 +80,18 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   ServerSettingsTab? _activeTab;
   late int _verificationLevel;
   late bool _joinApply;
+  late String _savedName;
+  late String _savedDescription;
+  late int _savedVerificationLevel;
+  late bool _savedJoinApply;
   bool _savingOverview = false;
-  bool _overviewSaved = false;
   String? _overviewError;
 
   String? _selectedRoleId; // null => @everyone
   YapinRole? _draftRole;
+  YapinRole? _selectedRoleOriginal;
   Map<String, dynamic> _draftEveryonePerms = <String, dynamic>{};
+  late Map<String, dynamic> _savedEveryonePerms;
   bool _savingRole = false;
   String? _roleNotice;
 
@@ -106,7 +111,12 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     _descController = TextEditingController(text: srv.description);
     _verificationLevel = srv.verificationLevel;
     _joinApply = srv.joinApply;
+    _savedName = srv.name;
+    _savedDescription = srv.description;
+    _savedVerificationLevel = srv.verificationLevel;
+    _savedJoinApply = srv.joinApply;
     _draftEveryonePerms = Map<String, dynamic>.from(srv.everyonePerms);
+    _savedEveryonePerms = Map<String, dynamic>.from(srv.everyonePerms);
     _activeTab = widget.initialTab;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -204,6 +214,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
       _roleNotice = null;
       _selectedRoleId = role?.id;
       _draftRole = role;
+      _selectedRoleOriginal = role;
       if (role != null) {
         _roleNameController.text = role.name;
         _roleColorController.text = role.color ?? '#4E5CF6';
@@ -215,7 +226,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     if (_savingOverview) return;
     setState(() {
       _savingOverview = true;
-      _overviewSaved = false;
       _overviewError = null;
     });
     final err = await ref
@@ -231,7 +241,28 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     setState(() {
       _savingOverview = false;
       _overviewError = err;
-      _overviewSaved = err == null;
+      if (err == null) {
+        _savedName = _nameController.text.trim();
+        _savedDescription = _descController.text.trim();
+        _savedVerificationLevel = _verificationLevel;
+        _savedJoinApply = _joinApply;
+      }
+    });
+  }
+
+  bool get _hasOverviewChanges =>
+      _nameController.text.trim() != _savedName ||
+      _descController.text.trim() != _savedDescription ||
+      _verificationLevel != _savedVerificationLevel ||
+      _joinApply != _savedJoinApply;
+
+  void _resetOverview() {
+    setState(() {
+      _nameController.text = _savedName;
+      _descController.text = _savedDescription;
+      _verificationLevel = _savedVerificationLevel;
+      _joinApply = _savedJoinApply;
+      _overviewError = null;
     });
   }
 
@@ -257,11 +288,16 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     });
     final controller = ref.read(workspaceControllerProvider.notifier);
     String? err;
+    YapinRole? savedRole;
+    Map<String, dynamic>? savedEveryonePerms;
     if (_selectedRoleId == null) {
       err = await controller.setEveryonePerms(
         widget.server.id,
         _draftEveryonePerms,
       );
+      if (err == null) {
+        savedEveryonePerms = Map<String, dynamic>.from(_draftEveryonePerms);
+      }
     } else if (_draftRole != null) {
       final updated = _draftRole!.copyWith(
         name: _roleNameController.text.trim().isEmpty
@@ -270,12 +306,59 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         color: _roleColorController.text.trim(),
       );
       err = await controller.updateRole(updated);
-      if (err == null) _draftRole = updated;
+      if (err == null) savedRole = updated;
     }
     if (!mounted) return;
     setState(() {
+      if (savedEveryonePerms != null) {
+        _savedEveryonePerms = savedEveryonePerms;
+      }
+      if (savedRole != null) {
+        _draftRole = savedRole;
+        _selectedRoleOriginal = savedRole;
+      }
       _savingRole = false;
       _roleNotice = err ?? 'Saved.';
+    });
+  }
+
+  bool _mapsEqual(Map<String, dynamic> a, Map<String, dynamic> b) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _hasRoleChanges(YapinRole? activeRole) {
+    if (_selectedRoleId == null) {
+      return !_mapsEqual(_draftEveryonePerms, _savedEveryonePerms);
+    }
+    final original = _selectedRoleOriginal ?? activeRole;
+    if (original == null) return false;
+    final draft = _draftRole ?? original;
+    return _roleNameController.text.trim() != original.name ||
+        _roleColorController.text.trim() != (original.color ?? '#4E5CF6') ||
+        draft.auto != original.auto ||
+        draft.mentionable != original.mentionable ||
+        !_mapsEqual(draft.perms, original.perms);
+  }
+
+  void _resetRoleDraft() {
+    setState(() {
+      _roleNotice = null;
+      if (_selectedRoleId == null) {
+        _draftEveryonePerms = Map<String, dynamic>.from(_savedEveryonePerms);
+      } else {
+        final original = _selectedRoleOriginal;
+        if (original != null) {
+          _draftRole = original;
+          _roleNameController.text = original.name;
+          _roleColorController.text = original.color ?? '#4E5CF6';
+        }
+      }
     });
   }
 
@@ -327,130 +410,142 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
       maxWidth: 920,
       maxHeight: 640,
       child: Row(
-            children: <Widget>[
-              // Left sidebar
-              Container(
-                width: 220,
-                decoration: BoxDecoration(
-                  color: colors.sidebarBg,
-                  border: Border(right: BorderSide(color: colors.border)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            server.name.toUpperCase(),
-                            style: TextStyle(
-                              color: colors.textMuted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 10),
-                          PikoInput(
-                            controller: _navSearchController,
-                            isDense: true,
-                            hintText: 'Search settings',
-                            prefixIcon: LucideIcons.search,
-                            onChanged: (v) => setState(
-                              () => _navQuery = v.trim().toLowerCase(),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+        children: <Widget>[
+          // Left sidebar
+          Container(
+            width: 220,
+            decoration: BoxDecoration(
+              color: colors.sidebarBg,
+              border: Border(right: BorderSide(color: colors.border)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        server.name.toUpperCase(),
+                        style: TextStyle(
+                          color: colors.textMuted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
                         ),
-                        children: <Widget>[
-                          for (final tab in visibleTabs)
-                            _SidebarTabTile(
-                              tab: tab,
-                              selected: currentTab == tab,
-                              onTap: () => _selectTab(tab),
-                            ),
-                        ],
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      PikoInput(
+                        controller: _navSearchController,
+                        isDense: true,
+                        hintText: 'Search settings',
+                        prefixIcon: LucideIcons.search,
+                        onChanged: (v) =>
+                            setState(() => _navQuery = v.trim().toLowerCase()),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              // Right pane
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Container(
-                      height: 52,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: colors.border),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    children: <Widget>[
+                      for (final tab in visibleTabs)
+                        _SidebarTabTile(
+                          tab: tab,
+                          selected: currentTab == tab,
+                          onTap: () => _selectTab(tab),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Right pane
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Container(
+                  height: 52,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: colors.border)),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Text(
+                        currentTab.label,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      child: Row(
-                        children: <Widget>[
-                          Text(
-                            currentTab.label,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const Spacer(),
-                          PikoIconButton(
-                            icon: LucideIcons.x,
-                            tooltip: 'Close',
-                            shortcuts: const <String>['Esc'],
-                            tooltipDirection: PikoTooltipDirection.bottom,
-                            onPressed: () => Navigator.of(context).pop(),
-                          ),
-                        ],
+                      const Spacer(),
+                      PikoIconButton(
+                        icon: LucideIcons.x,
+                        tooltip: 'Close',
+                        shortcuts: const <String>['Esc'],
+                        tooltipDirection: PikoTooltipDirection.bottom,
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(20),
-                        child: switch (currentTab) {
-                          ServerSettingsTab.overview => _buildOverview(colors),
-                          ServerSettingsTab.roles => _buildRoles(
-                            colors,
-                            state,
-                            server,
-                          ),
-                          ServerSettingsTab.members => _buildMembers(
-                            colors,
-                            state,
-                            server,
-                          ),
-                          ServerSettingsTab.invites => _buildInvites(
-                            colors,
-                            state,
-                            server,
-                          ),
-                          ServerSettingsTab.bans => _buildBans(colors, state),
-                          ServerSettingsTab.auditLog => _buildAuditLog(
-                            colors,
-                            state,
-                          ),
-                        },
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: Column(
+                    children: <Widget>[
+                      Expanded(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(20),
+                          child: switch (currentTab) {
+                            ServerSettingsTab.overview => _buildOverview(
+                              colors,
+                            ),
+                            ServerSettingsTab.roles => _buildRoles(
+                              colors,
+                              state,
+                              server,
+                            ),
+                            ServerSettingsTab.members => _buildMembers(
+                              colors,
+                              state,
+                              server,
+                            ),
+                            ServerSettingsTab.invites => _buildInvites(
+                              colors,
+                              state,
+                              server,
+                            ),
+                            ServerSettingsTab.bans => _buildBans(colors, state),
+                            ServerSettingsTab.auditLog => _buildAuditLog(
+                              colors,
+                              state,
+                            ),
+                          },
+                        ),
+                      ),
+                      if (currentTab == ServerSettingsTab.overview &&
+                          _hasOverviewChanges)
+                        PikoUnsavedChangesBar(
+                          onReset: _resetOverview,
+                          onSave: _saveOverview,
+                          loading: _savingOverview,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -459,13 +554,18 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        PikoInput(label: 'Server name', controller: _nameController),
+        PikoInput(
+          label: 'Server name',
+          controller: _nameController,
+          onChanged: (_) => setState(() {}),
+        ),
         const SizedBox(height: 14),
         PikoInput(
           label: 'Description',
           controller: _descController,
           minLines: 3,
           maxLines: 5,
+          onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 18),
         Text(
@@ -515,13 +615,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             variant: PikoBannerVariant.danger,
           ),
         ],
-        const SizedBox(height: 20),
-        PikoButton(
-          label: _overviewSaved ? 'Saved!' : 'Save changes',
-          icon: _overviewSaved ? LucideIcons.check : LucideIcons.save,
-          loading: _savingOverview,
-          onPressed: _savingOverview ? null : _saveOverview,
-        ),
       ],
     );
   }
@@ -586,7 +679,11 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               if (!isEveryone && activeRole != null) ...<Widget>[
-                PikoInput(label: 'Role name', controller: _roleNameController),
+                PikoInput(
+                  label: 'Role name',
+                  controller: _roleNameController,
+                  onChanged: (_) => setState(() => _roleNotice = null),
+                ),
                 const SizedBox(height: 12),
                 Text(
                   'ROLE COLOR',
@@ -622,6 +719,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                         controller: _roleColorController,
                         isDense: true,
                         hintText: '#4E5CF6',
+                        onChanged: (_) => setState(() => _roleNotice = null),
                       ),
                     ),
                   ],
@@ -704,25 +802,25 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                 ),
                 const SizedBox(height: 8),
               ],
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  PikoButton(
-                    label: isEveryone ? 'Save @everyone' : 'Save role',
-                    size: PikoButtonSize.sm,
-                    loading: _savingRole,
-                    onPressed: _savingRole ? null : _saveRoleOrEveryone,
-                  ),
-                  if (!isEveryone && activeRole != null)
-                    PikoButton(
-                      label: 'Delete role',
-                      variant: PikoButtonVariant.danger,
-                      size: PikoButtonSize.sm,
-                      onPressed: _deleteSelectedRole,
-                    ),
-                ],
-              ),
+              if (!isEveryone && activeRole != null)
+                PikoButton(
+                  label: 'Delete role',
+                  variant: PikoButtonVariant.danger,
+                  size: PikoButtonSize.sm,
+                  onPressed: _deleteSelectedRole,
+                ),
+              if (_hasRoleChanges(activeRole)) ...<Widget>[
+                const SizedBox(height: 12),
+                PikoUnsavedChangesBar(
+                  onReset: _resetRoleDraft,
+                  onSave: _saveRoleOrEveryone,
+                  loading: _savingRole,
+                  message: isEveryone
+                      ? '@everyone permissions are not saved'
+                      : 'Role changes are not saved',
+                  saveLabel: 'Save',
+                ),
+              ],
             ],
           ),
         ),
