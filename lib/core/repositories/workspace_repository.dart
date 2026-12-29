@@ -551,28 +551,64 @@ class LiveYapinRepository implements WorkspaceRepository {
     final unique = userIds.where((id) => id.isNotEmpty).toSet().toList();
     if (unique.isEmpty) return const <YapinProfile>[];
 
-    final out = <YapinProfile>[];
+    final outById = <String, YapinProfile>{};
     for (var i = 0; i < unique.length; i += 80) {
       final chunk = unique.sublist(
         i,
         i + 80 > unique.length ? unique.length : i + 80,
       );
-      final raw = await httpClient.restGet(
-        'profiles',
-        queryParameters: <String, dynamic>{
-          'select': profileSelectColumns,
-          'id': 'in.(${chunk.join(',')})',
-        },
-      );
-      if (raw is List) {
-        for (final row in raw) {
-          if (row is Map) {
-            out.add(YapinProfile.fromJson(Map<String, dynamic>.from(row)));
+
+      Future<void> fetch(List<String> ids, String columns) async {
+        final raw = await httpClient.restGet(
+          'profiles',
+          queryParameters: <String, dynamic>{
+            'select': columns,
+            'id': 'in.(${ids.join(',')})',
+          },
+        );
+        if (raw is List) {
+          for (final row in raw) {
+            if (row is Map) {
+              final profile = YapinProfile.fromJson(
+                Map<String, dynamic>.from(row),
+              );
+              if (profile.id.isNotEmpty) outById[profile.id] = profile;
+            }
+          }
+        }
+      }
+
+      try {
+        await fetch(chunk, profileSelectColumns);
+      } on Object {
+        // A newly added or restricted profile column should not hide every
+        // member in this batch. Retry with the fields needed by list rows.
+      }
+
+      final missingFromResponse = chunk
+          .where((id) => !outById.containsKey(id))
+          .toList();
+      if (missingFromResponse.isNotEmpty) {
+        // A partial response is possible when a deployment is rolling out or
+        // the endpoint has a row cap. Smaller essential-field queries recover
+        // the profiles that did not make it into the first response.
+        for (var j = 0; j < missingFromResponse.length; j += 20) {
+          final smallChunk = missingFromResponse.sublist(
+            j,
+            j + 20 > missingFromResponse.length
+                ? missingFromResponse.length
+                : j + 20,
+          );
+          try {
+            await fetch(smallChunk, 'id,username,display_name,avatar_path');
+          } on Object {
+            // Keep successful profiles from other chunks; callers can show a
+            // neutral placeholder for accounts the API did not return.
           }
         }
       }
     }
-    return out;
+    return outById.values.toList();
   }
 
   @override

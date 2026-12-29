@@ -208,7 +208,7 @@ class _MemberListPaneState extends State<MemberListPane> {
                                 uid: uid,
                                 name: nicknames[uid] ??
                                     state.profiles[uid]?.effectiveName ??
-                                    uid,
+                                    (isLoading ? 'Loading member…' : 'Member'),
                                 status: state.presenceByUser[uid],
                                 roleColor: parseHexColor(group.role.color),
                               ),
@@ -223,7 +223,7 @@ class _MemberListPaneState extends State<MemberListPane> {
                                 uid: uid,
                                 name: nicknames[uid] ??
                                     state.profiles[uid]?.effectiveName ??
-                                    uid,
+                                    (isLoading ? 'Loading member…' : 'Member'),
                                 status: state.presenceByUser[uid],
                               ),
                             const SizedBox(height: 12),
@@ -235,7 +235,7 @@ class _MemberListPaneState extends State<MemberListPane> {
                                 uid: uid,
                                 name: nicknames[uid] ??
                                     state.profiles[uid]?.effectiveName ??
-                                    uid,
+                                    (isLoading ? 'Loading member…' : 'Member'),
                                 status: 'off',
                                 dimmed: true,
                               ),

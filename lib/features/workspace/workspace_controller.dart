@@ -363,7 +363,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final repo = _repo;
     if (repo == null || gen != _generation) return;
     if (!force && _hydratedMembersServers.contains(serverId)) {
-      unawaited(_hydrateServerProfiles(serverId, gen));
+      state = state.copyWith(
+        loadingMembersServers:
+            Set<String>.from(state.loadingMembersServers)..add(serverId),
+      );
+      await _hydrateServerProfiles(serverId, gen);
+      if (gen == _generation) {
+        state = state.copyWith(
+          loadingMembersServers:
+              Set<String>.from(state.loadingMembersServers)..remove(serverId),
+        );
+      }
       return;
     }
 
@@ -399,10 +409,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         memberNicknames: nextNicks,
         memberRolesByServer: nextMemberRoles,
         rolesByServer: nextRoles,
+      );
+      await _hydrateServerProfiles(serverId, gen);
+      if (gen != _generation) return;
+      state = state.copyWith(
         loadingMembersServers:
             Set<String>.from(state.loadingMembersServers)..remove(serverId),
       );
-      await _hydrateServerProfiles(serverId, gen);
       unawaited(_refreshPresence(serverId: serverId, gen: gen));
     } on Object {
       if (gen == _generation) {
@@ -443,16 +456,24 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final members = state.membersByServer[serverId] ?? const <String>[];
     final missing = members
         .where((id) => !state.profiles.containsKey(id))
-        .take(300)
         .toList();
     if (missing.isEmpty) return;
     try {
-      for (var i = 0; i < missing.length; i += 150) {
+      for (var i = 0; i < missing.length; i += 80) {
         final chunk = missing.sublist(
           i,
-          i + 150 > missing.length ? missing.length : i + 150,
+          i + 80 > missing.length ? missing.length : i + 80,
         );
-        final fetched = await repo.fetchProfiles(chunk);
+        var fetched = await repo.fetchProfiles(chunk);
+        if (gen != _generation) return;
+        final fetchedIds = fetched.map((profile) => profile.id).toSet();
+        final stillMissing = chunk.where((id) => !fetchedIds.contains(id));
+        if (stillMissing.isNotEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          if (gen != _generation) return;
+          final retry = await repo.fetchProfiles(stillMissing.toList());
+          if (retry.isNotEmpty) fetched = <YapinProfile>[...fetched, ...retry];
+        }
         if (gen != _generation) return;
         if (fetched.isEmpty) continue;
         unawaited(ref.read(pikoCacheStoreProvider).putProfiles(fetched));
@@ -1378,7 +1399,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           p.bio,
         ],
       ];
-      unawaited(_hydrateReferencedEntities(texts, _generation));
+      unawaited(
+        _hydrateReferencedEntities(
+          texts,
+          _generation,
+          referencedUserIds: page.messages.map((message) => message.authorId),
+        ),
+      );
       unawaited(_hydrateChannelPolls(channelId, _generation));
     } on Object catch (err) {
       final nextLoading = Set<String>.from(state.loadingChannels)
@@ -1392,12 +1419,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
   Future<void> _hydrateReferencedEntities(
     Iterable<String> texts,
-    int gen,
-  ) async {
+    int gen, {
+    Iterable<String> referencedUserIds = const <String>[],
+  }) async {
     final repo = _repo;
     if (repo == null || gen != _generation) return;
 
-    final userIds = <String>{};
+    final userIds = <String>{...referencedUserIds};
     final emojiIds = <String>{};
     final inviteCodes = <String>{};
     for (final text in texts) {
@@ -2039,6 +2067,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           ],
         ],
         _generation,
+        referencedUserIds: <String>[msg.authorId],
       ),
     );
 
