@@ -1,8 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models/profile.dart';
-import 'piko_nameplate.dart';
 import 'tokens.dart';
+
+const List<String> _emojiFallback = <String>[
+  'Apple Color Emoji',
+  'Segoe UI Emoji',
+  'Noto Color Emoji',
+];
 
 Color? _parseHex6(String? hex) {
   if (hex == null || hex.isEmpty) return null;
@@ -20,7 +25,6 @@ class PikoStyledName extends StatefulWidget {
     super.key,
     required this.text,
     this.nameStyle,
-    this.nameBanner,
     this.fallbackColor,
     this.fontSize = 13.5,
     this.fontWeight = FontWeight.w600,
@@ -32,9 +36,6 @@ class PikoStyledName extends StatefulWidget {
 
   final String text;
   final YapinNameStyle? nameStyle;
-
-  /// Optional nameplate image path from Yapin's `name_banner` profile field.
-  final String? nameBanner;
   final Color? fallbackColor;
   final double fontSize;
   final FontWeight fontWeight;
@@ -53,20 +54,7 @@ class _PikoStyledNameState extends State<PikoStyledName> {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final banner = widget.nameBanner?.trim();
-    final hasNameplate =
-        banner != null && banner.isNotEmpty && banner != 'none';
-    final style = _buildTextStyle(colors).copyWith(
-      shadows: hasNameplate
-          ? const <Shadow>[
-              Shadow(
-                color: Color(0xB3000000),
-                blurRadius: 2,
-                offset: Offset(0, 1),
-              ),
-            ]
-          : null,
-    );
+    final style = _buildTextStyle(colors);
     final background = colors.surfaceElevated;
     final minimumContrast =
         widget.fontSize >= 18 &&
@@ -106,11 +94,7 @@ class _PikoStyledNameState extends State<PikoStyledName> {
         ),
       );
     } else {
-      final resolvedColor =
-          c1 ??
-          (hasNameplate
-              ? Colors.white
-              : widget.fallbackColor ?? colors.textPrimary);
+      final resolvedColor = c1 ?? widget.fallbackColor ?? colors.textPrimary;
       child = Text(
         widget.text,
         maxLines: widget.maxLines,
@@ -120,14 +104,6 @@ class _PikoStyledNameState extends State<PikoStyledName> {
           decoration: underline ? TextDecoration.underline : null,
           decorationColor: resolvedColor,
         ),
-      );
-    }
-
-    if (hasNameplate) {
-      child = PikoNameplate(
-        value: banner,
-        minHeight: widget.fontSize * 1.35,
-        child: child,
       );
     }
 
@@ -175,26 +151,71 @@ class _PikoStyledNameState extends State<PikoStyledName> {
   TextStyle _buildTextStyle(PikoColors colors) {
     final fontKey = widget.nameStyle?.font;
     String? family;
+    List<String> fallback = _emojiFallback;
     var resolvedWeight = widget.fontWeight;
     var resolvedSpacing = widget.letterSpacing;
 
     switch (fontKey) {
       case 'serif':
         family = 'Georgia';
+        fallback = const <String>[
+          'Times New Roman',
+          'Noto Serif',
+          ..._emojiFallback,
+        ];
       case 'mono':
         family = 'Menlo';
+        fallback = const <String>[
+          'Cascadia Mono',
+          'Consolas',
+          'DejaVu Sans Mono',
+          'monospace',
+          ..._emojiFallback,
+        ];
       case 'hand':
         family = 'Bradley Hand';
+        fallback = const <String>[
+          'Segoe Print',
+          'Caveat',
+          'cursive',
+          ..._emojiFallback,
+        ];
       case 'pixel':
         family = 'Menlo';
+        fallback = const <String>[
+          'Consolas',
+          'DejaVu Sans Mono',
+          'monospace',
+          ..._emojiFallback,
+        ];
         resolvedSpacing = (widget.letterSpacing ?? 0) + 0.6;
       case 'display':
         family = 'Avenir Next';
+        fallback = const <String>[
+          'Segoe UI',
+          'Inter',
+          'Noto Sans',
+          'sans-serif',
+          ..._emojiFallback,
+        ];
         resolvedWeight = FontWeight.w800;
       case 'comic':
         family = 'Chalkboard SE';
+        fallback = const <String>[
+          'Comic Sans MS',
+          'Noto Sans',
+          'cursive',
+          ..._emojiFallback,
+        ];
       case 'rounded':
         family = 'SF Pro Rounded';
+        fallback = const <String>[
+          'Segoe UI',
+          'Nunito',
+          'Noto Sans',
+          'sans-serif',
+          ..._emojiFallback,
+        ];
         resolvedWeight = FontWeight.w700;
       default:
         break;
@@ -202,6 +223,7 @@ class _PikoStyledNameState extends State<PikoStyledName> {
 
     return TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: widget.fontSize,
       fontWeight: resolvedWeight,
       letterSpacing: resolvedSpacing,

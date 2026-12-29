@@ -15,6 +15,8 @@ class YapinEmoji {
   final bool animated;
   final String? serverId;
 
+  String get token => '<${animated ? 'a' : ''}:$name:$id>';
+
   Map<String, dynamic> toCacheJson() {
     return <String, dynamic>{
       'id': id,

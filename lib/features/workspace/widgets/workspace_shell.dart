@@ -25,6 +25,7 @@ import 'mention_popovers.dart';
 import 'message_formatters.dart';
 import 'profile_popover.dart';
 import 'quick_switcher_dialog.dart';
+import 'rich_text_renderer.dart';
 import 'server_rail.dart';
 
 class WorkspaceShell extends ConsumerStatefulWidget {
@@ -562,11 +563,18 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           currentUserId: state.currentUserId,
                           navSection: state.navSection,
                           activeServerId: state.activeServerId,
+                          dmChannels: state.dmChannels,
+                          profiles: state.profiles,
+                          unreadByChannel: state.unreadByChannel,
+                          mutedChannelIds: state.mutedChannelIds,
+                          activeChannelId: state.activeChannelId,
                           unreadForServer: state.unreadCountForServer,
                           unreadForDms: state.unreadCountForDms,
                           favoriteCount: settings.favoriteChannelIds.length,
                           isDemo: state.isDemo,
                           onSelectDms: () => controller.selectServer(null),
+                          onSelectDmChannel: (cid) =>
+                              controller.selectChannel(cid),
                           onSelectFavorites: controller.selectFavorites,
                           onSelectServer: (sid) => controller.selectServer(sid),
                           onToggleFolder: settingsCtrl.toggleFolderOpen,
@@ -918,21 +926,31 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
                             PikoStyledName(
                               text: profile?.effectiveName ?? 'Piko User',
                               nameStyle: profile?.nameStyle,
-                              nameBanner: profile?.nameBanner,
                               fallbackColor: colors.textPrimary,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                             ),
-                            Text(
-                              profile?.customStatus?.isNotEmpty == true
-                                  ? profile!.customStatus!
-                                  : profile?.handle ?? '',
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 11,
+                            if (profile?.customStatus?.isNotEmpty == true)
+                              PikoRichText(
+                                text: profile!.customStatus!,
+                                emojisById: widget.state.emojisById,
+                                interactive: false,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                baseStyle: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 11,
+                                ),
+                              )
+                            else
+                              Text(
+                                profile?.handle ?? '',
+                                style: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 11,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
                           ],
                         ),
                       ),

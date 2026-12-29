@@ -43,27 +43,39 @@ class PikoAvatar extends StatelessWidget {
     final outerSize = radius * 2 + (showRing ? 8 : 0);
     final dotSize = (radius * 0.62).clamp(8.0, 18.0);
     final decodePx = (radius * 4).round().clamp(32, 384);
+    final initialsWidget = Container(
+      width: radius * 2,
+      height: radius * 2,
+      color: accent.withValues(alpha: 0.24),
+      alignment: Alignment.center,
+      child: Text(
+        initials,
+        style: TextStyle(
+          color: accent,
+          fontSize: radius * 0.72,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    final isGifAvatar =
+        imageUrl != null &&
+        imageUrl!.toLowerCase().split('?').first.split('#').first.endsWith('.gif');
 
-    final avatar = CircleAvatar(
-      radius: radius,
-      backgroundColor: accent.withValues(alpha: 0.24),
-      backgroundImage: imageUrl != null
-          ? ResizeImage.resizeIfNeeded(
-              decodePx,
-              decodePx,
-              NetworkImage(imageUrl!),
-            )
-          : null,
-      child: imageUrl == null
-          ? Text(
-              initials,
-              style: TextStyle(
-                color: accent,
-                fontSize: radius * 0.72,
-                fontWeight: FontWeight.w700,
-              ),
-            )
-          : null,
+    final avatar = ClipOval(
+      child: SizedBox(
+        width: radius * 2,
+        height: radius * 2,
+        child: imageUrl != null
+            ? Image.network(
+                imageUrl!,
+                width: radius * 2,
+                height: radius * 2,
+                fit: BoxFit.cover,
+                cacheWidth: isGifAvatar ? null : decodePx,
+                errorBuilder: (_, _, _) => initialsWidget,
+              )
+            : initialsWidget,
+      ),
     );
 
     final deco = decoration?.trim();
@@ -72,31 +84,14 @@ class PikoAvatar extends StatelessWidget {
       if (deco.startsWith('fx:')) {
         final fxColors = _effectColors(deco.substring(3).toLowerCase());
         if (fxColors != null) {
-          final fxSize = radius * 2 + 4;
+          final fxSize = radius * 2 + 6;
           decoOverlay = IgnorePointer(
-            child: Container(
-              width: fxSize,
-              height: fxSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: SweepGradient(colors: fxColors),
-                boxShadow: <BoxShadow>[
-                  BoxShadow(
-                    color: fxColors.first.withValues(alpha: 0.45),
-                    blurRadius: radius >= 24 ? 10 : 5,
-                  ),
-                ],
-              ),
-              padding: EdgeInsets.all(radius >= 24 ? 2.5 : 1.7),
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.transparent,
-                  border: Border.all(
-                    color: ring.withValues(alpha: 0.55),
-                    width: 1,
-                  ),
-                ),
+            child: CustomPaint(
+              size: Size.square(fxSize),
+              painter: _FxRingPainter(
+                colors: fxColors,
+                strokeWidth: radius >= 24 ? 2.6 : 1.8,
+                glowBlur: radius >= 24 ? 6 : 3,
               ),
             ),
           );
@@ -107,6 +102,13 @@ class PikoAvatar extends StatelessWidget {
         if (resolved != null) {
           final decoSize = outerSize * (deco.startsWith('c:') ? 1.24 : 1.28);
           final decoDecodePx = (decoSize * 2).round().clamp(64, 384);
+          final isGifDeco = resolved.url
+              .toLowerCase()
+              .split('?')
+              .first
+              .split('#')
+              .first
+              .endsWith('.gif');
           decoOverlay = IgnorePointer(
             child: OverflowBox(
               maxWidth: decoSize,
@@ -125,8 +127,7 @@ class PikoAvatar extends StatelessWidget {
                       resolved.url,
                       width: decoSize,
                       height: decoSize,
-                      cacheWidth: decoDecodePx,
-                      cacheHeight: decoDecodePx,
+                      cacheWidth: isGifDeco ? null : decoDecodePx,
                       fit: BoxFit.contain,
                       errorBuilder: (_, _, _) =>
                           fallbackIcon ?? const SizedBox.shrink(),
@@ -319,5 +320,53 @@ class PikoAvatar extends StatelessWidget {
       default:
         return null;
     }
+  }
+}
+
+class _FxRingPainter extends CustomPainter {
+  const _FxRingPainter({
+    required this.colors,
+    required this.strokeWidth,
+    required this.glowBlur,
+  });
+
+  final List<Color> colors;
+  final double strokeWidth;
+  final double glowBlur;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final center = rect.center;
+    final radius = (size.shortestSide - strokeWidth) / 2;
+    if (radius <= 0) return;
+
+    final shader = SweepGradient(colors: colors).createShader(rect);
+    final glowPaint = Paint()
+      ..shader = shader
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth + 1
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, glowBlur);
+    canvas.drawCircle(center, radius, glowPaint);
+
+    final ringPaint = Paint()
+      ..shader = shader
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawCircle(center, radius, ringPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _FxRingPainter oldDelegate) =>
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.glowBlur != glowBlur ||
+      oldDelegate.colors.length != colors.length ||
+      !_sameColors(oldDelegate.colors, colors);
+
+  bool _sameColors(List<Color> a, List<Color> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 }

@@ -3,13 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
+import '../../../core/models/emoji.dart';
 import '../../../core/models/profile.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
+import '../../../core/utils/text_initials.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'invite_server_dialog.dart';
 import 'message_formatters.dart';
+import 'rich_text_renderer.dart';
 import 'server_settings_dialog.dart';
 
 class ChannelSidebar extends StatefulWidget {
@@ -250,6 +253,8 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                       nameStyle: otherProfile?.nameStyle,
                       nameBanner: otherProfile?.nameBanner,
                       subtitle: otherProfile?.customStatus,
+                      emojisById: widget.state.emojisById,
+                      isDmRow: true,
                       selected: widget.state.activeChannelId == channel.id,
                       unreadCount:
                           widget.state.unreadByChannel[channel.id] ?? 0,
@@ -257,14 +262,14 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                       leading: PikoAvatar(
                         initials:
                             otherProfile?.initials ??
-                            (title.isNotEmpty ? title[0].toUpperCase() : '?'),
+                            extractInitials(title, fallback: '?', maxCount: 1),
                         imageUrl: YapinMediaUrlBuilder.resolve(
                           'avatars',
                           otherProfile?.avatarPath,
                         ),
                         tint: parseHexColor(otherProfile?.accentColor),
                         decoration: otherProfile?.avatarDeco,
-                        radius: 13,
+                        radius: 14,
                         presenceStatus: status ?? 'off',
                         cutoutColor: widget.state.activeChannelId == channel.id
                             ? colors.activeItemBg
@@ -585,6 +590,8 @@ class _ChannelRow extends StatefulWidget {
     required this.unreadCount,
     required this.isVoice,
     this.muted = false,
+    this.isDmRow = false,
+    this.emojisById = const <String, YapinEmoji>{},
     required this.leading,
     required this.onTap,
     this.nameStyle,
@@ -600,6 +607,8 @@ class _ChannelRow extends StatefulWidget {
   final int unreadCount;
   final bool isVoice;
   final bool muted;
+  final bool isDmRow;
+  final Map<String, YapinEmoji> emojisById;
   final Widget leading;
   final VoidCallback onTap;
   final GestureTapDownCallback? onSecondaryTapDown;
@@ -620,13 +629,90 @@ class _ChannelRowState extends State<_ChannelRow> {
     final fg = widget.selected || widget.unreadCount > 0 || _hovered
         ? colors.textPrimary
         : (widget.muted ? colors.textMuted : colors.textSecondary);
-    final nameplateUrl = YapinMediaUrlBuilder.resolve(
-      'banners',
-      widget.nameBanner,
+    final rawBanner = widget.nameBanner?.trim() ?? '';
+    final hasNameplate =
+        rawBanner.isNotEmpty && rawBanner.toLowerCase() != 'none';
+    final minHeight = widget.isDmRow || widget.subtitle != null ? 42.0 : 32.0;
+
+    final rowBody = Container(
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: EdgeInsets.symmetric(
+        horizontal: 8,
+        vertical: widget.isDmRow ? 5 : 4,
+      ),
+      decoration: hasNameplate
+          ? null
+          : BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(
+                widget.isDmRow ? PikoRadii.md : PikoRadii.sm,
+              ),
+            ),
+      child: Row(
+        children: <Widget>[
+          widget.leading,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (widget.nameStyle != null)
+                  PikoStyledName(
+                    text: widget.label,
+                    nameStyle: widget.nameStyle,
+                    fallbackColor: fg,
+                    fontSize: 13.5,
+                    fontWeight: widget.selected || widget.unreadCount > 0
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    hoverUnderline: true,
+                  )
+                else
+                  Text(
+                    widget.label,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 13.5,
+                      fontWeight: widget.selected || widget.unreadCount > 0
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
+                  PikoRichText(
+                    text: widget.subtitle!,
+                    emojisById: widget.emojisById,
+                    interactive: false,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    baseStyle: TextStyle(
+                      color: colors.textMuted,
+                      fontSize: 10.5,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (widget.isVoice)
+            PikoBadgePill(
+              label: 'SOON',
+              backgroundColor: colors.composerBg,
+              foregroundColor: colors.textMuted,
+              borderColor: colors.border,
+              compact: true,
+              fontSize: 9,
+              letterSpacing: 0.3,
+            )
+          else if (widget.unreadCount > 0)
+            PikoUnreadBadge(count: widget.unreadCount),
+        ],
+      ),
     );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
+      padding: EdgeInsets.symmetric(vertical: widget.isDmRow ? 2 : 1),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -635,91 +721,19 @@ class _ChannelRowState extends State<_ChannelRow> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           onSecondaryTapDown: widget.onSecondaryTapDown,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(PikoRadii.sm),
-            child: SizedBox(
-              height: widget.subtitle != null ? 42 : 32,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  if (nameplateUrl != null)
-                    Image.network(
-                      nameplateUrl,
-                      fit: BoxFit.cover,
-                      cacheWidth: 720,
-                      errorBuilder: (_, _, _) => ColoredBox(color: bg),
-                    )
-                  else
-                    ColoredBox(color: bg),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    color: nameplateUrl == null ? Colors.transparent : null,
-                    child: Row(
-                      children: <Widget>[
-                        widget.leading,
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              if (widget.nameStyle != null)
-                                PikoStyledName(
-                                  text: widget.label,
-                                  nameStyle: widget.nameStyle,
-                                  fallbackColor: fg,
-                                  fontSize: 13.5,
-                                  fontWeight:
-                                      widget.selected || widget.unreadCount > 0
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  hoverUnderline: true,
-                                )
-                              else
-                                Text(
-                                  widget.label,
-                                  style: TextStyle(
-                                    color: fg,
-                                    fontSize: 13.5,
-                                    fontWeight:
-                                        widget.selected ||
-                                            widget.unreadCount > 0
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              if (widget.subtitle != null)
-                                Text(
-                                  widget.subtitle!,
-                                  style: TextStyle(
-                                    color: colors.textMuted,
-                                    fontSize: 10.5,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (widget.isVoice)
-                          PikoBadgePill(
-                            label: 'SOON',
-                            backgroundColor: colors.composerBg,
-                            foregroundColor: colors.textMuted,
-                            borderColor: colors.border,
-                            compact: true,
-                            fontSize: 9,
-                            letterSpacing: 0.3,
-                          )
-                        else if (widget.unreadCount > 0)
-                          PikoUnreadBadge(count: widget.unreadCount),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          child: hasNameplate
+              ? PikoNameplate(
+                  value: rawBanner,
+                  selected: widget.selected,
+                  minHeight: minHeight,
+                  padding: EdgeInsets.zero,
+                  borderRadius: PikoRadii.md,
+                  scrimColor: widget.selected
+                      ? colors.activeItemBg
+                      : colors.sidebarBg,
+                  child: rowBody,
+                )
+              : rowBody,
         ),
       ),
     );

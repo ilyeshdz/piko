@@ -149,10 +149,16 @@ class _ProfileCardBackdrop extends StatelessWidget {
     final effect = profile.profileEffect?.trim();
     if (effect == null || effect.isEmpty) return null;
     if (effect == 'staff' || effect == 'advent') {
-      return '/premade/effects/$effect.svg';
+      return YapinMediaUrlBuilder.resolve(
+        'avatars',
+        '/premade/effects/$effect.svg',
+      );
     }
     if (effect == 'starry-night' || effect == 'embers') {
-      return '/premade/effects/$effect-tile.svg';
+      return YapinMediaUrlBuilder.resolve(
+        'avatars',
+        '/premade/effects/$effect-tile.svg',
+      );
     }
     if (effect.startsWith('p:') && effect.length > 2) {
       return YapinMediaUrlBuilder.resolve('avatars', effect.substring(2));
@@ -589,7 +595,6 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                     PikoStyledName(
                       text: profile.effectiveName,
                       nameStyle: profile.nameStyle,
-                      nameBanner: profile.nameBanner,
                       fallbackColor: profileText.primary,
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -1000,7 +1005,6 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
                       PikoStyledName(
                         text: profile.effectiveName,
                         nameStyle: profile.nameStyle,
-                        nameBanner: profile.nameBanner,
                         fallbackColor: profileText.primary,
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
@@ -1452,7 +1456,6 @@ class _FullProfileModalState extends State<FullProfileModal> {
                     PikoStyledName(
                       text: profile.effectiveName,
                       nameStyle: profile.nameStyle,
-                      nameBanner: profile.nameBanner,
                       fallbackColor: profileText.primary,
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -1790,7 +1793,6 @@ class _MutualFriendRow extends StatelessWidget {
               child: PikoStyledName(
                 text: profile.effectiveName,
                 nameStyle: profile.nameStyle,
-                nameBanner: profile.nameBanner,
                 fallbackColor: colors.textPrimary,
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,

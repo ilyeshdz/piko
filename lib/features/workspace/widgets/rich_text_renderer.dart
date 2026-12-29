@@ -29,7 +29,7 @@ List<String> extractMentionedUserIds(String text) {
 }
 
 List<String> extractCustomEmojiIds(String text) {
-  final re = RegExp(r'<a?:[A-Za-z0-9_]+:([0-9a-fA-F-]{36})>');
+  final re = RegExp(r'<a?:[A-Za-z0-9_-]+:([0-9a-fA-F-]{36})>');
   return re.allMatches(text).map((m) => m.group(1)!).toSet().toList();
 }
 
@@ -54,6 +54,7 @@ class PikoRichText extends StatefulWidget {
     this.maxLines,
     this.overflow = TextOverflow.clip,
     this.selectable = false,
+    this.interactive = true,
     this.onUserMentionTap,
     this.onChannelMentionTap,
     this.onChannelMentionInfoTap,
@@ -71,6 +72,7 @@ class PikoRichText extends StatefulWidget {
   final int? maxLines;
   final TextOverflow overflow;
   final bool selectable;
+  final bool interactive;
   final void Function(String userId, Offset position)? onUserMentionTap;
   final ValueChanged<String>? onChannelMentionTap;
   final void Function(String channelId, Offset position)?
@@ -242,6 +244,7 @@ class _PikoRichTextState extends State<PikoRichText> {
               stickersById: widget.stickersById,
               baseStyle: effectiveBase,
               selectable: widget.selectable,
+              interactive: widget.interactive,
               onUserMentionTap: widget.onUserMentionTap,
               onChannelMentionTap: widget.onChannelMentionTap,
               onChannelMentionInfoTap: widget.onChannelMentionInfoTap,
@@ -277,7 +280,7 @@ class _PikoRichTextState extends State<PikoRichText> {
     r'|(<@!?([0-9a-fA-F-]{36})>)'
     r'|(<#([0-9a-fA-F-]{36})>)'
     r'|(<@&([0-9a-fA-F-]{36})>)'
-    r'|(<a?:([A-Za-z0-9_]+):([0-9a-fA-F-]{36})>)'
+    r'|(<a?:([A-Za-z0-9_-]+):([0-9a-fA-F-]{36})>)'
     r'|(\[([^\]]+)\]\((https?://[^\s)]+)\))'
     r'|(https?://[^\s<>)\]]+)'
     r'|(\*\*[^*]+\*\*)'
@@ -373,57 +376,56 @@ class _PikoRichTextState extends State<PikoRichText> {
           ),
         );
       } else if (match.group(10) != null) {
-        // Custom emoji <:name:uuid>
+        // Custom emoji <:name:uuid> or <a:name:uuid>
         final name = match.group(9)!;
         final emojiId = match.group(10)!;
-        final emoji = widget.emojisById[emojiId];
+        final emoji = _lookupEmoji(emojiId);
         final url = emoji != null
             ? YapinMediaUrlBuilder.resolve('emojis', emoji.path)
             : null;
+        final visual = url != null
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: PikoMediaImage(
+                  url: url,
+                  width: 19,
+                  height: 19,
+                  cacheWidth: 64,
+                  errorWidget: Text(
+                    ':$name:',
+                    style: effectiveBase.copyWith(color: colors.textMuted),
+                  ),
+                ),
+              )
+            : Container(
+                margin: const EdgeInsets.symmetric(horizontal: 1),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 1,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.codePillBg,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  ':$name:',
+                  style: effectiveBase.copyWith(
+                    color: colors.textSecondary,
+                    fontSize: (effectiveBase.fontSize ?? 14) - 2,
+                  ),
+                ),
+              );
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: _CustomMediaInteraction(
-              name: emoji?.name ?? name,
-              serverId: emoji?.serverId,
-              imageUrl: url,
-              child: url != null
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 1),
-                      child: Image.network(
-                        url,
-                        width: 19,
-                        height: 19,
-                        cacheWidth: 64,
-                        cacheHeight: 64,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => Text(
-                          ':$name:',
-                          style: effectiveBase.copyWith(
-                            color: colors.textMuted,
-                          ),
-                        ),
-                      ),
-                    )
-                  : Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 1),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.codePillBg,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        ':$name:',
-                        style: effectiveBase.copyWith(
-                          color: colors.textSecondary,
-                          fontSize: (effectiveBase.fontSize ?? 14) - 2,
-                        ),
-                      ),
-                    ),
-            ),
+            child: widget.interactive
+                ? _CustomMediaInteraction(
+                    name: emoji?.name ?? name,
+                    serverId: emoji?.serverId,
+                    imageUrl: url,
+                    child: visual,
+                  )
+                : visual,
           ),
         );
       } else if (match.group(11) != null) {
@@ -528,26 +530,26 @@ class _PikoRichTextState extends State<PikoRichText> {
         final url = sticker != null
             ? YapinMediaUrlBuilder.resolve('stickers', sticker.path)
             : null;
+        final visual = url == null
+            ? Text('[Sticker]', style: effectiveBase)
+            : PikoMediaImage(
+                url: url,
+                width: 168,
+                height: 168,
+                cacheWidth: 384,
+                errorWidget: Text(sticker!.name, style: effectiveBase),
+              );
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: _CustomMediaInteraction(
-              name: sticker?.name ?? 'Sticker',
-              serverId: sticker?.serverId,
-              imageUrl: url,
-              child: url == null
-                  ? Text('[Sticker]', style: effectiveBase)
-                  : Image.network(
-                      url,
-                      width: 168,
-                      height: 168,
-                      cacheWidth: 384,
-                      cacheHeight: 384,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) =>
-                          Text(sticker!.name, style: effectiveBase),
-                    ),
-            ),
+            child: widget.interactive
+                ? _CustomMediaInteraction(
+                    name: sticker?.name ?? 'Sticker',
+                    serverId: sticker?.serverId,
+                    imageUrl: url,
+                    child: visual,
+                  )
+                : visual,
           ),
         );
       }
@@ -559,6 +561,18 @@ class _PikoRichTextState extends State<PikoRichText> {
       spans.add(TextSpan(text: source.substring(cursor), style: effectiveBase));
     }
     return spans;
+  }
+
+  YapinEmoji? _lookupEmoji(String id) {
+    final direct = widget.emojisById[id];
+    if (direct != null) return direct;
+    final lower = id.toLowerCase();
+    final lowerMatch = widget.emojisById[lower];
+    if (lowerMatch != null) return lowerMatch;
+    for (final entry in widget.emojisById.entries) {
+      if (entry.key.toLowerCase() == lower) return entry.value;
+    }
+    return null;
   }
 }
 
@@ -589,11 +603,12 @@ class _CustomMediaInteraction extends StatelessWidget {
             ? null
             : ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: Image.network(
-                  imageUrl!,
+                child: PikoMediaImage(
+                  url: imageUrl!,
                   width: 22,
                   height: 22,
-                  fit: BoxFit.contain,
+                  cacheWidth: 64,
+                  errorWidget: Text(':$name:'),
                 ),
               ),
         child: GestureDetector(
@@ -607,11 +622,12 @@ class _CustomMediaInteraction extends StatelessWidget {
               scrollable: false,
               content: imageUrl != null
                   ? Center(
-                      child: Image.network(
-                        imageUrl!,
+                      child: PikoMediaImage(
+                        url: imageUrl!,
                         width: 180,
                         height: 180,
-                        fit: BoxFit.contain,
+                        cacheWidth: 360,
+                        errorWidget: Text(':$name:'),
                       ),
                     )
                   : const SizedBox.shrink(),

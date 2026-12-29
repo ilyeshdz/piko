@@ -2,8 +2,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/channel.dart';
+import '../../../core/models/profile.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
+import '../../../core/utils/text_initials.dart';
 import '../../../ui/piko_ui.dart';
 import '../widgets/message_formatters.dart';
 import '../workspace_state.dart';
@@ -34,6 +37,12 @@ class ServerRail extends StatelessWidget {
     required this.onRemoveFromFolder,
     required this.onResetServerOrder,
     required this.onLeaveServer,
+    this.dmChannels = const <YapinChannel>[],
+    this.profiles = const <String, YapinProfile>{},
+    this.unreadByChannel = const <String, int>{},
+    this.mutedChannelIds = const <String>{},
+    this.activeChannelId,
+    this.onSelectDmChannel,
   });
 
   final List<YapinServer> servers;
@@ -47,6 +56,12 @@ class ServerRail extends StatelessWidget {
   final int unreadForDms;
   final int favoriteCount;
   final bool isDemo;
+  final List<YapinChannel> dmChannels;
+  final Map<String, YapinProfile> profiles;
+  final Map<String, int> unreadByChannel;
+  final Set<String> mutedChannelIds;
+  final String? activeChannelId;
+  final ValueChanged<String>? onSelectDmChannel;
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
   final ValueChanged<String> onSelectServer;
@@ -186,6 +201,19 @@ class ServerRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final items = _buildItems();
+    final unreadDms = dmChannels
+        .where(
+          (c) =>
+              !mutedChannelIds.contains(c.id) &&
+              (unreadByChannel[c.id] ?? 0) > 0,
+        )
+        .toList()
+      ..sort((a, b) {
+        final ta = a.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final tb = b.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return tb.compareTo(ta);
+      });
+    final visibleUnreadDms = unreadDms.take(5).toList();
 
     return Container(
       width: 64,
@@ -200,15 +228,16 @@ class ServerRail extends StatelessWidget {
             tooltip: 'Direct Messages',
             selected: navSection == WorkspaceNavSection.dms,
             unreadCount: unreadForDms,
+            showBadgeWhenSelected: true,
             onTap: onSelectDms,
-            child: Icon(
-              LucideIcons.messageCircle,
-              size: 19,
-              color: navSection == WorkspaceNavSection.dms
-                  ? Colors.white
-                  : colors.textSecondary,
+            child: const Center(
+              child: PikoLogo(size: 24, semanticLabel: null),
             ),
           ),
+          for (final dm in visibleUnreadDms) ...<Widget>[
+            const SizedBox(height: 8),
+            _buildUnreadDmTile(context, dm),
+          ],
           if (favoriteCount > 0) ...<Widget>[
             const SizedBox(height: 8),
             _RailTile(
@@ -276,6 +305,48 @@ class ServerRail extends StatelessWidget {
     );
   }
 
+  Widget _buildUnreadDmTile(BuildContext context, YapinChannel dm) {
+    final colors = context.pikoColors;
+    final selected =
+        navSection == WorkspaceNavSection.dms && activeChannelId == dm.id;
+    final title = dm.resolveTitle(currentUserId, profiles);
+    final isGroup = dm.kind == 'group';
+    final otherId = !isGroup
+        ? dm.memberIds.where((id) => id != currentUserId).firstOrNull
+        : null;
+    final otherProfile = otherId != null ? profiles[otherId] : null;
+    final avatarUrl = isGroup
+        ? YapinMediaUrlBuilder.resolve('icons', dm.iconPath)
+        : YapinMediaUrlBuilder.resolve('avatars', otherProfile?.avatarPath);
+    final initials = isGroup
+        ? extractInitials(title, fallback: 'G')
+        : (otherProfile?.initials ?? extractInitials(title, fallback: '?'));
+
+    return _RailTile(
+      tooltip: title,
+      selected: selected,
+      unreadCount: unreadByChannel[dm.id] ?? 0,
+      showBadgeWhenSelected: true,
+      onTap: () {
+        if (onSelectDmChannel != null) {
+          onSelectDmChannel!(dm.id);
+        } else {
+          onSelectDms();
+        }
+      },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(selected ? 13 : 21),
+        child: PikoAvatar(
+          initials: initials,
+          imageUrl: avatarUrl,
+          radius: 21,
+          tint: parseHexColor(otherProfile?.accentColor),
+          cutoutColor: colors.railBg,
+        ),
+      ),
+    );
+  }
+
   Widget _buildServerTile(BuildContext context, YapinServer server) {
     final selected =
         navSection == WorkspaceNavSection.server && activeServerId == server.id;
@@ -321,7 +392,7 @@ class _ServerIconVisual extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconUrl = YapinMediaUrlBuilder.resolve('icons', server.iconPath);
     final label = singleLetter && server.initials.isNotEmpty
-        ? server.initials.substring(0, 1)
+        ? firstGraphemeCluster(server.initials)
         : server.initials;
 
     return PikoServerIcon(
@@ -496,6 +567,7 @@ class _RailTile extends StatefulWidget {
     required this.child,
     this.tooltipLeading,
     this.badgeText,
+    this.showBadgeWhenSelected = false,
     this.onSecondaryTapDown,
   });
 
@@ -507,6 +579,7 @@ class _RailTile extends StatefulWidget {
   final GestureTapDownCallback? onSecondaryTapDown;
   final Widget child;
   final String? badgeText;
+  final bool showBadgeWhenSelected;
 
   @override
   State<_RailTile> createState() => _RailTileState();
@@ -514,11 +587,18 @@ class _RailTile extends StatefulWidget {
 
 class _RailTileState extends State<_RailTile> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final active = widget.selected || _hovered;
+    final pillHeight = widget.selected
+        ? 26.0
+        : (_hovered ? 14.0 : (widget.unreadCount > 0 ? 8.0 : 0.0));
+    final showUnread =
+        widget.unreadCount > 0 &&
+        (!widget.selected || widget.showBadgeWhenSelected);
 
     return PikoTooltip(
       label: widget.tooltip,
@@ -527,59 +607,90 @@ class _RailTileState extends State<_RailTile> {
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: SizedBox(
-          height: 42,
-          child: Stack(
-            alignment: Alignment.center,
-            children: <Widget>[
-              GestureDetector(
-                onTap: widget.onTap,
-                onSecondaryTapDown: widget.onSecondaryTapDown,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: widget.selected
-                        ? colors.accent
-                        : (_hovered ? colors.activeItemBg : colors.composerBg),
-                    borderRadius: BorderRadius.circular(active ? 13 : 21),
-                  ),
-                  child: widget.child,
-                ),
-              ),
-              if (widget.unreadCount > 0 && !widget.selected)
+        onExit: (_) => setState(() {
+          _hovered = false;
+          _pressed = false;
+        }),
+        child: Listener(
+          onPointerDown: (_) => setState(() => _pressed = true),
+          onPointerUp: (_) => setState(() => _pressed = false),
+          onPointerCancel: (_) => setState(() => _pressed = false),
+          child: SizedBox(
+            height: 42,
+            child: Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
                 Positioned(
-                  right: 7,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: colors.railBg, width: 1.5),
+                  left: 0,
+                  child: AnimatedContainer(
+                    duration: PikoMotion.snappy,
+                    curve: PikoMotion.curve,
+                    width: 3.5,
+                    height: pillHeight,
+                    decoration: BoxDecoration(
+                      color: colors.textPrimary,
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(3),
                       ),
-                      child: PikoUnreadBadge(count: widget.unreadCount),
-                    ),
-                  ),
-                )
-              else if (widget.badgeText != null && !widget.selected)
-                Positioned(
-                  right: 7,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: PikoBadgePill(
-                      label: widget.badgeText!,
-                      backgroundColor: colors.surfaceElevated,
-                      foregroundColor: colors.textSecondary,
-                      borderColor: colors.borderStrong,
-                      compact: true,
-                      fontSize: 8.5,
-                      letterSpacing: 0,
                     ),
                   ),
                 ),
-            ],
+                GestureDetector(
+                  onTap: widget.onTap,
+                  onSecondaryTapDown: widget.onSecondaryTapDown,
+                  child: AnimatedScale(
+                    scale: _pressed ? 0.94 : 1.0,
+                    duration: PikoMotion.instant,
+                    curve: PikoMotion.curve,
+                    child: AnimatedContainer(
+                      duration: PikoMotion.snappy,
+                      curve: PikoMotion.curve,
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: widget.selected
+                            ? colors.accent
+                            : (_hovered
+                                  ? colors.activeItemBg
+                                  : colors.composerBg),
+                        borderRadius: BorderRadius.circular(active ? 13 : 21),
+                      ),
+                      child: widget.child,
+                    ),
+                  ),
+                ),
+                if (showUnread)
+                  Positioned(
+                    right: 7,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: colors.railBg, width: 1.5),
+                        ),
+                        child: PikoUnreadBadge(count: widget.unreadCount),
+                      ),
+                    ),
+                  )
+                else if (widget.badgeText != null && !widget.selected)
+                  Positioned(
+                    right: 7,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: PikoBadgePill(
+                        label: widget.badgeText!,
+                        backgroundColor: colors.surfaceElevated,
+                        foregroundColor: colors.textSecondary,
+                        borderColor: colors.borderStrong,
+                        compact: true,
+                        fontSize: 8.5,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

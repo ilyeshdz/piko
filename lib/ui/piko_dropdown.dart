@@ -77,9 +77,11 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
           onTap: interactive ? _openMenu : null,
           child: AnimatedOpacity(
             opacity: interactive ? 1 : 0.5,
-            duration: const Duration(milliseconds: 120),
+            duration: PikoMotion.fast,
+            curve: PikoMotion.curve,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 100),
+              duration: PikoMotion.fast,
+              curve: PikoMotion.curve,
               width: widget.width,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(

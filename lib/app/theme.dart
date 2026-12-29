@@ -4,6 +4,12 @@ import '../ui/tokens.dart';
 
 export '../ui/tokens.dart';
 
+const List<String> kPikoEmojiFontFallback = <String>[
+  'Apple Color Emoji',
+  'Segoe UI Emoji',
+  'Noto Color Emoji',
+];
+
 abstract final class PikoTheme {
   static ThemeData forPreset(PikoThemePreset preset) {
     final brightness = preset.isDark ? Brightness.dark : Brightness.light;
@@ -19,7 +25,9 @@ abstract final class PikoTheme {
     final base = PikoColors.forPreset(preset);
     final colors = base.copyWith(
       accent: primaryColor,
-      accentHover: Color.lerp(primaryColor, Colors.white, 0.12)!,
+      accentHover: preset.isDark
+          ? Color.lerp(primaryColor, Colors.white, 0.12)!
+          : Color.lerp(primaryColor, Colors.black, 0.10)!,
       accentSoft: primaryColor.withValues(alpha: 0.16),
       textPrimary: highContrast
           ? (preset.isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000))
@@ -37,8 +45,14 @@ abstract final class PikoTheme {
     );
     if (fontFamily == 'Default') return theme;
     return theme.copyWith(
-      textTheme: theme.textTheme.apply(fontFamily: fontFamily),
-      primaryTextTheme: theme.primaryTextTheme.apply(fontFamily: fontFamily),
+      textTheme: theme.textTheme.apply(
+        fontFamily: fontFamily,
+        fontFamilyFallback: kPikoEmojiFontFallback,
+      ),
+      primaryTextTheme: theme.primaryTextTheme.apply(
+        fontFamily: fontFamily,
+        fontFamilyFallback: kPikoEmojiFontFallback,
+      ),
     );
   }
 
@@ -50,11 +64,22 @@ abstract final class PikoTheme {
       surface: colors.chatBg,
       error: colors.danger,
     );
+    final baseTheme = brightness == Brightness.dark
+        ? ThemeData.dark(useMaterial3: true)
+        : ThemeData.light(useMaterial3: true);
+    final textTheme = baseTheme.textTheme.apply(
+      fontFamilyFallback: kPikoEmojiFontFallback,
+    );
+    final primaryTextTheme = baseTheme.primaryTextTheme.apply(
+      fontFamilyFallback: kPikoEmojiFontFallback,
+    );
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
+      textTheme: textTheme,
+      primaryTextTheme: primaryTextTheme,
       scaffoldBackgroundColor: colors.chatBg,
       dividerColor: colors.border,
       extensions: <ThemeExtension<dynamic>>[colors],

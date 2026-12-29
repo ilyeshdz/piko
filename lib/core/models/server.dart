@@ -1,3 +1,5 @@
+import '../utils/text_initials.dart';
+
 /// Server (community) row from Yapin's `servers` table.
 class YapinServer {
   const YapinServer({
@@ -42,16 +44,7 @@ class YapinServer {
 
   bool get isPartner => partnerSince != null;
 
-  String get initials {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return 'S';
-    final words =
-        trimmed.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.length >= 2) {
-      return '${words[0][0]}${words[1][0]}'.toUpperCase();
-    }
-    return trimmed.substring(0, trimmed.length >= 2 ? 2 : 1).toUpperCase();
-  }
+  String get initials => extractInitials(name, fallback: 'S');
 
   YapinServer copyWith({
     String? name,

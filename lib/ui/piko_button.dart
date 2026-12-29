@@ -45,10 +45,13 @@ class _PikoButtonState extends State<PikoButton> {
     final colors = context.pikoColors;
     final disabled = widget.onPressed == null || widget.loading;
 
+    final primaryFg = colors.accent.computeLuminance() > 0.55
+        ? const Color(0xFF111214)
+        : Colors.white;
     final (Color bg, Color fg, Color border) = switch (widget.variant) {
       PikoButtonVariant.primary => (
         _hovered && !disabled ? colors.accentHover : colors.accent,
-        Colors.white,
+        primaryFg,
         Colors.transparent,
       ),
       PikoButtonVariant.secondary => (
@@ -100,50 +103,57 @@ class _PikoButtonState extends State<PikoButton> {
       ],
     );
 
-    return MouseRegion(
-      cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() {
-        _hovered = false;
-        _pressed = false;
-      }),
-      child: Listener(
-        onPointerDown: disabled ? null : (_) => setState(() => _pressed = true),
-        onPointerUp: (_) => setState(() => _pressed = false),
-        onPointerCancel: (_) => setState(() => _pressed = false),
-        child: GestureDetector(
-          onTap: disabled ? null : widget.onPressed,
-          child: AnimatedScale(
-            scale: _pressed ? 0.97 : (_hovered && !disabled ? 1.015 : 1),
-            duration: const Duration(milliseconds: 110),
-            curve: Curves.easeOutCubic,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 120),
-              opacity: disabled ? 0.52 : 1,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 110),
-                width: widget.expand ? double.infinity : null,
-                padding: EdgeInsets.symmetric(
-                  horizontal: horizontalPad,
-                  vertical: verticalPad,
-                ),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(
-                    widget.pill ? 999 : PikoRadii.sm + 1,
+    return Semantics(
+      button: true,
+      enabled: !disabled,
+      label: widget.label,
+      child: MouseRegion(
+        cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() {
+          _hovered = false;
+          _pressed = false;
+        }),
+        child: Listener(
+          onPointerDown: disabled ? null : (_) => setState(() => _pressed = true),
+          onPointerUp: (_) => setState(() => _pressed = false),
+          onPointerCancel: (_) => setState(() => _pressed = false),
+          child: GestureDetector(
+            onTap: disabled ? null : widget.onPressed,
+            child: AnimatedScale(
+              scale: _pressed && !disabled ? 0.975 : 1.0,
+              duration: PikoMotion.instant,
+              curve: PikoMotion.curve,
+              child: AnimatedOpacity(
+                duration: PikoMotion.fast,
+                curve: PikoMotion.curve,
+                opacity: disabled ? 0.52 : 1,
+                child: AnimatedContainer(
+                  duration: PikoMotion.fast,
+                  curve: PikoMotion.curve,
+                  width: widget.expand ? double.infinity : null,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPad,
+                    vertical: verticalPad,
                   ),
-                  border: Border.all(color: border),
-                  boxShadow: widget.elevated
-                      ? <BoxShadow>[
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.35),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ]
-                      : null,
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(
+                      widget.pill ? 999 : PikoRadii.sm + 1,
+                    ),
+                    border: Border.all(color: border),
+                    boxShadow: widget.elevated
+                        ? <BoxShadow>[
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: content,
                 ),
-                child: content,
               ),
             ),
           ),

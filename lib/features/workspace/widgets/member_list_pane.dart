@@ -411,83 +411,93 @@ class _MemberRowState extends State<_MemberRow> {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final rawBanner = widget.nameBanner?.trim() ?? '';
+    final hasNameplate =
+        rawBanner.isNotEmpty && rawBanner.toLowerCase() != 'none';
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTapDown: widget.onTapDown,
-        onSecondaryTapDown: widget.onSecondaryTapDown,
-        child: Opacity(
-          opacity: widget.dimmed && !_hovered ? 0.52 : 1,
-          child: PikoNameplate(
-            value: widget.nameBanner,
-            minHeight: 40,
-            padding: EdgeInsets.zero,
-            borderRadius: PikoRadii.sm,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              decoration: BoxDecoration(
-                color: widget.nameBanner == null
-                    ? (_hovered ? colors.hoverBg : Colors.transparent)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(PikoRadii.sm),
-              ),
-              child: Row(
-                children: <Widget>[
-                  PikoAvatar(
-                    initials: widget.initials,
-                    imageUrl: widget.avatarUrl,
-                    radius: 15,
-                    tint: widget.avatarColor,
-                    decoration: widget.decoration,
-                    presenceStatus: widget.status ?? 'off',
-                    cutoutColor: _hovered ? colors.hoverBg : colors.sidebarBg,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Flexible(
-                              child: PikoStyledName(
-                                text: widget.name,
-                                nameStyle: widget.nameStyle,
-                                fallbackColor:
-                                    widget.roleColor ?? colors.textPrimary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                hoverUnderline: true,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTapDown: widget.onTapDown,
+          onSecondaryTapDown: widget.onSecondaryTapDown,
+          child: Opacity(
+            opacity: widget.dimmed && !_hovered ? 0.52 : 1,
+            child: PikoNameplate(
+              value: widget.nameBanner,
+              minHeight: 42,
+              padding: EdgeInsets.zero,
+              borderRadius: PikoRadii.md,
+              scrimColor: colors.sidebarBg,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                decoration: BoxDecoration(
+                  color: !hasNameplate
+                      ? (_hovered ? colors.hoverBg : Colors.transparent)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(PikoRadii.md),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    PikoAvatar(
+                      initials: widget.initials,
+                      imageUrl: widget.avatarUrl,
+                      radius: 15,
+                      tint: widget.avatarColor,
+                      decoration: widget.decoration,
+                      presenceStatus: widget.status ?? 'off',
+                      cutoutColor: _hovered && !hasNameplate
+                          ? colors.hoverBg
+                          : colors.sidebarBg,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Flexible(
+                                child: PikoStyledName(
+                                  text: widget.name,
+                                  nameStyle: widget.nameStyle,
+                                  fallbackColor:
+                                      widget.roleColor ?? colors.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  hoverUnderline: true,
+                                ),
+                              ),
+                              if (widget.isBot) ...<Widget>[
+                                const SizedBox(width: 5),
+                                const PikoBotBadge(),
+                              ],
+                            ],
+                          ),
+                          if (widget.subtitle != null &&
+                              widget.subtitle!.isNotEmpty)
+                            PikoRichText(
+                              text: widget.subtitle!,
+                              profiles: const <String, YapinProfile>{},
+                              channels: const <YapinChannel>[],
+                              roles: const <YapinRole>[],
+                              emojisById: widget.emojisById,
+                              interactive: false,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              baseStyle: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11,
                               ),
                             ),
-                            if (widget.isBot) ...<Widget>[
-                              const SizedBox(width: 5),
-                              const PikoBotBadge(),
-                            ],
-                          ],
-                        ),
-                        if (widget.subtitle != null &&
-                            widget.subtitle!.isNotEmpty)
-                          PikoRichText(
-                            text: widget.subtitle!,
-                            profiles: const <String, YapinProfile>{},
-                            channels: const <YapinChannel>[],
-                            roles: const <YapinRole>[],
-                            emojisById: widget.emojisById,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            baseStyle: TextStyle(
-                              color: colors.textMuted,
-                              fontSize: 11,
-                            ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

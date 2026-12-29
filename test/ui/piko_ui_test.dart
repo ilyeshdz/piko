@@ -421,4 +421,73 @@ void main() {
     expect(find.bySemanticsLabel('Piko logo'), findsOneWidget);
     expect(tester.getSize(find.byType(SvgPicture)).height, 92);
   });
+
+  testWidgets('PikoMediaImage handles SVG, raster, and GIF assets cleanly',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            PikoMediaImage(
+              url: 'https://www.yapin.gg/premade/emojis/star.svg?v=1',
+              width: 24,
+              height: 24,
+              cacheWidth: 64,
+            ),
+            PikoMediaImage(
+              url: 'https://files.yapper.website/emojis/smile.png',
+              width: 24,
+              height: 24,
+              cacheWidth: 64,
+            ),
+            PikoMediaImage(
+              url: 'https://files.yapper.website/emojis/dance.gif',
+              width: 24,
+              height: 24,
+              cacheWidth: 64,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.byType(SvgPicture), findsOneWidget);
+    final images = tester.widgetList<Image>(find.byType(Image)).toList();
+    expect(images, hasLength(2));
+    expect(images[0].image, isA<ResizeImage>());
+    expect(images[1].image, isA<NetworkImage>());
+  });
+
+  testWidgets('PikoNameplate passes through none and paints built-in scrim',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            PikoNameplate(value: 'none', child: Text('Plain row')),
+            PikoNameplate(value: 'ocean', child: Text('Ocean row')),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.text('Plain row'), findsOneWidget);
+    expect(find.text('Ocean row'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(PikoNameplate).first,
+        matching: find.byType(ClipRRect),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PikoNameplate).last,
+        matching: find.byType(ClipRRect),
+      ),
+      findsOneWidget,
+    );
+  });
 }

@@ -22,6 +22,16 @@ abstract final class PikoRadii {
   static const double xl = 12;
 }
 
+/// Snappy desktop animation timing and curves across Piko primitives.
+abstract final class PikoMotion {
+  static const Duration instant = Duration(milliseconds: 65);
+  static const Duration fast = Duration(milliseconds: 90);
+  static const Duration snappy = Duration(milliseconds: 115);
+  static const Duration overlay = Duration(milliseconds: 130);
+  static const Curve curve = Curves.easeOutCubic;
+  static const Curve spring = Cubic(0.22, 1.12, 0.36, 1.0);
+}
+
 /// Design tokens for Piko's desktop UI.
 class PikoColors extends ThemeExtension<PikoColors> {
   const PikoColors({

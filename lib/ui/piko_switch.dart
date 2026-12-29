@@ -43,34 +43,48 @@ class _PikoSwitchState extends State<PikoSwitch> {
             onTap: disabled ? null : () => widget.onChanged!(!widget.value),
             child: AnimatedOpacity(
               opacity: disabled ? 0.5 : 1,
-              duration: const Duration(milliseconds: 120),
+              duration: PikoMotion.fast,
+              curve: PikoMotion.curve,
               child: AnimatedScale(
-                scale: pressed ? 0.94 : (hovered ? 1.04 : 1),
-                duration: const Duration(milliseconds: 110),
-                curve: Curves.easeOutCubic,
+                scale: pressed ? 0.96 : 1.0,
+                duration: PikoMotion.instant,
+                curve: PikoMotion.curve,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
+                  duration: PikoMotion.fast,
+                  curve: PikoMotion.curve,
                   width: 40,
                   height: 22,
                   padding: const EdgeInsets.all(2.5),
                   decoration: BoxDecoration(
                     color: widget.value
                         ? (hovered ? colors.accentHover : colors.accent)
-                        : (hovered ? colors.hoverBg : colors.activeItemBg),
+                        : (hovered
+                              ? Color.lerp(
+                                  colors.activeItemBg,
+                                  colors.textPrimary,
+                                  0.08,
+                                )!
+                              : colors.activeItemBg),
                     borderRadius: BorderRadius.circular(11),
                     border: Border.all(
                       color: widget.value ? colors.accent : colors.borderStrong,
                     ),
                   ),
-                  alignment: widget.value
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: Container(
-                    width: 15,
-                    height: 15,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
+                  child: AnimatedAlign(
+                    duration: PikoMotion.snappy,
+                    curve: PikoMotion.spring,
+                    alignment: widget.value
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: AnimatedContainer(
+                      duration: PikoMotion.instant,
+                      curve: PikoMotion.curve,
+                      width: pressed ? 18 : 15,
+                      height: 15,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(7.5),
+                      ),
                     ),
                   ),
                 ),

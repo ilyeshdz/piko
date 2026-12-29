@@ -1,3 +1,5 @@
+import '../utils/text_initials.dart';
+
 /// Delivery lifecycle state for an outgoing message in the client.
 enum MessageSendStatus {
   sent,
@@ -43,16 +45,7 @@ class YapinWebhookInfo {
   final String? avatarUrl;
   final String? avatarPath;
 
-  String get initials {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return 'W';
-    final parts =
-        trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    }
-    return trimmed.substring(0, trimmed.length >= 2 ? 2 : 1).toUpperCase();
-  }
+  String get initials => extractInitials(name, fallback: 'W');
 
   factory YapinWebhookInfo.fromJson(Map<String, dynamic> json) {
     return YapinWebhookInfo(

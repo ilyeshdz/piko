@@ -81,6 +81,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   final List<String> _recentChannelIds = <String>[];
   final Set<String> _loadedHistoryChannels = <String>{};
   final Set<String> _hydratedMembersServers = <String>{};
+  final Set<String> _inFlightEmojiIds = <String>{};
   final Map<String, Future<void>> _memberLoads = <String, Future<void>>{};
   final Map<String, Future<YapinProfile?>> _profileLoads =
       <String, Future<YapinProfile?>>{};
@@ -126,6 +127,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _recentChannelIds.clear();
     _loadedHistoryChannels.clear();
     _hydratedMembersServers.clear();
+    _inFlightEmojiIds.clear();
     _memberLoads.clear();
     _profileLoads.clear();
   }
@@ -1650,6 +1652,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             for (final f in e.fields) f.value,
           ],
         ],
+        for (final rx in page.reactions) rx.emoji,
         for (final p in page.profiles) ...<String>[
           if (p.customStatus != null) p.customStatus!,
           p.bio,
@@ -1735,12 +1738,38 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
 
     final missingEmojis = emojiIds
-        .where((id) => !state.emojisById.containsKey(id))
+        .where(
+          (id) =>
+              !state.emojisById.containsKey(id) &&
+              !_inFlightEmojiIds.contains(id),
+        )
         .toList();
     if (missingEmojis.isNotEmpty) {
+      _inFlightEmojiIds.addAll(missingEmojis);
       try {
-        final fetched = await repo.fetchEmojisByIds(missingEmojis);
-        if (gen == _generation && fetched.isNotEmpty) {
+        List<YapinEmoji> fetched = const <YapinEmoji>[];
+        try {
+          fetched = await repo.fetchEmojisByIds(missingEmojis);
+        } on Object {
+          // Retry once below.
+        }
+        final fetchedIds = fetched.map((e) => e.id).toSet();
+        final stillMissing =
+            missingEmojis.where((id) => !fetchedIds.contains(id)).toList();
+        if (stillMissing.isNotEmpty && ref.mounted && gen == _generation) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          if (ref.mounted && gen == _generation) {
+            try {
+              final retry = await repo.fetchEmojisByIds(stillMissing);
+              if (retry.isNotEmpty) {
+                fetched = <YapinEmoji>[...fetched, ...retry];
+              }
+            } on Object {
+              // Non-fatal hydration.
+            }
+          }
+        }
+        if (ref.mounted && gen == _generation && fetched.isNotEmpty) {
           unawaited(
             ref
                 .read(pikoCacheStoreProvider)
@@ -1752,8 +1781,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           }
           state = state.copyWith(emojisById: emojis);
         }
-      } on Object {
-        // Non-fatal hydration.
+      } finally {
+        _inFlightEmojiIds.removeAll(missingEmojis);
       }
     }
 
@@ -2614,6 +2643,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         state.reactionsByMessage,
       )..[reaction.messageId] = current;
       state = state.copyWith(reactionsByMessage: next);
+      final customIds = extractCustomEmojiIds(reaction.emoji);
+      if (customIds.any((id) => !state.emojisById.containsKey(id))) {
+        unawaited(
+          _hydrateReferencedEntities(<String>[reaction.emoji], _generation),
+        );
+      }
     }
   }
 

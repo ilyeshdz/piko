@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
@@ -7,6 +8,7 @@ import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/utils/text_initials.dart';
 import 'package:piko/features/workspace/widgets/message_embeds.dart';
 import 'package:piko/features/workspace/widgets/rich_text_renderer.dart';
 
@@ -54,9 +56,10 @@ void main() {
     expect(msg.components.single.buttons.last.isLink, isTrue);
   });
 
-  test('entity extractors parse mentions, custom emojis, and invite links', () {
+  test('entity extractors parse mentions, hyphenated/animated emojis, and invite links', () {
     const sample =
-        'Hi <@a3bbbece-dbd6-4e41-8a9c-0e8d8277c238> check <:cat:da829044-61f2-4665-b4b6-1570bd35aee6> '
+        'Hi <@a3bbbece-dbd6-4e41-8a9c-0e8d8277c238> check <:party-parrot:da829044-61f2-4665-b4b6-1570bd35aee6> '
+        '<a:spin-cat:11111111-2222-3333-4444-555555555555> '
         'and https://www.yapin.gg/invite/piko123';
     expect(
       extractMentionedUserIds(sample),
@@ -64,9 +67,57 @@ void main() {
     );
     expect(
       extractCustomEmojiIds(sample),
-      <String>['da829044-61f2-4665-b4b6-1570bd35aee6'],
+      <String>[
+        'da829044-61f2-4665-b4b6-1570bd35aee6',
+        '11111111-2222-3333-4444-555555555555',
+      ],
     );
     expect(extractInviteCodes(sample), <String>['piko123']);
+    expect(
+      const YapinEmoji(
+        id: 'e-1',
+        name: 'spin-cat',
+        path: 'spin.gif',
+        animated: true,
+      ).token,
+      '<a:spin-cat:e-1>',
+    );
+  });
+
+  test('extractInitials and firstGraphemeCluster keep emoji clusters intact', () {
+    expect(extractInitials('Alex Chen'), 'AC');
+    expect(extractInitials('🔥Fire'), '🔥F');
+    expect(firstGraphemeCluster('👨‍👩‍👧 Family'), '👨‍👩‍👧');
+    expect(extractInitials('👨‍👩‍👧 Family'), '👨‍👩‍👧F');
+    expect(extractInitials('   ', fallback: '?'), '?');
+  });
+
+  testWidgets('PikoRichText renders premade SVG emojis and respects interactive: false',
+      (tester) async {
+    const eid = 'da829044-61f2-4665-b4b6-1570bd35aee6';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(
+          body: PikoRichText(
+            text: '<:party-parrot:$eid>',
+            interactive: false,
+            emojisById: <String, YapinEmoji>{
+              eid: YapinEmoji(
+                id: eid,
+                name: 'party-parrot',
+                path: '/premade/emojis/party.svg',
+              ),
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(SvgPicture), findsOneWidget);
+    await tester.tap(find.byType(SvgPicture));
+    await tester.pumpAndSettle();
+    expect(find.text('party-parrot'), findsNothing);
   });
 
   testWidgets('PikoRichText renders mention chips and embed cards cleanly',

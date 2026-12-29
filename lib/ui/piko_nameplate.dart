@@ -1,3 +1,4 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/network/yapin_media_url.dart';
@@ -20,18 +21,24 @@ const Map<String, List<Color>> _palettes = <String, List<Color>>{
   'lava': [Color(0xFF29100D), Color(0xFF8A2817), Color(0xFFE56B22)],
   'cosmos': [Color(0xFF0B1028), Color(0xFF292B66), Color(0xFF7654B8)],
   'royal': [Color(0xFF1C1236), Color(0xFF52327E), Color(0xFFC17A4D)],
+  'midnight': [Color(0xFF0A0D1E), Color(0xFF1A2248), Color(0xFF3E4B8A)],
 };
 
-/// A Yapin nameplate surface. Community GIFs stay on their still preview until
-/// the pointer enters the surface; built-ins get a distinct decorative motif.
+/// A Yapin-style nameplate row surface for member-list and DM-list rows.
+///
+/// Only the background art, automatic left-to-right readability scrim, subtle
+/// hover sheen, and inner rim border are clipped so avatar decorations on
+/// [child] can overflow naturally.
 class PikoNameplate extends StatefulWidget {
   const PikoNameplate({
     super.key,
     required this.value,
     required this.child,
-    this.minHeight = 24,
+    this.minHeight = 42,
     this.padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-    this.borderRadius = PikoRadii.xs,
+    this.borderRadius = PikoRadii.md,
+    this.selected = false,
+    this.scrimColor,
   });
 
   final String? value;
@@ -39,6 +46,8 @@ class PikoNameplate extends StatefulWidget {
   final double minHeight;
   final EdgeInsetsGeometry padding;
   final double borderRadius;
+  final bool selected;
+  final Color? scrimColor;
 
   @override
   State<PikoNameplate> createState() => _PikoNameplateState();
@@ -46,60 +55,164 @@ class PikoNameplate extends StatefulWidget {
 
 class _PikoNameplateState extends State<PikoNameplate> {
   bool _hovered = false;
+  bool _stillFailed = false;
+
+  @override
+  void didUpdateWidget(covariant PikoNameplate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) {
+      _stillFailed = false;
+    }
+  }
+
+  void _markStillFailed() {
+    if (_stillFailed || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_stillFailed) {
+        setState(() => _stillFailed = true);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final raw = widget.value?.trim() ?? '';
     final key = raw.toLowerCase();
+    final isNone = raw.isEmpty || key == 'none';
+    if (isNone) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(minHeight: widget.minHeight),
+        child: Padding(padding: widget.padding, child: widget.child),
+      );
+    }
+
+    final colors = context.pikoColors;
     final builtin = _palettes.containsKey(key) ? key : null;
-    final path = key.startsWith('c:') ? raw.substring(2) : raw;
-    final isGif = path.toLowerCase().endsWith('.gif');
-    final stillUrl = path.isEmpty || builtin != null || key == 'none'
+    final path = key.startsWith('c:') ? raw.substring(2).trim() : raw;
+    final cleanPath = path.toLowerCase().split('?').first.split('#').first;
+    final isGif = cleanPath.endsWith('.gif');
+    final isSvg = cleanPath.endsWith('.svg');
+    final stillUrl = builtin != null || path.isEmpty
         ? null
         : YapinMediaUrlBuilder.resolve(
             'avatars',
             isGif ? '$path.still.webp' : path,
           );
-    final animatedUrl = isGif
+    final animatedUrl = isGif && path.isNotEmpty
         ? YapinMediaUrlBuilder.resolve('avatars', path)
         : null;
+
+    final base = widget.scrimColor ??
+        (widget.selected ? colors.activeItemBg : colors.sidebarBg);
+    final isLight = base.computeLuminance() > 0.5;
+    final scrimColors = isLight
+        ? <Color>[
+            base.withValues(alpha: 0.94),
+            base.withValues(alpha: 0.86),
+            base.withValues(alpha: 0.52),
+            base.withValues(alpha: 0.14),
+          ]
+        : <Color>[
+            base.withValues(alpha: 0.92),
+            base.withValues(alpha: 0.84),
+            base.withValues(alpha: 0.48),
+            base.withValues(alpha: 0.12),
+          ];
+    final borderColor = widget.selected
+        ? colors.accent.withValues(alpha: 0.65)
+        : (isLight
+              ? colors.borderStrong
+              : Colors.white.withValues(alpha: _hovered ? 0.22 : 0.12));
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.borderRadius),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: widget.minHeight),
-          child: Stack(
-            fit: StackFit.passthrough,
-            clipBehavior: Clip.hardEdge,
-            children: <Widget>[
-              if (builtin != null)
-                Positioned.fill(child: _BuiltinPlate(name: builtin)),
-              if (stillUrl != null)
-                Positioned.fill(
-                  child: Image.network(
-                    stillUrl,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.centerRight,
-                    cacheWidth: 720,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: widget.minHeight),
+        child: Stack(
+          fit: StackFit.passthrough,
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(widget.borderRadius),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    if (builtin != null) _BuiltinPlate(name: builtin),
+                    if (stillUrl != null && !_stillFailed)
+                      isSvg
+                          ? SvgPicture.network(
+                              stillUrl,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.centerRight,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.shrink(),
+                            )
+                          : Image.network(
+                              stillUrl,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.centerRight,
+                              cacheWidth: 720,
+                              errorBuilder: (_, _, _) {
+                                if (animatedUrl != null) {
+                                  _markStillFailed();
+                                }
+                                return const SizedBox.shrink();
+                              },
+                            ),
+                    if (animatedUrl != null && (_hovered || _stillFailed))
+                      Image.network(
+                        animatedUrl,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.centerRight,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          stops: const <double>[0.0, 0.48, 0.74, 1.0],
+                          colors: scrimColors,
+                        ),
+                      ),
+                    ),
+                    AnimatedOpacity(
+                      opacity: _hovered ? 1.0 : 0.0,
+                      duration: PikoMotion.fast,
+                      curve: PikoMotion.curve,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            stops: const <double>[0.25, 0.5, 0.75],
+                            colors: <Color>[
+                              Colors.white.withValues(alpha: 0.0),
+                              Colors.white.withValues(alpha: 0.06),
+                              Colors.white.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(
+                            widget.borderRadius,
+                          ),
+                          border: Border.all(color: borderColor, width: 1),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              if (animatedUrl != null && _hovered)
-                Positioned.fill(
-                  child: Image.network(
-                    animatedUrl,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.centerRight,
-                    cacheWidth: 720,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-              Padding(padding: widget.padding, child: widget.child),
-            ],
-          ),
+              ),
+            ),
+            Padding(padding: widget.padding, child: widget.child),
+          ],
         ),
       ),
     );

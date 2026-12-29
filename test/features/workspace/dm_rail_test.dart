@@ -1,0 +1,90 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:piko/app/theme.dart';
+import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/profile.dart';
+import 'package:piko/core/models/server.dart';
+import 'package:piko/features/workspace/widgets/server_rail.dart';
+import 'package:piko/features/workspace/workspace_state.dart';
+import 'package:piko/ui/piko_ui.dart';
+
+void main() {
+  testWidgets(
+    'ServerRail renders PikoLogo for DM tile and shows clickable unread DM avatars',
+    (tester) async {
+      String? selectedDmId;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: Scaffold(
+            body: ServerRail(
+              servers: const <YapinServer>[
+                YapinServer(id: 's1', name: 'Piko HQ', ownerId: 'u1'),
+              ],
+              folders: const <YapinServerFolder>[],
+              openFolderIds: const <String>{},
+              mutedServerIds: const <String>{},
+              currentUserId: 'u1',
+              navSection: WorkspaceNavSection.dms,
+              activeServerId: null,
+              activeChannelId: null,
+              dmChannels: <YapinChannel>[
+                YapinChannel(
+                  id: 'dm-1',
+                  kind: 'dm',
+                  memberIds: const <String>['u1', 'u2'],
+                  lastMessageAt: DateTime.utc(2026, 12, 29, 12, 0),
+                ),
+                YapinChannel(
+                  id: 'dm-2',
+                  kind: 'dm',
+                  memberIds: const <String>['u1', 'u3'],
+                  lastMessageAt: DateTime.utc(2026, 12, 29, 11, 0),
+                ),
+              ],
+              profiles: const <String, YapinProfile>{
+                'u2': YapinProfile(
+                  id: 'u2',
+                  username: 'alice',
+                  displayName: 'Alice',
+                ),
+                'u3': YapinProfile(
+                  id: 'u3',
+                  username: 'bob',
+                  displayName: 'Bob',
+                ),
+              },
+              unreadByChannel: const <String, int>{'dm-1': 3, 'dm-2': 0},
+              unreadForServer: (_) => 0,
+              unreadForDms: 3,
+              favoriteCount: 0,
+              isDemo: false,
+              onSelectDms: () {},
+              onSelectDmChannel: (id) => selectedDmId = id,
+              onSelectFavorites: () {},
+              onSelectServer: (_) {},
+              onToggleFolder: (_) {},
+              onMarkServerRead: (_) {},
+              onJumpToUnread: (_) {},
+              onInvitePeople: (_) {},
+              onToggleMuteServer: (_) {},
+              onAddToFolder: (_, {folderId, newFolderName}) {},
+              onRemoveFromFolder: (_) {},
+              onResetServerOrder: () {},
+              onLeaveServer: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(PikoLogo), findsOneWidget);
+      // Only unread DM (Alice) appears under the DM Home logo tile.
+      expect(find.text('AL'), findsOneWidget);
+      expect(find.text('BO'), findsNothing);
+      expect(find.text('3'), findsNWidgets(2));
+
+      await tester.tap(find.text('AL'));
+      expect(selectedDmId, 'dm-1');
+    },
+  );
+}

@@ -1,3 +1,5 @@
+import '../utils/text_initials.dart';
+
 /// Typography and color styling stored in `profiles.name_style`.
 ///
 /// Valid keys in the backend constraint: `f` (font enum), `c` (`#RRGGBB`),
@@ -199,15 +201,7 @@ class YapinProfile {
     return username;
   }
 
-  String get initials {
-    final name = effectiveName.trim();
-    if (name.isEmpty) return '?';
-    final parts = name.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    }
-    return name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
-  }
+  String get initials => extractInitials(effectiveName, fallback: '?');
 
   bool get isPlus =>
       plusUntil != null &&

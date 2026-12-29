@@ -132,52 +132,121 @@ void main() {
     );
   });
 
-  testWidgets('PikoStyledName renders built-in and community nameplates', (
+  testWidgets(
+    'PikoStyledName does not embed PikoNameplate; PikoNameplate renders built-in, community fallback, scrim, and unclipped foreground',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(
+            body: Column(
+              children: <Widget>[
+                PikoStyledName(text: 'Inline Chat Name'),
+                PikoNameplate(value: 'advent', child: Text('Candy Cane')),
+                PikoNameplate(value: 'midnight', child: Text('Midnight Row')),
+                PikoNameplate(
+                  value:
+                      'c:12345678-1234-1234-1234-123456789012/nameplate.gif',
+                  child: Text('Community plate'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // PikoStyledName is strictly inline text without a nameplate wrapper.
+      expect(
+        find.ancestor(
+          of: find.text('Inline Chat Name'),
+          matching: find.byType(PikoNameplate),
+        ),
+        findsNothing,
+      );
+
+      expect(find.text('Candy Cane'), findsOneWidget);
+      expect(find.text('Midnight Row'), findsOneWidget);
+      expect(find.text('Community plate'), findsOneWidget);
+
+      // Foreground stack uses Clip.none so avatar decorations can overflow.
+      final stacks = tester.widgetList<Stack>(
+        find.descendant(
+          of: find.byType(PikoNameplate).first,
+          matching: find.byType(Stack),
+        ),
+      );
+      expect(stacks.any((s) => s.clipBehavior == Clip.none), isTrue);
+
+      // Automatic left-to-right readability scrim gradient is present.
+      final decoratedBoxes = tester.widgetList<DecoratedBox>(
+        find.descendant(
+          of: find.byType(PikoNameplate).first,
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final hasScrim = decoratedBoxes.any((box) {
+        final dec = box.decoration;
+        if (dec is! BoxDecoration) return false;
+        final grad = dec.gradient;
+        return grad is LinearGradient && grad.stops?.length == 4;
+      });
+      expect(hasScrim, isTrue);
+
+      // Community GIF loads .still.webp at rest with single-axis cacheWidth.
+      final communityImage = tester.widget<Image>(find.byType(Image).first);
+      expect(communityImage.image, isA<ResizeImage>());
+      final communityProvider =
+          (communityImage.image as ResizeImage).imageProvider;
+      expect(communityProvider, isA<NetworkImage>());
+      expect(
+        (communityProvider as NetworkImage).url,
+        'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif.still.webp',
+      );
+      expect(find.byType(Image), findsOneWidget);
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      await gesture.moveTo(tester.getCenter(find.text('Community plate')));
+      await tester.pump();
+      final animatedImages = tester.widgetList<Image>(find.byType(Image)).where(
+        (img) {
+          final provider = img.image;
+          return provider is NetworkImage &&
+              provider.url ==
+                  'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif';
+        },
+      ).toList();
+      expect(animatedImages, hasLength(1));
+      await gesture.removePointer();
+      expect(find.byType(CustomPaint), findsWidgets);
+    },
+  );
+
+  testWidgets('PikoAvatar fx:* decoration paints a stroke ring without covering initials', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: PikoTheme.forPreset(PikoThemePreset.oled),
         home: const Scaffold(
-          body: Column(
-            children: <Widget>[
-              PikoStyledName(text: 'Candy Cane', nameBanner: 'advent'),
-              PikoStyledName(
-                text: 'Community plate',
-                nameBanner:
-                    'c:12345678-1234-1234-1234-123456789012/nameplate.gif',
-              ),
-            ],
-          ),
+          body: PikoAvatar(initials: 'FX', decoration: 'fx:neon', radius: 22),
         ),
       ),
     );
 
-    expect(find.text('Candy Cane'), findsOneWidget);
-    expect(find.text('Community plate'), findsOneWidget);
-    final communityImage = tester.widget<Image>(find.byType(Image).first);
-    expect(communityImage.image, isA<ResizeImage>());
-    final communityProvider =
-        (communityImage.image as ResizeImage).imageProvider;
-    expect(communityProvider, isA<NetworkImage>());
-    expect(
-      (communityProvider as NetworkImage).url,
-      'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif.still.webp',
-    );
-    expect(find.byType(Image), findsOneWidget);
-    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer(location: Offset.zero);
-    await gesture.moveTo(tester.getCenter(find.text('Community plate')));
-    await tester.pump();
-    expect(find.byType(Image), findsNWidgets(2));
-    final movingImage = tester.widget<Image>(find.byType(Image).last);
-    final movingProvider = (movingImage.image as ResizeImage).imageProvider;
-    expect(
-      (movingProvider as NetworkImage).url,
-      'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif',
-    );
-    await gesture.removePointer();
+    expect(find.text('FX'), findsOneWidget);
     expect(find.byType(CustomPaint), findsWidgets);
+    // Ensure no opaque SweepGradient Container sits over the avatar.
+    final sweepContainers = tester.widgetList<Container>(
+      find.descendant(
+        of: find.byType(PikoAvatar),
+        matching: find.byType(Container),
+      ),
+    ).where((c) {
+      final d = c.decoration;
+      return d is BoxDecoration && d.gradient is SweepGradient;
+    });
+    expect(sweepContainers, isEmpty);
   });
 
   testWidgets(

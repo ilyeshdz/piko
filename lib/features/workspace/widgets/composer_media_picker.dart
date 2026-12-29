@@ -24,6 +24,7 @@ class ComposerMediaPicker extends StatefulWidget {
     required this.onInsertText,
     required this.onSendMedia,
     required this.onClose,
+    this.emojisOnly = false,
   });
 
   final String userId;
@@ -34,6 +35,7 @@ class ComposerMediaPicker extends StatefulWidget {
   final ValueChanged<String> onInsertText;
   final ValueChanged<String> onSendMedia;
   final VoidCallback onClose;
+  final bool emojisOnly;
 
   @override
   State<ComposerMediaPicker> createState() => ComposerMediaPickerState();
@@ -213,7 +215,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab;
+    _tab = widget.emojisOnly ? MediaPickerTab.emojis : widget.initialTab;
     _loadFavorites();
     if (_tab == MediaPickerTab.stickers) _loadStickers();
     if (_tab == MediaPickerTab.gifs) {
@@ -411,7 +413,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               type: 'customEmoji',
               id: emoji.id,
               label: emoji.name,
-              value: '<:${emoji.name}:${emoji.id}>',
+              value: emoji.token,
               imageUrl: YapinMediaUrlBuilder.resolve('emojis', emoji.path),
             ),
           );
@@ -492,20 +494,30 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                 children: <Widget>[
                   Row(
                     children: <Widget>[
-                      for (final tab in MediaPickerTab.values)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _TabButton(
-                            label: switch (tab) {
-                              MediaPickerTab.gifs => 'GIFs',
-                              MediaPickerTab.favorites => 'Favorites',
-                              MediaPickerTab.stickers => 'Stickers',
-                              MediaPickerTab.emojis => 'Emojis',
-                            },
-                            selected: _tab == tab,
-                            onTap: () => selectTab(tab),
+                      if (widget.emojisOnly)
+                        Text(
+                          'Add reaction',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
                           ),
-                        ),
+                        )
+                      else
+                        for (final tab in MediaPickerTab.values)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _TabButton(
+                              label: switch (tab) {
+                                MediaPickerTab.gifs => 'GIFs',
+                                MediaPickerTab.favorites => 'Favorites',
+                                MediaPickerTab.stickers => 'Stickers',
+                                MediaPickerTab.emojis => 'Emojis',
+                              },
+                              selected: _tab == tab,
+                              onTap: () => selectTab(tab),
+                            ),
+                          ),
                       const Spacer(),
                       PikoIconButton(
                         icon: LucideIcons.x,
@@ -600,7 +612,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                     type: 'customEmoji',
                     id: emoji.id,
                     label: emoji.name,
-                    value: '<:${emoji.name}:${emoji.id}>',
+                    value: emoji.token,
                     imageUrl: YapinMediaUrlBuilder.resolve(
                       'emojis',
                       emoji.path,
@@ -813,12 +825,12 @@ class _TabButtonState extends State<_TabButton> {
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         child: AnimatedScale(
-          scale: _pressed ? 0.96 : (_hovered ? 1.035 : 1),
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
+          scale: _pressed ? 0.96 : 1.0,
+          duration: PikoMotion.instant,
+          curve: PikoMotion.curve,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutCubic,
+            duration: PikoMotion.fast,
+            curve: PikoMotion.curve,
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
             decoration: BoxDecoration(
               color: widget.selected
@@ -881,9 +893,9 @@ class _PickerTileState extends State<_PickerTile> {
             child: PikoTooltip(
               label: widget.entry.label,
               child: AnimatedScale(
-                scale: _pressed ? 0.96 : (_hovered ? 1.035 : 1),
-                duration: const Duration(milliseconds: 130),
-                curve: Curves.easeOutCubic,
+                scale: _pressed ? 0.96 : 1.0,
+                duration: PikoMotion.instant,
+                curve: PikoMotion.curve,
                 child: Material(
                   color: _hovered ? colors.hoverBg : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
@@ -905,14 +917,13 @@ class _PickerTileState extends State<_PickerTile> {
                               size: 22,
                               color: colors.textMuted,
                             )
-                          : Image.network(
-                              widget.entry.imageUrl!,
+                          : PikoMediaImage(
+                              url: widget.entry.imageUrl!,
                               width: isGif ? double.infinity : size,
                               height: isGif ? double.infinity : size,
-                              cacheWidth: isGif ? 360 : 192,
-                              cacheHeight: isGif ? 300 : 192,
+                              cacheWidth: isGif ? null : 192,
                               fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => Icon(
+                              errorWidget: Icon(
                                 LucideIcons.imageOff,
                                 size: 22,
                                 color: colors.textMuted,

@@ -1,3 +1,5 @@
+import '../utils/text_initials.dart';
+
 /// Parameter definition for a Yapin bot slash command.
 class YapinCommandOption {
   const YapinCommandOption({
@@ -52,19 +54,7 @@ class YapinCommand {
 
   String get groupKey => isBuiltIn ? 'built_in' : (botId.isNotEmpty ? botId : botName);
 
-  String get botInitials {
-    final words = botName
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
-    if (words.isEmpty) return '/';
-    if (words.length == 1) {
-      final w = words.first;
-      return w.length >= 2 ? w.substring(0, 2).toUpperCase() : w.toUpperCase();
-    }
-    return '${words[0][0]}${words[1][0]}'.toUpperCase();
-  }
+  String get botInitials => extractInitials(botName, fallback: '/');
 
   YapinCommand copyWith({
     String? botAvatarPath,

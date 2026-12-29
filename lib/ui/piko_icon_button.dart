@@ -36,44 +36,66 @@ class PikoIconButton extends StatefulWidget {
 
 class _PikoIconButtonState extends State<PikoIconButton> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final disabled = widget.onPressed == null;
+    final hovered = _hovered && !disabled;
+    final pressed = _pressed && !disabled;
     final fg = widget.danger
         ? colors.danger
         : (widget.color ??
-            (widget.active || _hovered
+            (widget.active || hovered
                 ? colors.textPrimary
                 : colors.textSecondary));
-    final bg = _hovered || widget.active
+    final bg = hovered || widget.active
         ? (widget.danger
             ? colors.danger.withValues(alpha: 0.14)
             : colors.activeItemBg)
         : Colors.transparent;
 
     final button = MouseRegion(
-      cursor: widget.onPressed != null
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onPressed,
-        child: Semantics(
-          button: true,
-          label: widget.tooltip,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
-            width: widget.size,
-            height: widget.size,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(PikoRadii.sm),
+      cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
+      onEnter: disabled ? null : (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: Listener(
+        onPointerDown: disabled ? null : (_) => setState(() => _pressed = true),
+        onPointerUp: (_) => setState(() => _pressed = false),
+        onPointerCancel: (_) => setState(() => _pressed = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: Semantics(
+            button: true,
+            enabled: !disabled,
+            label: widget.tooltip,
+            child: AnimatedScale(
+              scale: pressed ? 0.92 : 1.0,
+              duration: PikoMotion.instant,
+              curve: PikoMotion.curve,
+              child: AnimatedOpacity(
+                opacity: disabled ? 0.45 : 1.0,
+                duration: PikoMotion.fast,
+                curve: PikoMotion.curve,
+                child: AnimatedContainer(
+                  duration: PikoMotion.fast,
+                  curve: PikoMotion.curve,
+                  width: widget.size,
+                  height: widget.size,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(PikoRadii.sm),
+                  ),
+                  child: Icon(widget.icon, size: widget.iconSize, color: fg),
+                ),
+              ),
             ),
-            child: Icon(widget.icon, size: widget.iconSize, color: fg),
           ),
         ),
       ),
