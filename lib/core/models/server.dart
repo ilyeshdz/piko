@@ -6,9 +6,15 @@ class YapinServer {
     required this.ownerId,
     this.iconPath,
     this.bannerPath,
+    this.bannerX = 50,
+    this.bannerY = 50,
+    this.bannerZoom = 1.0,
     this.description = '',
     this.memberCount = 0,
     this.createdAt,
+    this.partnerSince,
+    this.discoverable = false,
+    this.tag,
   });
 
   final String id;
@@ -16,9 +22,17 @@ class YapinServer {
   final String ownerId;
   final String? iconPath;
   final String? bannerPath;
+  final double bannerX;
+  final double bannerY;
+  final double bannerZoom;
   final String description;
   final int memberCount;
   final DateTime? createdAt;
+  final DateTime? partnerSince;
+  final bool discoverable;
+  final String? tag;
+
+  bool get isPartner => partnerSince != null;
 
   String get initials {
     final trimmed = name.trim();
@@ -31,8 +45,33 @@ class YapinServer {
     return trimmed.substring(0, trimmed.length >= 2 ? 2 : 1).toUpperCase();
   }
 
+  YapinServer copyWith({
+    String? name,
+    String? description,
+  }) {
+    return YapinServer(
+      id: id,
+      name: name ?? this.name,
+      ownerId: ownerId,
+      iconPath: iconPath,
+      bannerPath: bannerPath,
+      bannerX: bannerX,
+      bannerY: bannerY,
+      bannerZoom: bannerZoom,
+      description: description ?? this.description,
+      memberCount: memberCount,
+      createdAt: createdAt,
+      partnerSince: partnerSince,
+      discoverable: discoverable,
+      tag: tag,
+    );
+  }
+
   factory YapinServer.fromJson(Map<String, dynamic> json) {
     final rawCount = json['member_count'];
+    final bx = json['banner_x'];
+    final by = json['banner_y'];
+    final bz = json['banner_zoom'];
     return YapinServer(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? 'Untitled Server').toString(),
@@ -41,11 +80,19 @@ class YapinServer {
           json['icon_path'] is String ? json['icon_path'] as String : null,
       bannerPath:
           json['banner_path'] is String ? json['banner_path'] as String : null,
+      bannerX: bx is num ? bx.toDouble() : 50,
+      bannerY: by is num ? by.toDouble() : 50,
+      bannerZoom: bz is num ? bz.toDouble() : 1.0,
       description: (json['description'] ?? '').toString(),
       memberCount: rawCount is num ? rawCount.toInt() : 0,
       createdAt: json['created_at'] is String
-          ? DateTime.tryParse(json['created_at'] as String)
+          ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
           : null,
+      partnerSince: json['partner_since'] is String
+          ? DateTime.tryParse(json['partner_since'] as String)?.toUtc()
+          : null,
+      discoverable: json['discoverable'] == true,
+      tag: json['tag'] is String ? json['tag'] as String : null,
     );
   }
 }

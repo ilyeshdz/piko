@@ -79,7 +79,8 @@ class PikoRolePill extends StatelessWidget {
   }
 }
 
-/// Red numeric unread counter pill.
+/// Red numeric unread counter pill: perfect circle for single digits,
+/// horizontal pill for 2+ digits.
 class PikoUnreadBadge extends StatelessWidget {
   const PikoUnreadBadge({super.key, required this.count});
 
@@ -88,20 +89,28 @@ class PikoUnreadBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final label = count > 99 ? '99+' : '$count';
+    final isSingleDigit = count <= 9;
     return Container(
-      constraints: const BoxConstraints(minWidth: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
-      alignment: Alignment.center,
+      width: isSingleDigit ? 18 : null,
+      height: 18,
+      constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+      padding: EdgeInsets.symmetric(horizontal: isSingleDigit ? 0 : 5),
       decoration: BoxDecoration(
         color: colors.danger,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(9),
       ),
-      child: Text(
-        count > 99 ? '99+' : '$count',
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 9.5,
-          fontWeight: FontWeight.w800,
+      child: Center(
+        widthFactor: isSingleDigit ? null : 1.0,
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            height: 1.0,
+          ),
         ),
       ),
     );

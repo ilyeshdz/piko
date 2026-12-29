@@ -200,6 +200,13 @@ void main() {
     expect(find.text('NEW'), findsOneWidget);
     expect(find.text('PK'), findsOneWidget);
 
+    final singleBadgeSize = tester.getSize(find.byType(PikoUnreadBadge).last);
+    expect(singleBadgeSize.width, 18);
+    expect(singleBadgeSize.height, 18);
+    final multiBadgeSize = tester.getSize(find.byType(PikoUnreadBadge).first);
+    expect(multiBadgeSize.height, 18);
+    expect(multiBadgeSize.width, greaterThan(18));
+
     await tester.tap(find.byType(PikoSwitch));
     await tester.pumpAndSettle();
     expect(switchValue, isTrue);

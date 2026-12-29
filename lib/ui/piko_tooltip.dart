@@ -49,12 +49,14 @@ class PikoTooltip extends StatefulWidget {
     super.key,
     required this.label,
     required this.child,
+    this.leading,
     this.shortcuts = const <String>[],
     this.direction = PikoTooltipDirection.top,
   });
 
   final String label;
   final Widget child;
+  final Widget? leading;
   final List<String> shortcuts;
   final PikoTooltipDirection direction;
 
@@ -96,6 +98,7 @@ class _PikoTooltipState extends State<PikoTooltip> {
               type: MaterialType.transparency,
               child: _TooltipBubble(
                 label: widget.label,
+                leading: widget.leading,
                 shortcuts: widget.shortcuts,
                 direction: effectiveDirection,
                 colors: colors,
@@ -227,9 +230,11 @@ class _TooltipBubble extends StatelessWidget {
     required this.shortcuts,
     required this.direction,
     required this.colors,
+    this.leading,
   });
 
   final String label;
+  final Widget? leading;
   final List<String> shortcuts;
   final PikoTooltipDirection direction;
   final PikoColors colors;
@@ -254,15 +259,27 @@ class _TooltipBubble extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              height: 1.2,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (leading != null) ...<Widget>[
+                leading!,
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ],
           ),
           if (shortcuts.isNotEmpty) ...<Widget>[
             const SizedBox(height: 5),

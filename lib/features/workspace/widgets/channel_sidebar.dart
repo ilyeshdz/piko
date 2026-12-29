@@ -5,6 +5,7 @@ import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
+import 'server_rail.dart';
 
 class ChannelSidebar extends StatefulWidget {
   const ChannelSidebar({
@@ -320,133 +321,90 @@ class _ServerBannerHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.pikoColors;
     final bannerUrl =
         YapinMediaUrlBuilder.resolve('banners', server.bannerPath);
 
+    final headerRow = Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: <Widget>[
+          if (server.isPartner) ...<Widget>[
+            const PartnerHomeBadge(size: 16),
+            const SizedBox(width: 6),
+          ],
+          Expanded(
+            child: Text(
+              server.name,
+              style: TextStyle(
+                color: bannerUrl != null ? Colors.white : colors.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                shadows: bannerUrl != null
+                    ? const <Shadow>[
+                        Shadow(
+                          color: Color(0x99000000),
+                          blurRadius: 6,
+                          offset: Offset(0, 1),
+                        ),
+                      ]
+                    : null,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color: bannerUrl != null ? Colors.white : colors.textSecondary,
+          ),
+        ],
+      ),
+    );
+
+    if (bannerUrl == null) {
+      return Container(
+        height: 48,
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.border)),
+        ),
+        child: headerRow,
+      );
+    }
+
+    final alignX = ((server.bannerX - 50) / 50).clamp(-1.0, 1.0);
+    final alignY = ((server.bannerY - 50) / 50).clamp(-1.0, 1.0);
+
     return SizedBox(
-      height: 118,
+      height: 120,
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          if (bannerUrl != null)
-            Image.network(
-              bannerUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const _GradientServerBanner(),
-            )
-          else
-            const _GradientServerBanner(),
-          DecoratedBox(
+          Image.network(
+            bannerUrl,
+            fit: BoxFit.cover,
+            alignment: Alignment(alignX, alignY),
+            errorBuilder: (_, _, _) => Container(color: colors.surfaceElevated),
+          ),
+          const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: <Color>[
-                  Colors.black.withValues(alpha: 0.42),
-                  Colors.black.withValues(alpha: 0.08),
-                  Colors.black.withValues(alpha: 0.44),
+                  Color(0x8C000000),
+                  Color(0x00000000),
                 ],
+                stops: <double>[0.0, 0.62],
               ),
             ),
           ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 18),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Text(
-                        server.initials,
-                        style: const TextStyle(
-                          color: Color(0xFF14184D),
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  Flexible(
-                    child: Text(
-                      server.name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 42,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: <Widget>[
-                  const Icon(
-                    Icons.verified_rounded,
-                    size: 15,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      server.name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: Colors.white,
-                  ),
-                ],
-              ),
-            ),
+          Align(
+            alignment: Alignment.topCenter,
+            child: headerRow,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _GradientServerBanner extends StatelessWidget {
-  const _GradientServerBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return const DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            Color(0xFF182266),
-            Color(0xFF3240BA),
-            Color(0xFF141A4E),
-          ],
-        ),
       ),
     );
   }

@@ -308,7 +308,6 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                         onSelectDms: () => controller.selectServer(null),
                         onSelectFavorites: controller.selectFavorites,
                         onSelectServer: (sid) => controller.selectServer(sid),
-                        onOpenQuickSwitcher: _toggleQuickSwitcher,
                       ),
                       Expanded(
                         child: ChannelSidebar(

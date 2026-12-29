@@ -18,7 +18,6 @@ class ServerRail extends StatelessWidget {
     required this.onSelectDms,
     required this.onSelectFavorites,
     required this.onSelectServer,
-    required this.onOpenQuickSwitcher,
   });
 
   final List<YapinServer> servers;
@@ -31,7 +30,6 @@ class ServerRail extends StatelessWidget {
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
   final ValueChanged<String> onSelectServer;
-  final VoidCallback onOpenQuickSwitcher;
 
   @override
   Widget build(BuildContext context) {
@@ -59,21 +57,23 @@ class ServerRail extends StatelessWidget {
                   : colors.textSecondary,
             ),
           ),
-          const SizedBox(height: 8),
-          _RailTile(
-            tooltip: 'Favorites',
-            selected: navSection == WorkspaceNavSection.favorites,
-            unreadCount: 0,
-            onTap: onSelectFavorites,
-            badgeText: favoriteCount > 0 ? '$favoriteCount' : null,
-            child: Icon(
-              Icons.star_rounded,
-              size: 21,
-              color: navSection == WorkspaceNavSection.favorites
-                  ? Colors.white
-                  : colors.textSecondary,
+          if (favoriteCount > 0) ...<Widget>[
+            const SizedBox(height: 8),
+            _RailTile(
+              tooltip: 'Favorites',
+              selected: navSection == WorkspaceNavSection.favorites,
+              unreadCount: 0,
+              onTap: onSelectFavorites,
+              badgeText: '$favoriteCount',
+              child: Icon(
+                Icons.star_rounded,
+                size: 21,
+                color: navSection == WorkspaceNavSection.favorites
+                    ? Colors.white
+                    : colors.textSecondary,
+              ),
             ),
-          ),
+          ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Divider(height: 1, color: colors.border),
@@ -91,6 +91,8 @@ class ServerRail extends StatelessWidget {
                     YapinMediaUrlBuilder.resolve('icons', server.iconPath);
                 return _RailTile(
                   tooltip: server.name,
+                  tooltipLeading:
+                      server.isPartner ? const PartnerHomeBadge() : null,
                   selected: selected,
                   unreadCount: unreadForServer(server.id),
                   onTap: () => onSelectServer(server.id),
@@ -132,18 +134,8 @@ class ServerRail extends StatelessWidget {
               },
             ),
           ),
-          const SizedBox(height: 6),
-          PikoIconButton(
-            icon: Icons.search_rounded,
-            tooltip: 'Quick switcher',
-            shortcuts: const <String>['⌘', 'K'],
-            tooltipDirection: PikoTooltipDirection.right,
-            size: 36,
-            iconSize: 18,
-            onPressed: onOpenQuickSwitcher,
-          ),
           if (isDemo) ...<Widget>[
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               decoration: BoxDecoration(
@@ -162,7 +154,29 @@ class ServerRail extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+}
+
+/// Scalloped official / partner home badge shown on hover tooltips and headers.
+class PartnerHomeBadge extends StatelessWidget {
+  const PartnerHomeBadge({super.key, this.size = 16});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          Icon(Icons.verified_rounded, size: size, color: Colors.white),
+          Icon(Icons.home_rounded, size: size * 0.56, color: const Color(0xFF1A1D24)),
         ],
       ),
     );
@@ -176,10 +190,12 @@ class _RailTile extends StatefulWidget {
     required this.unreadCount,
     required this.onTap,
     required this.child,
+    this.tooltipLeading,
     this.badgeText,
   });
 
   final String tooltip;
+  final Widget? tooltipLeading;
   final bool selected;
   final int unreadCount;
   final VoidCallback onTap;
@@ -203,6 +219,7 @@ class _RailTileState extends State<_RailTile> {
 
     return PikoTooltip(
       label: widget.tooltip,
+      leading: widget.tooltipLeading,
       direction: PikoTooltipDirection.right,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,

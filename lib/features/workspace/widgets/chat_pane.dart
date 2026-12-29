@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/message.dart';
 import '../../../core/network/yapin_media_url.dart';
-import '../../../core/realtime/realtime_models.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
@@ -200,13 +199,6 @@ class _ChatPaneState extends State<ChatPane> {
           icon: Icons.mic_none_rounded,
           shortcuts: const <String>['⌘', '⌥', 'V'],
           onTap: () => _showSoon('Voice messages are planned for Phase 2.'),
-        ),
-        const PikoMenuEntry.divider(),
-        PikoMenuEntry(
-          label: 'Quick switcher',
-          icon: Icons.search_rounded,
-          shortcuts: const <String>['⌘', 'K'],
-          onTap: widget.onOpenQuickSwitcher,
         ),
       ],
     );
@@ -577,8 +569,7 @@ class _ChatHeader extends StatelessWidget {
         ? 'Piko'
         : channel.resolveTitle(state.currentUserId, state.profiles);
     final topic = channel?.topic;
-    final isConnected =
-        state.connectionState == RealtimeConnectionState.connected;
+    final updateVersion = state.availableUpdateVersion;
 
     return Container(
       height: 48,
@@ -703,23 +694,18 @@ class _ChatHeader extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 10),
-          PikoTooltip(
-            label: state.isDemo
-                ? 'Demo Mode (simulated realtime)'
-                : (isConnected
-                    ? 'Realtime connected'
-                    : 'Realtime: ${state.connectionState.name}'),
-            direction: PikoTooltipDirection.bottom,
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(
-                Icons.sync_rounded,
-                size: 17,
-                color: isConnected ? colors.online : colors.idle,
-              ),
+          if (updateVersion != null) ...<Widget>[
+            const SizedBox(width: 6),
+            PikoIconButton(
+              icon: Icons.system_update_alt_rounded,
+              tooltip: 'Update available (v$updateVersion)',
+              color: colors.online,
+              tooltipDirection: PikoTooltipDirection.bottom,
+              size: 30,
+              iconSize: 18,
+              onPressed: () {},
             ),
-          ),
+          ],
         ],
       ),
     );

@@ -90,6 +90,12 @@ void main() {
     expect(find.text('welcome'), findsWidgets);
     expect(find.text('BOT'), findsWidgets);
     expect(find.text('Kari'), findsWidgets);
+    // Favorites icon stays hidden until at least one channel is starred.
+    expect(find.byIcon(Icons.star_rounded), findsNothing);
+    // Quick switcher button is hidden from UI (opened via Cmd+K).
+    expect(find.bySemanticsLabel('Quick switcher'), findsNothing);
+    // Header update icon stays hidden when no update is available.
+    expect(find.byIcon(Icons.system_update_alt_rounded), findsNothing);
 
     // Hover footer & header buttons -> compact non-fullscreen tooltips
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);

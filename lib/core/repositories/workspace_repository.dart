@@ -584,6 +584,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         description: 'Core architecture and desktop client prototyping.',
         memberCount: 8,
         createdAt: now.subtract(const Duration(days: 42)),
+        partnerSince: now.subtract(const Duration(days: 30)),
       ),
       YapinServer(
         id: s2,
