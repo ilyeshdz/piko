@@ -13,9 +13,12 @@ import '../workspace_controller.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
 import 'server_onboarding_panel.dart';
+import 'server_discovery_settings_panel.dart';
+import 'server_profile_panel.dart';
 
 enum ServerSettingsTab {
   overview('Overview', LucideIcons.slidersHorizontal),
+  discovery('Discovery', LucideIcons.compass),
   onboarding('Onboarding', LucideIcons.listChecks),
   roles('Roles', LucideIcons.shield),
   members('Members', LucideIcons.users),
@@ -75,8 +78,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   final _navSearchController = TextEditingController();
   final _onboardingKey = GlobalKey<ServerOnboardingPanelState>();
   bool _confirmingOnboarding = false;
-  late final TextEditingController _nameController;
-  late final TextEditingController _descController;
   final _memberSearchController = TextEditingController();
   final _vanityController = TextEditingController();
   final _roleNameController = TextEditingController();
@@ -89,14 +90,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   bool _sortMembersByName = false;
   String _permissionQuery = '';
   ServerSettingsTab? _activeTab;
-  late int _verificationLevel;
-  late bool _joinApply;
-  late String _savedName;
-  late String _savedDescription;
-  late int _savedVerificationLevel;
-  late bool _savedJoinApply;
-  bool _savingOverview = false;
-  String? _overviewError;
 
   String? _selectedRoleId; // null => @everyone
   YapinRole? _draftRole;
@@ -123,14 +116,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   void initState() {
     super.initState();
     final srv = widget.server;
-    _nameController = TextEditingController(text: srv.name);
-    _descController = TextEditingController(text: srv.description);
-    _verificationLevel = srv.verificationLevel;
-    _joinApply = srv.joinApply;
-    _savedName = srv.name;
-    _savedDescription = srv.description;
-    _savedVerificationLevel = srv.verificationLevel;
-    _savedJoinApply = srv.joinApply;
     _draftEveryonePerms = Map<String, dynamic>.from(srv.everyonePerms);
     _savedEveryonePerms = Map<String, dynamic>.from(srv.everyonePerms);
     _activeTab = widget.initialTab;
@@ -148,8 +133,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   @override
   void dispose() {
     _navSearchController.dispose();
-    _nameController.dispose();
-    _descController.dispose();
     _memberSearchController.dispose();
     _vanityController.dispose();
     _roleNameController.dispose();
@@ -171,6 +154,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
 
     return <ServerSettingsTab>[
       if (canManageServer) ServerSettingsTab.overview,
+      if (canManageServer) ServerSettingsTab.discovery,
       if (canManageServer &&
           canManageRoles &&
           (state.isDemo ||
@@ -242,6 +226,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           _loadingBots = false;
         });
       case ServerSettingsTab.overview:
+      case ServerSettingsTab.discovery:
       case ServerSettingsTab.onboarding:
       case ServerSettingsTab.roles:
       case ServerSettingsTab.members:
@@ -342,50 +327,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     if (!await _confirmDiscardRoleChanges()) return;
     if (!mounted) return;
     _selectRole(role);
-  }
-
-  Future<void> _saveOverview() async {
-    if (_savingOverview) return;
-    setState(() {
-      _savingOverview = true;
-      _overviewError = null;
-    });
-    final err = await ref
-        .read(workspaceControllerProvider.notifier)
-        .updateServerInfo(
-          widget.server.id,
-          name: _nameController.text.trim(),
-          description: _descController.text.trim(),
-          verificationLevel: _verificationLevel,
-          joinApply: _joinApply,
-        );
-    if (!mounted) return;
-    setState(() {
-      _savingOverview = false;
-      _overviewError = err;
-      if (err == null) {
-        _savedName = _nameController.text.trim();
-        _savedDescription = _descController.text.trim();
-        _savedVerificationLevel = _verificationLevel;
-        _savedJoinApply = _joinApply;
-      }
-    });
-  }
-
-  bool get _hasOverviewChanges =>
-      _nameController.text.trim() != _savedName ||
-      _descController.text.trim() != _savedDescription ||
-      _verificationLevel != _savedVerificationLevel ||
-      _joinApply != _savedJoinApply;
-
-  void _resetOverview() {
-    setState(() {
-      _nameController.text = _savedName;
-      _descController.text = _savedDescription;
-      _verificationLevel = _savedVerificationLevel;
-      _joinApply = _savedJoinApply;
-      _overviewError = null;
-    });
   }
 
   Future<void> _createRole() async {
@@ -742,9 +683,12 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                             : SingleChildScrollView(
                                 padding: const EdgeInsets.all(20),
                                 child: switch (currentTab) {
-                                  ServerSettingsTab.overview => _buildOverview(
-                                    colors,
-                                  ),
+                                  ServerSettingsTab.overview =>
+                                    ServerProfilePanel(serverId: server.id),
+                                  ServerSettingsTab.discovery =>
+                                    ServerDiscoverySettingsPanel(
+                                      serverId: server.id,
+                                    ),
                                   ServerSettingsTab.onboarding =>
                                     ServerOnboardingPanel(
                                       key: _onboardingKey,
@@ -771,13 +715,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                 },
                               ),
                       ),
-                      if (currentTab == ServerSettingsTab.overview &&
-                          _hasOverviewChanges)
-                        PikoUnsavedChangesBar(
-                          onReset: _resetOverview,
-                          onSave: _saveOverview,
-                          loading: _savingOverview,
-                        ),
                     ],
                   ),
                 ),
@@ -893,75 +830,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         ];
       }
     });
-  }
-
-  Widget _buildOverview(PikoColors colors) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        PikoInput(
-          label: 'Server name',
-          controller: _nameController,
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 14),
-        PikoInput(
-          label: 'Description',
-          controller: _descController,
-          minLines: 3,
-          maxLines: 5,
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 18),
-        Text(
-          'VERIFICATION LEVEL',
-          style: TextStyle(
-            color: colors.textMuted,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (final item in const <(int, String)>[
-              (0, 'None'),
-              (1, 'Verified email'),
-              (2, 'Wait 5 min'),
-              (3, 'Wait 10 min'),
-            ])
-              PikoButton(
-                label: item.$2,
-                size: PikoButtonSize.sm,
-                variant: _verificationLevel == item.$1
-                    ? PikoButtonVariant.primary
-                    : PikoButtonVariant.secondary,
-                onPressed: () => setState(() => _verificationLevel = item.$1),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        PikoSettingTile(
-          title: 'Require application to join',
-          description:
-              'New members must apply unless using a skip-apply invite.',
-          trailing: PikoSwitch(
-            value: _joinApply,
-            onChanged: (v) => setState(() => _joinApply = v),
-          ),
-        ),
-        if (_overviewError != null) ...<Widget>[
-          const SizedBox(height: 12),
-          PikoBanner(
-            message: _overviewError!,
-            variant: PikoBannerVariant.danger,
-          ),
-        ],
-      ],
-    );
   }
 
   bool _matchesPermission(PermissionMeta permission) =>

@@ -15,12 +15,15 @@ class YapinServer {
     this.memberCount = 0,
     this.createdAt,
     this.partnerSince,
-    this.discoverable = false,
+    this.discoverable = true,
     this.tag,
     this.rulesChannelId,
     this.everyonePerms = const <String, dynamic>{},
     this.verificationLevel = 0,
     this.joinApply = false,
+    this.joinQuestions = const <String>[],
+    this.tags = const <String>[],
+    this.links = const <ServerLink>[],
   });
 
   final String id;
@@ -41,6 +44,18 @@ class YapinServer {
   final Map<String, dynamic> everyonePerms;
   final int verificationLevel;
   final bool joinApply;
+  final List<String> joinQuestions;
+
+  /// Discovery tags (Yapin allows at most [maxDiscoveryTags]).
+  final List<String> tags;
+
+  /// Links shown at the top of the channel list (at most [maxLinks]).
+  final List<ServerLink> links;
+
+  static const int maxDiscoveryTags = 5;
+  static const int maxLinks = 5;
+  static const int maxDescriptionLength = 300;
+  static const int minMembersForDiscovery = 5;
 
   bool get isPartner => partnerSince != null;
 
@@ -49,26 +64,39 @@ class YapinServer {
   YapinServer copyWith({
     String? name,
     String? ownerId,
+    Object? iconPath = _serverSentinel,
+    Object? bannerPath = _serverSentinel,
+    double? bannerX,
+    double? bannerY,
+    double? bannerZoom,
     String? description,
+    bool? discoverable,
     Object? rulesChannelId = _serverSentinel,
     Map<String, dynamic>? everyonePerms,
     int? verificationLevel,
     bool? joinApply,
+    List<String>? joinQuestions,
+    List<String>? tags,
+    List<ServerLink>? links,
   }) {
     return YapinServer(
       id: id,
       name: name ?? this.name,
       ownerId: ownerId ?? this.ownerId,
-      iconPath: iconPath,
-      bannerPath: bannerPath,
-      bannerX: bannerX,
-      bannerY: bannerY,
-      bannerZoom: bannerZoom,
+      iconPath: identical(iconPath, _serverSentinel)
+          ? this.iconPath
+          : iconPath as String?,
+      bannerPath: identical(bannerPath, _serverSentinel)
+          ? this.bannerPath
+          : bannerPath as String?,
+      bannerX: bannerX ?? this.bannerX,
+      bannerY: bannerY ?? this.bannerY,
+      bannerZoom: bannerZoom ?? this.bannerZoom,
       description: description ?? this.description,
       memberCount: memberCount,
       createdAt: createdAt,
       partnerSince: partnerSince,
-      discoverable: discoverable,
+      discoverable: discoverable ?? this.discoverable,
       tag: tag,
       rulesChannelId: identical(rulesChannelId, _serverSentinel)
           ? this.rulesChannelId
@@ -76,6 +104,9 @@ class YapinServer {
       everyonePerms: everyonePerms ?? this.everyonePerms,
       verificationLevel: verificationLevel ?? this.verificationLevel,
       joinApply: joinApply ?? this.joinApply,
+      joinQuestions: joinQuestions ?? this.joinQuestions,
+      tags: tags ?? this.tags,
+      links: links ?? this.links,
     );
   }
 
@@ -106,7 +137,7 @@ class YapinServer {
       partnerSince: json['partner_since'] is String
           ? DateTime.tryParse(json['partner_since'] as String)?.toUtc()
           : null,
-      discoverable: json['discoverable'] == true,
+      discoverable: json['discoverable'] != false,
       tag: json['tag'] is String ? json['tag'] as String : null,
       rulesChannelId: json['rules_channel_id'] is String
           ? json['rules_channel_id'] as String
@@ -116,8 +147,69 @@ class YapinServer {
           : const <String, dynamic>{},
       verificationLevel: rawVerif is num ? rawVerif.toInt() : 0,
       joinApply: json['join_apply'] == true,
+      joinQuestions: _stringList(json['join_questions']),
+      tags: _stringList(json['tags']),
+      links: json['links'] is List
+          ? <ServerLink>[
+              for (final raw in json['links'] as List)
+                if (raw is Map && ServerLink.tryParse(raw) != null)
+                  ServerLink.tryParse(raw)!,
+            ]
+          : const <ServerLink>[],
     );
   }
+}
+
+List<String> _stringList(Object? raw) => raw is List
+    ? <String>[
+        for (final item in raw)
+          if (item != null && item.toString().trim().isNotEmpty)
+            item.toString(),
+      ]
+    : const <String>[];
+
+/// A labelled external link configured on a server (`servers.links`).
+class ServerLink {
+  const ServerLink({required this.label, required this.url});
+
+  static const int maxLabelLength = 40;
+  static const int maxUrlLength = 200;
+
+  final String label;
+  final String url;
+
+  static ServerLink? tryParse(Map<dynamic, dynamic> raw) {
+    final url = (raw['url'] ?? '').toString().trim();
+    if (url.isEmpty) return null;
+    return ServerLink(label: (raw['label'] ?? '').toString().trim(), url: url);
+  }
+
+  /// Returns a normalised `https://` URL, or `null` when [input] is not a
+  /// valid web address.
+  static String? normalizeUrl(String input) {
+    var value = input.trim();
+    if (value.isEmpty || value.length > maxUrlLength) return null;
+    if (!value.contains('://')) value = 'https://$value';
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        !uri.host.contains('.')) {
+      return null;
+    }
+    return uri.toString();
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'label': label,
+    'url': url,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ServerLink && other.label == label && other.url == url;
+
+  @override
+  int get hashCode => Object.hash(label, url);
 }
 
 /// Role definition from Yapin's `roles` table.

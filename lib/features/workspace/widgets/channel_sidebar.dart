@@ -17,6 +17,7 @@ import 'server_menu_actions.dart';
 import 'server_nickname_dialog.dart';
 import 'server_events_dialog.dart';
 import 'server_settings_dialog.dart';
+import 'server_links_bar.dart';
 
 class ChannelSidebar extends StatefulWidget {
   const ChannelSidebar({
@@ -246,6 +247,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           server: server,
           onOpenMenu: (pos) => _openServerDropdown(context, server, pos),
         ),
+        ServerLinksBar(links: server.links),
         Expanded(child: _buildServerChannels(context, server.id)),
       ],
     );

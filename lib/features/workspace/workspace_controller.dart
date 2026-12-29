@@ -1215,41 +1215,185 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     await repo.performEventAction(eventId, action);
   }
 
-  Future<String?> updateServerInfo(
-    String serverId, {
-    required String name,
-    required String description,
-    int? verificationLevel,
-    bool? joinApply,
-  }) async {
+  void _patchServer(String serverId, YapinServer Function(YapinServer) patch) {
+    state = state.copyWith(
+      servers: <YapinServer>[
+        for (final s in state.servers) s.id == serverId ? patch(s) : s,
+      ],
+    );
+  }
+
+  YapinServer? _serverById(String serverId) =>
+      state.servers.where((s) => s.id == serverId).firstOrNull;
+
+  /// Runs a server-management mutation, mapping failures to a user-facing
+  /// message. Returns `null` on success.
+  Future<String?> _runServerMutation(
+    String serverId,
+    Future<void> Function(WorkspaceRepository repo, YapinServer server) body,
+  ) async {
     final repo = _repo;
     if (repo == null) return 'Not connected.';
+    final server = _serverById(serverId);
+    if (server == null) return 'This server is no longer available.';
+    if (!state.hasPermission(serverId, 'manage_server')) {
+      return 'You need the Manage Server permission.';
+    }
     try {
-      await repo.updateServerInfo(
-        serverId,
-        name: name,
-        description: description,
-        verificationLevel: verificationLevel,
-        joinApply: joinApply,
-      );
-      if (!ref.mounted) return null;
-      final updated = state.servers.map((s) {
-        return s.id == serverId
-            ? s.copyWith(
-                name: name,
-                description: description,
-                verificationLevel: verificationLevel,
-                joinApply: joinApply,
-              )
-            : s;
-      }).toList();
-      state = state.copyWith(servers: updated);
+      await body(repo, server);
       return null;
+    } on StateError catch (err) {
+      return err.message;
     } on YapinApiException catch (err) {
       return err.message;
     } on Object catch (err) {
       return err.toString();
     }
+  }
+
+  /// Saves name, verification level and join-application mode. Each value is
+  /// only sent when it actually changed.
+  Future<String?> updateServerProfile(
+    String serverId, {
+    required String name,
+    required int verificationLevel,
+    required bool joinApply,
+  }) {
+    return _runServerMutation(serverId, (repo, server) async {
+      final trimmed = name.trim();
+      if (trimmed.isEmpty) throw StateError('Server name cannot be empty.');
+      if (trimmed != server.name) {
+        await repo.updateServerIdentity(
+          serverId,
+          name: trimmed,
+          iconPath: server.iconPath,
+        );
+        if (!ref.mounted) return;
+        _patchServer(serverId, (s) => s.copyWith(name: trimmed));
+      }
+      if (verificationLevel != server.verificationLevel) {
+        await repo.setServerVerificationLevel(serverId, verificationLevel);
+        if (!ref.mounted) return;
+        _patchServer(
+          serverId,
+          (s) => s.copyWith(verificationLevel: verificationLevel),
+        );
+      }
+      if (joinApply != server.joinApply) {
+        await repo.setServerJoinApply(
+          serverId,
+          enabled: joinApply,
+          questions: server.joinQuestions,
+        );
+        if (!ref.mounted) return;
+        _patchServer(serverId, (s) => s.copyWith(joinApply: joinApply));
+      }
+    });
+  }
+
+  /// Uploads [file] as the server icon, or clears it when [file] is null.
+  Future<String?> setServerIcon(String serverId, PickedLocalFile? file) {
+    return _runServerMutation(serverId, (repo, server) async {
+      String? path;
+      if (file != null) {
+        path = await repo.uploadMediaAsset(
+          bucket: 'icons',
+          localPath: file.path,
+          name: file.name,
+          mime: file.mime,
+        );
+        if (!ref.mounted) return;
+      }
+      await repo.updateServerIdentity(
+        serverId,
+        name: server.name,
+        iconPath: path,
+      );
+      if (!ref.mounted) return;
+      _patchServer(serverId, (s) => s.copyWith(iconPath: path));
+    });
+  }
+
+  /// Uploads [file] as the banner (keeping the current crop framing), or
+  /// clears the banner when [file] is null.
+  Future<String?> setServerBanner(String serverId, PickedLocalFile? file) {
+    return _runServerMutation(serverId, (repo, server) async {
+      String? path;
+      if (file != null) {
+        path = await repo.uploadMediaAsset(
+          bucket: 'banners',
+          localPath: file.path,
+          name: file.name,
+          mime: file.mime,
+        );
+        if (!ref.mounted) return;
+      }
+      await repo.setServerBanner(
+        serverId,
+        bannerPath: path,
+        x: server.bannerX,
+        y: server.bannerY,
+        zoom: server.bannerZoom,
+      );
+      if (!ref.mounted) return;
+      _patchServer(serverId, (s) => s.copyWith(bannerPath: path));
+    });
+  }
+
+  Future<String?> saveServerDiscovery(
+    String serverId, {
+    required bool discoverable,
+    required String description,
+    required List<String> tags,
+  }) {
+    return _runServerMutation(serverId, (repo, server) async {
+      final cleanTags = <String>[
+        for (final t in tags)
+          if (t.trim().isNotEmpty) t.trim(),
+      ].take(YapinServer.maxDiscoveryTags).toList();
+      final cleanDescription = description.trim();
+      if (cleanDescription.length > YapinServer.maxDescriptionLength) {
+        throw StateError(
+          'Description must be ${YapinServer.maxDescriptionLength} '
+          'characters or fewer.',
+        );
+      }
+      await repo.setServerDiscovery(
+        serverId,
+        discoverable: discoverable,
+        description: cleanDescription,
+        tags: cleanTags,
+      );
+      if (!ref.mounted) return;
+      _patchServer(
+        serverId,
+        (s) => s.copyWith(
+          discoverable: discoverable,
+          description: cleanDescription,
+          tags: cleanTags,
+        ),
+      );
+    });
+  }
+
+  Future<String?> saveServerLinks(String serverId, List<ServerLink> links) {
+    return _runServerMutation(serverId, (repo, server) async {
+      if (links.length > YapinServer.maxLinks) {
+        throw StateError('You can add up to ${YapinServer.maxLinks} links.');
+      }
+      final clean = <ServerLink>[];
+      for (final link in links) {
+        if (link.url.trim().isEmpty) continue;
+        final url = ServerLink.normalizeUrl(link.url);
+        if (url == null) {
+          throw StateError('"${link.url.trim()}" is not a valid web address.');
+        }
+        clean.add(ServerLink(label: link.label.trim(), url: url));
+      }
+      await repo.setServerLinks(serverId, clean);
+      if (!ref.mounted) return;
+      _patchServer(serverId, (s) => s.copyWith(links: clean));
+    });
   }
 
   Future<String?> kickMember(String serverId, String userId) async {

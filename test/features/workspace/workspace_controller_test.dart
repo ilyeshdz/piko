@@ -390,12 +390,40 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<void> leaveServer(String serverId) async {}
 
   @override
-  Future<void> updateServerInfo(
+  Future<void> updateServerIdentity(
     String serverId, {
-    String? name,
-    String? description,
-    int? verificationLevel,
-    bool? joinApply,
+    required String name,
+    String? iconPath,
+  }) async {}
+
+  @override
+  Future<void> setServerVerificationLevel(String serverId, int level) async {}
+
+  @override
+  Future<void> setServerJoinApply(
+    String serverId, {
+    required bool enabled,
+    required List<String> questions,
+  }) async {}
+
+  @override
+  Future<void> setServerDiscovery(
+    String serverId, {
+    required bool discoverable,
+    required String description,
+    required List<String> tags,
+  }) async {}
+
+  @override
+  Future<void> setServerLinks(String serverId, List<ServerLink> links) async {}
+
+  @override
+  Future<void> setServerBanner(
+    String serverId, {
+    String? bannerPath,
+    double x = 50,
+    double y = 50,
+    double zoom = 1.0,
   }) async {}
 
   @override

@@ -136,12 +136,33 @@ abstract class WorkspaceRepository {
   Future<void> setChannelMuted(String channelId, bool muted);
   Future<void> setServerMuted(String serverId, bool muted);
   Future<void> leaveServer(String serverId);
-  Future<void> updateServerInfo(
+
+  /// Renames the server and/or replaces its icon (`update_server` RPC).
+  /// Passing a null [iconPath] clears the icon.
+  Future<void> updateServerIdentity(
     String serverId, {
-    String? name,
-    String? description,
-    int? verificationLevel,
-    bool? joinApply,
+    required String name,
+    String? iconPath,
+  });
+  Future<void> setServerVerificationLevel(String serverId, int level);
+  Future<void> setServerJoinApply(
+    String serverId, {
+    required bool enabled,
+    required List<String> questions,
+  });
+  Future<void> setServerDiscovery(
+    String serverId, {
+    required bool discoverable,
+    required String description,
+    required List<String> tags,
+  });
+  Future<void> setServerLinks(String serverId, List<ServerLink> links);
+  Future<void> setServerBanner(
+    String serverId, {
+    String? bannerPath,
+    double x = 50,
+    double y = 50,
+    double zoom = 1.0,
   });
   Future<void> kickMember(String serverId, String userId);
   Future<void> banMember(String serverId, String userId, {String? reason});
@@ -947,25 +968,91 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
-  Future<void> updateServerInfo(
+  Future<void> updateServerIdentity(
     String serverId, {
-    String? name,
-    String? description,
-    int? verificationLevel,
-    bool? joinApply,
+    required String name,
+    String? iconPath,
   }) async {
-    final body = <String, dynamic>{
-      if (name != null) 'name': name.trim(),
-      if (description != null) 'description': description.trim(),
-      'verification_level': ?verificationLevel,
-      'join_apply': ?joinApply,
-    };
-    if (body.isEmpty) return;
-    await httpClient.restPatch(
-      'servers',
-      body: body,
-      queryParameters: <String, dynamic>{'id': 'eq.$serverId'},
-      headers: const <String, String>{'Prefer': 'return=minimal'},
+    await httpClient.rpc(
+      'update_server',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'server_name': name.trim(),
+        'server_icon': iconPath,
+      },
+    );
+  }
+
+  @override
+  Future<void> setServerVerificationLevel(String serverId, int level) async {
+    await httpClient.rpc(
+      'set_verification_level',
+      params: <String, dynamic>{'sid': serverId, 'p_level': level},
+    );
+  }
+
+  @override
+  Future<void> setServerJoinApply(
+    String serverId, {
+    required bool enabled,
+    required List<String> questions,
+  }) async {
+    await httpClient.rpc(
+      'set_join_apply',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'p_on': enabled,
+        'p_questions': questions,
+      },
+    );
+  }
+
+  @override
+  Future<void> setServerDiscovery(
+    String serverId, {
+    required bool discoverable,
+    required String description,
+    required List<String> tags,
+  }) async {
+    await httpClient.rpc(
+      'set_server_discovery',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'p_on': discoverable,
+        'p_description': description,
+        'p_tags': tags,
+      },
+    );
+  }
+
+  @override
+  Future<void> setServerLinks(String serverId, List<ServerLink> links) async {
+    await httpClient.rpc(
+      'set_server_links',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'p_links': <Map<String, dynamic>>[for (final l in links) l.toJson()],
+      },
+    );
+  }
+
+  @override
+  Future<void> setServerBanner(
+    String serverId, {
+    String? bannerPath,
+    double x = 50,
+    double y = 50,
+    double zoom = 1.0,
+  }) async {
+    await httpClient.rpc(
+      'set_server_banner',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'p': bannerPath,
+        'bx': x,
+        'by': y,
+        'bz': zoom,
+      },
     );
   }
 
@@ -3598,12 +3685,40 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   Future<void> leaveServer(String serverId) async {}
 
   @override
-  Future<void> updateServerInfo(
+  Future<void> updateServerIdentity(
     String serverId, {
-    String? name,
-    String? description,
-    int? verificationLevel,
-    bool? joinApply,
+    required String name,
+    String? iconPath,
+  }) async {}
+
+  @override
+  Future<void> setServerVerificationLevel(String serverId, int level) async {}
+
+  @override
+  Future<void> setServerJoinApply(
+    String serverId, {
+    required bool enabled,
+    required List<String> questions,
+  }) async {}
+
+  @override
+  Future<void> setServerDiscovery(
+    String serverId, {
+    required bool discoverable,
+    required String description,
+    required List<String> tags,
+  }) async {}
+
+  @override
+  Future<void> setServerLinks(String serverId, List<ServerLink> links) async {}
+
+  @override
+  Future<void> setServerBanner(
+    String serverId, {
+    String? bannerPath,
+    double x = 50,
+    double y = 50,
+    double zoom = 1.0,
   }) async {}
 
   void _recordAudit(
