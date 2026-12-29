@@ -1,0 +1,228 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:piko/app/theme.dart';
+import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/profile.dart';
+import 'package:piko/core/models/server.dart';
+import 'package:piko/features/workspace/widgets/invite_server_dialog.dart';
+import 'package:piko/features/workspace/widgets/server_settings_dialog.dart';
+import 'package:piko/features/workspace/workspace_controller.dart';
+import 'package:piko/features/workspace/workspace_state.dart';
+
+class _StubWorkspaceController extends WorkspaceController {
+  _StubWorkspaceController(this._initial);
+
+  final WorkspaceState _initial;
+  String? sentInviteUser;
+  String? sentInviteText;
+  String? lastVanity;
+  String? createdRoleName;
+
+  @override
+  WorkspaceState build() => _initial;
+
+  @override
+  Future<List<YapinServerInvite>> fetchServerInvites(String serverId) async =>
+      <YapinServerInvite>[
+        YapinServerInvite(
+          code: 'piko-main',
+          serverId: serverId,
+          createdBy: 'u-me',
+          uses: 7,
+          vanity: true,
+        ),
+      ];
+
+  @override
+  Future<YapinServerInvite?> createServerInviteLink(String serverId) async =>
+      YapinServerInvite(code: 'fresh123', serverId: serverId, createdBy: 'u-me');
+
+  @override
+  Future<void> sendDirectMessage(String userId, String rawContent) async {
+    sentInviteUser = userId;
+    sentInviteText = rawContent;
+  }
+
+  @override
+  Future<String?> setVanityInvite(String serverId, String code) async {
+    lastVanity = code;
+    return null;
+  }
+
+  @override
+  Future<List<YapinServerBan>> fetchServerBans(String serverId) async =>
+      const <YapinServerBan>[
+        YapinServerBan(serverId: 's-1', userId: 'u-banned', reason: 'Spam'),
+      ];
+
+  @override
+  Future<List<YapinServerTimeout>> fetchServerTimeouts(
+    String serverId,
+  ) async =>
+      const <YapinServerTimeout>[];
+
+  @override
+  Future<List<YapinAuditEntry>> fetchAuditLog(String serverId) async =>
+      const <YapinAuditEntry>[
+        YapinAuditEntry(
+          id: 'a-1',
+          serverId: 's-1',
+          actorId: 'u-me',
+          action: 'role_update',
+          details: 'Updated Moderator',
+        ),
+      ];
+
+  @override
+  Future<YapinRole?> createRole(
+    String serverId, {
+    required String name,
+    String? color,
+    int position = 1,
+    Map<String, dynamic> perms = const <String, dynamic>{},
+  }) async {
+    createdRoleName = name;
+    final role = YapinRole(
+      id: 'r-new',
+      serverId: serverId,
+      name: name,
+      color: color,
+      position: position,
+    );
+    final byServer = Map<String, List<YapinRole>>.from(state.rolesByServer);
+    byServer[serverId] = <YapinRole>[
+      ...(byServer[serverId] ?? const <YapinRole>[]),
+      role,
+    ];
+    state = state.copyWith(rolesByServer: byServer);
+    return role;
+  }
+}
+
+void main() {
+  const ownerServer = YapinServer(
+    id: 's-1',
+    name: 'Piko HQ',
+    ownerId: 'u-me',
+    description: 'Main workspace',
+  );
+
+  WorkspaceState makeState({required String ownerId}) => WorkspaceState(
+        currentUserId: 'u-me',
+        servers: <YapinServer>[
+          YapinServer(
+            id: 's-1',
+            name: 'Piko HQ',
+            ownerId: ownerId,
+            description: 'Main workspace',
+          ),
+        ],
+        profiles: const <String, YapinProfile>{
+          'u-me': YapinProfile(id: 'u-me', username: 'me', displayName: 'Me'),
+          'u-2':
+              YapinProfile(id: 'u-2', username: 'alex', displayName: 'Alex'),
+          'u-banned': YapinProfile(
+            id: 'u-banned',
+            username: 'spammer',
+            displayName: 'Spammer',
+          ),
+        },
+        dmChannels: const <YapinChannel>[
+          YapinChannel(
+            id: 'dm-1',
+            kind: 'dm',
+            memberIds: <String>['u-me', 'u-2'],
+          ),
+        ],
+        membersByServer: const <String, List<String>>{
+          's-1': <String>['u-me', 'u-2'],
+        },
+        rolesByServer: const <String, List<YapinRole>>{
+          's-1': <YapinRole>[
+            YapinRole(
+              id: 'r-mod',
+              serverId: 's-1',
+              name: 'Moderator',
+              color: '#34D399',
+              position: 10,
+              manageMessages: true,
+            ),
+          ],
+        },
+        memberRolesByServer: const <String, Map<String, List<String>>>{
+          's-1': <String, List<String>>{
+            'u-2': <String>['r-mod'],
+          },
+        },
+      );
+
+  testWidgets('ServerSettingsDialog navigates tabs and creates roles for owner',
+      (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workspaceControllerProvider.overrideWith(() => stub),
+        ],
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(
+            body: ServerSettingsDialog(server: ownerServer),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Overview'), findsWidgets);
+    expect(find.text('Roles'), findsOneWidget);
+    expect(find.text('Members'), findsOneWidget);
+    expect(find.text('Invites'), findsOneWidget);
+    expect(find.text('Bans & Timeouts'), findsOneWidget);
+    expect(find.text('Audit Log'), findsOneWidget);
+
+    await tester.tap(find.text('Roles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New Role'));
+    await tester.pumpAndSettle();
+    expect(stub.createdRoleName, 'New Role');
+
+    await tester.tap(find.text('Bans & Timeouts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Spammer'), findsOneWidget);
+
+    await tester.tap(find.text('Audit Log'));
+    await tester.pumpAndSettle();
+    expect(find.text('ROLE_UPDATE'), findsOneWidget);
+  });
+
+  testWidgets('InviteServerDialog lists DM contacts, sends invite, and shows vanity badge',
+      (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workspaceControllerProvider.overrideWith(() => stub),
+        ],
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(
+            body: InviteServerDialog(server: ownerServer),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Invite friends to Piko HQ'), findsOneWidget);
+    expect(find.text('Alex'), findsOneWidget);
+    expect(find.text('VANITY'), findsOneWidget);
+
+    await tester.tap(find.text('Invite'));
+    await tester.pumpAndSettle();
+    expect(stub.sentInviteUser, 'u-2');
+    expect(stub.sentInviteText, 'https://www.yapin.gg/invite/piko-main');
+    expect(find.text('Sent'), findsOneWidget);
+  });
+}

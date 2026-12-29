@@ -1,175 +1,1540 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/server.dart';
+import '../../../core/network/yapin_media_url.dart';
+import '../../../core/permissions/yapin_permissions.dart';
 import '../../../ui/piko_ui.dart';
+import '../workspace_controller.dart';
+import '../workspace_state.dart';
+import 'message_formatters.dart';
 
-/// Server settings dialog available to server owners and administrators.
-class ServerSettingsDialog extends StatefulWidget {
+enum ServerSettingsTab {
+  overview('Overview', Icons.tune_rounded),
+  roles('Roles', Icons.shield_outlined),
+  members('Members', Icons.people_outline_rounded),
+  invites('Invites', Icons.link_rounded),
+  bans('Bans & Timeouts', Icons.gavel_rounded),
+  auditLog('Audit Log', Icons.history_rounded);
+
+  const ServerSettingsTab(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+const List<String> _roleColorSwatches = <String>[
+  '#4E5CF6',
+  '#60A5FA',
+  '#34D399',
+  '#FBBF24',
+  '#F472B6',
+  '#A78BFA',
+  '#14B8A6',
+  '#EF4444',
+];
+
+/// Full two-pane server settings modal mirroring `SettingsModal` layout
+/// with permission-gated sections (`Overview`, `Roles`, `Members`, `Invites`,
+/// `Bans & Timeouts`, `Audit Log`).
+class ServerSettingsDialog extends ConsumerStatefulWidget {
   const ServerSettingsDialog({
     super.key,
     required this.server,
-    required this.onSave,
-    required this.onGenerateInvite,
+    this.initialTab,
   });
 
   final YapinServer server;
-  final Future<String?> Function(String name, String description) onSave;
-  final Future<String?> Function() onGenerateInvite;
+  final ServerSettingsTab? initialTab;
 
   static Future<void> show({
     required BuildContext context,
     required YapinServer server,
-    required Future<String?> Function(String name, String description) onSave,
-    required Future<String?> Function() onGenerateInvite,
+    ServerSettingsTab? initialTab,
   }) {
     return showDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
+      barrierColor: Colors.black.withValues(alpha: 0.62),
       builder: (_) => ServerSettingsDialog(
         server: server,
-        onSave: onSave,
-        onGenerateInvite: onGenerateInvite,
+        initialTab: initialTab,
       ),
     );
   }
 
   @override
-  State<ServerSettingsDialog> createState() => _ServerSettingsDialogState();
+  ConsumerState<ServerSettingsDialog> createState() =>
+      _ServerSettingsDialogState();
 }
 
-class _ServerSettingsDialogState extends State<ServerSettingsDialog> {
+class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
+  final _navSearchController = TextEditingController();
   late final TextEditingController _nameController;
   late final TextEditingController _descController;
-  bool _saving = false;
-  bool _saved = false;
-  String? _error;
-  String? _inviteUrl;
+  final _memberSearchController = TextEditingController();
+  final _vanityController = TextEditingController();
+  final _roleNameController = TextEditingController();
+  final _roleColorController = TextEditingController();
+
+  String _navQuery = '';
+  String _memberQuery = '';
+  ServerSettingsTab? _activeTab;
+  late int _verificationLevel;
+  late bool _joinApply;
+  bool _savingOverview = false;
+  bool _overviewSaved = false;
+  String? _overviewError;
+
+  String? _selectedRoleId; // null => @everyone
+  YapinRole? _draftRole;
+  Map<String, dynamic> _draftEveryonePerms = <String, dynamic>{};
+  bool _savingRole = false;
+  String? _roleNotice;
+
+  List<YapinServerInvite> _invites = const <YapinServerInvite>[];
+  List<YapinServerBan> _bans = const <YapinServerBan>[];
+  List<YapinServerTimeout> _timeouts = const <YapinServerTimeout>[];
+  List<YapinAuditEntry> _auditEntries = const <YapinAuditEntry>[];
+  bool _loadingInvites = false;
+  bool _loadingBans = false;
+  bool _loadingAudit = false;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.server.name);
-    _descController = TextEditingController(text: widget.server.description);
+    final srv = widget.server;
+    _nameController = TextEditingController(text: srv.name);
+    _descController = TextEditingController(text: srv.description);
+    _verificationLevel = srv.verificationLevel;
+    _joinApply = srv.joinApply;
+    _draftEveryonePerms = Map<String, dynamic>.from(srv.everyonePerms);
+    _activeTab = widget.initialTab;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final allowed = _allowedTabs(ref.read(workspaceControllerProvider));
+      final chosen =
+          (_activeTab != null && allowed.contains(_activeTab))
+              ? _activeTab!
+              : (allowed.isNotEmpty
+                  ? allowed.first
+                  : ServerSettingsTab.overview);
+      setState(() => _activeTab = chosen);
+      _loadTabData(chosen);
+    });
   }
 
   @override
   void dispose() {
+    _navSearchController.dispose();
     _nameController.dispose();
     _descController.dispose();
+    _memberSearchController.dispose();
+    _vanityController.dispose();
+    _roleNameController.dispose();
+    _roleColorController.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if (_saving) return;
+  List<ServerSettingsTab> _allowedTabs(WorkspaceState state) {
+    final sid = widget.server.id;
+    final canManageServer = state.hasPermission(sid, 'manage_server');
+    final canManageRoles = state.hasPermission(sid, 'manage_roles');
+    final canKick = state.hasPermission(sid, 'kick_members');
+    final canBan = state.hasPermission(sid, 'ban_members');
+    final canTimeout = state.hasPermission(sid, 'timeout_members');
+    final canNick = state.hasPermission(sid, 'manage_nicknames');
+    final canInvite = state.hasPermission(sid, 'create_invite');
+    final canAudit = state.hasPermission(sid, 'view_audit_log');
+
+    return <ServerSettingsTab>[
+      if (canManageServer) ServerSettingsTab.overview,
+      if (canManageRoles) ServerSettingsTab.roles,
+      if (canManageRoles || canKick || canBan || canTimeout || canNick)
+        ServerSettingsTab.members,
+      if (canInvite || canManageServer) ServerSettingsTab.invites,
+      if (canBan || canTimeout) ServerSettingsTab.bans,
+      if (canManageServer || canAudit) ServerSettingsTab.auditLog,
+    ];
+  }
+
+  Future<void> _loadTabData(ServerSettingsTab tab) async {
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final sid = widget.server.id;
+    switch (tab) {
+      case ServerSettingsTab.invites:
+        setState(() => _loadingInvites = true);
+        final list = await controller.fetchServerInvites(sid);
+        if (!mounted) return;
+        final vanity = list.where((i) => i.vanity).firstOrNull;
+        setState(() {
+          _invites = list;
+          _loadingInvites = false;
+          if (vanity != null && _vanityController.text.isEmpty) {
+            _vanityController.text = vanity.code;
+          }
+        });
+      case ServerSettingsTab.bans:
+        setState(() => _loadingBans = true);
+        final bans = await controller.fetchServerBans(sid);
+        final timeouts = await controller.fetchServerTimeouts(sid);
+        if (!mounted) return;
+        setState(() {
+          _bans = bans;
+          _timeouts = timeouts;
+          _loadingBans = false;
+        });
+      case ServerSettingsTab.auditLog:
+        setState(() => _loadingAudit = true);
+        final entries = await controller.fetchAuditLog(sid);
+        if (!mounted) return;
+        setState(() {
+          _auditEntries = entries;
+          _loadingAudit = false;
+        });
+      case ServerSettingsTab.overview:
+      case ServerSettingsTab.roles:
+      case ServerSettingsTab.members:
+        break;
+    }
+  }
+
+  void _selectTab(ServerSettingsTab tab) {
+    setState(() => _activeTab = tab);
+    _loadTabData(tab);
+  }
+
+  void _selectRole(YapinRole? role) {
     setState(() {
-      _saving = true;
-      _error = null;
-      _saved = false;
-    });
-    final err = await widget.onSave(
-      _nameController.text.trim(),
-      _descController.text.trim(),
-    );
-    if (!mounted) return;
-    setState(() {
-      _saving = false;
-      _error = err;
-      _saved = err == null;
+      _roleNotice = null;
+      _selectedRoleId = role?.id;
+      _draftRole = role;
+      if (role != null) {
+        _roleNameController.text = role.name;
+        _roleColorController.text = role.color ?? '#4E5CF6';
+      }
     });
   }
 
-  Future<void> _invite() async {
-    final url = await widget.onGenerateInvite();
-    if (!mounted || url == null) return;
-    await Clipboard.setData(ClipboardData(text: url));
-    if (mounted) {
-      setState(() => _inviteUrl = url);
+  Future<void> _saveOverview() async {
+    if (_savingOverview) return;
+    setState(() {
+      _savingOverview = true;
+      _overviewSaved = false;
+      _overviewError = null;
+    });
+    final err = await ref
+        .read(workspaceControllerProvider.notifier)
+        .updateServerInfo(
+          widget.server.id,
+          name: _nameController.text.trim(),
+          description: _descController.text.trim(),
+          verificationLevel: _verificationLevel,
+          joinApply: _joinApply,
+        );
+    if (!mounted) return;
+    setState(() {
+      _savingOverview = false;
+      _overviewError = err;
+      _overviewSaved = err == null;
+    });
+  }
+
+  Future<void> _createRole() async {
+    final created = await ref
+        .read(workspaceControllerProvider.notifier)
+        .createRole(
+          widget.server.id,
+          name: 'New Role',
+          color: '#60A5FA',
+          position: 1,
+        );
+    if (!mounted || created == null) return;
+    _selectRole(created);
+    setState(() => _roleNotice = 'Created "${created.name}".');
+  }
+
+  Future<void> _saveRoleOrEveryone() async {
+    if (_savingRole) return;
+    setState(() {
+      _savingRole = true;
+      _roleNotice = null;
+    });
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    String? err;
+    if (_selectedRoleId == null) {
+      err = await controller.setEveryonePerms(
+        widget.server.id,
+        _draftEveryonePerms,
+      );
+    } else if (_draftRole != null) {
+      final updated = _draftRole!.copyWith(
+        name: _roleNameController.text.trim().isEmpty
+            ? _draftRole!.name
+            : _roleNameController.text.trim(),
+        color: _roleColorController.text.trim(),
+      );
+      err = await controller.updateRole(updated);
+      if (err == null) _draftRole = updated;
     }
+    if (!mounted) return;
+    setState(() {
+      _savingRole = false;
+      _roleNotice = err ?? 'Saved.';
+    });
+  }
+
+  Future<void> _deleteSelectedRole() async {
+    final role = _draftRole;
+    if (role == null) return;
+    final err = await ref
+        .read(workspaceControllerProvider.notifier)
+        .deleteRole(widget.server.id, role.id);
+    if (!mounted) return;
+    if (err == null) {
+      _selectRole(null);
+      setState(() => _roleNotice = 'Deleted "${role.name}".');
+    } else {
+      setState(() => _roleNotice = err);
+    }
+  }
+
+  Future<void> _moveRole(List<YapinRole> roles, int index, int delta) async {
+    final target = index + delta;
+    if (target < 0 || target >= roles.length) return;
+    final ids = roles.map((r) => r.id).toList();
+    final moved = ids.removeAt(index);
+    ids.insert(target, moved);
+    await ref
+        .read(workspaceControllerProvider.notifier)
+        .reorderRoles(widget.server.id, ids);
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final state = ref.watch(workspaceControllerProvider);
+    final server = state.servers
+            .where((s) => s.id == widget.server.id)
+            .firstOrNull ??
+        widget.server;
+    final allowedTabs = _allowedTabs(state);
+    final visibleTabs = allowedTabs.where((tab) {
+      if (_navQuery.isEmpty) return true;
+      return tab.label.toLowerCase().contains(_navQuery);
+    }).toList();
+    final currentTab = _activeTab ??
+        (allowedTabs.isNotEmpty ? allowedTabs.first : ServerSettingsTab.overview);
+
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(24),
-      child: PikoPopoverSurface(
-        width: 480,
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920, maxHeight: 640),
+        child: Container(
+          decoration: BoxDecoration(
+            color: colors.surfaceElevated,
+            borderRadius: BorderRadius.circular(PikoRadii.xl),
+            border: Border.all(color: colors.borderStrong),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(
+                color: Color(0xAA000000),
+                blurRadius: 36,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: <Widget>[
+              // Left sidebar
+              Container(
+                width: 220,
+                decoration: BoxDecoration(
+                  color: colors.sidebarBg,
+                  border: Border(right: BorderSide(color: colors.border)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            server.name.toUpperCase(),
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 10),
+                          PikoInput(
+                            controller: _navSearchController,
+                            isDense: true,
+                            hintText: 'Search settings',
+                            prefixIcon: Icons.search_rounded,
+                            onChanged: (v) => setState(
+                              () => _navQuery = v.trim().toLowerCase(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        children: <Widget>[
+                          for (final tab in visibleTabs)
+                            _SidebarTabTile(
+                              tab: tab,
+                              selected: currentTab == tab,
+                              onTap: () => _selectTab(tab),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Right pane
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Container(
+                      height: 52,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: colors.border)),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Text(
+                            currentTab.label,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Spacer(),
+                          PikoIconButton(
+                            icon: Icons.close_rounded,
+                            tooltip: 'Close',
+                            shortcuts: const <String>['Esc'],
+                            tooltipDirection: PikoTooltipDirection.bottom,
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: switch (currentTab) {
+                          ServerSettingsTab.overview => _buildOverview(colors),
+                          ServerSettingsTab.roles =>
+                            _buildRoles(colors, state, server),
+                          ServerSettingsTab.members =>
+                            _buildMembers(colors, state, server),
+                          ServerSettingsTab.invites =>
+                            _buildInvites(colors, state, server),
+                          ServerSettingsTab.bans =>
+                            _buildBans(colors, state),
+                          ServerSettingsTab.auditLog =>
+                            _buildAuditLog(colors, state),
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOverview(PikoColors colors) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        PikoInput(
+          label: 'Server name',
+          controller: _nameController,
+        ),
+        const SizedBox(height: 14),
+        PikoInput(
+          label: 'Description',
+          controller: _descController,
+          minLines: 3,
+          maxLines: 5,
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'VERIFICATION LEVEL',
+          style: TextStyle(
+            color: colors.textMuted,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Server Settings — ${widget.server.name}',
+            for (final item in const <(int, String)>[
+              (0, 'None'),
+              (1, 'Verified email'),
+              (2, 'Wait 5 min'),
+              (3, 'Wait 10 min'),
+            ])
+              PikoButton(
+                label: item.$2,
+                size: PikoButtonSize.sm,
+                variant: _verificationLevel == item.$1
+                    ? PikoButtonVariant.primary
+                    : PikoButtonVariant.secondary,
+                onPressed: () =>
+                    setState(() => _verificationLevel = item.$1),
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Require application to join',
                     style: TextStyle(
                       color: colors.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
                     ),
-                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'New members must apply unless using a skip-apply invite.',
+                    style: TextStyle(color: colors.textMuted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            PikoSwitch(
+              value: _joinApply,
+              onChanged: (v) => setState(() => _joinApply = v),
+            ),
+          ],
+        ),
+        if (_overviewError != null) ...<Widget>[
+          const SizedBox(height: 12),
+          Text(
+            _overviewError!,
+            style: TextStyle(color: colors.danger, fontSize: 12),
+          ),
+        ],
+        const SizedBox(height: 20),
+        PikoButton(
+          label: _overviewSaved ? 'Saved!' : 'Save changes',
+          icon: _overviewSaved ? Icons.check_rounded : Icons.save_outlined,
+          loading: _savingOverview,
+          onPressed: _savingOverview ? null : _saveOverview,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoles(
+    PikoColors colors,
+    WorkspaceState state,
+    YapinServer server,
+  ) {
+    final roles = List<YapinRole>.from(
+      state.rolesByServer[server.id] ?? const <YapinRole>[],
+    )..sort((a, b) => b.position.compareTo(a.position));
+    final isEveryone = _selectedRoleId == null;
+    final activeRole = isEveryone
+        ? null
+        : (roles.where((r) => r.id == _selectedRoleId).firstOrNull ??
+            _draftRole);
+    final activePerms = isEveryone
+        ? _draftEveryonePerms
+        : (activeRole?.perms ?? const <String, dynamic>{});
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SizedBox(
+          width: 196,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              PikoButton(
+                label: 'New Role',
+                icon: Icons.add_rounded,
+                size: PikoButtonSize.sm,
+                expand: true,
+                onPressed: _createRole,
+              ),
+              const SizedBox(height: 10),
+              _RoleListTile(
+                label: '@everyone',
+                color: colors.textMuted,
+                selected: isEveryone,
+                onTap: () => _selectRole(null),
+              ),
+              const SizedBox(height: 4),
+              for (var i = 0; i < roles.length; i++)
+                _RoleListTile(
+                  label: roles[i].name,
+                  color: parseHexColor(roles[i].color) ?? colors.accent,
+                  selected: _selectedRoleId == roles[i].id,
+                  onTap: () => _selectRole(roles[i]),
+                  onMoveUp: i > 0 ? () => _moveRole(roles, i, -1) : null,
+                  onMoveDown: i < roles.length - 1
+                      ? () => _moveRole(roles, i, 1)
+                      : null,
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 20),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (!isEveryone && activeRole != null) ...<Widget>[
+                PikoInput(
+                  label: 'Role name',
+                  controller: _roleNameController,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'ROLE COLOR',
+                  style: TextStyle(
+                    color: colors.textMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
                   ),
                 ),
-                PikoIconButton(
-                  icon: Icons.close_rounded,
-                  tooltip: 'Close',
-                  tooltipDirection: PikoTooltipDirection.bottom,
-                  onPressed: () => Navigator.of(context).pop(),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    for (final hex in _roleColorSwatches)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () {
+                          _roleColorController.text = hex;
+                          setState(
+                            () => _draftRole =
+                                (_draftRole ?? activeRole).copyWith(color: hex),
+                          );
+                        },
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: parseHexColor(hex),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: _roleColorController.text.toUpperCase() ==
+                                      hex
+                                  ? Colors.white
+                                  : Colors.transparent,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    SizedBox(
+                      width: 110,
+                      child: PikoInput(
+                        controller: _roleColorController,
+                        isDense: true,
+                        hintText: '#4E5CF6',
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        'Allow anyone to @mention this role',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                    PikoSwitch(
+                      value: (_draftRole ?? activeRole).mentionable,
+                      onChanged: (v) => setState(
+                        () => _draftRole = (_draftRole ?? activeRole)
+                            .copyWith(mentionable: v),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        'Assign automatically to new members',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                    PikoSwitch(
+                      value: (_draftRole ?? activeRole).auto,
+                      onChanged: (v) => setState(
+                        () => _draftRole =
+                            (_draftRole ?? activeRole).copyWith(auto: v),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Divider(height: 1, color: colors.border),
+                const SizedBox(height: 14),
               ],
+              for (final group in kPermissionGroups) ...<Widget>[
+                Text(
+                  group.title.toUpperCase(),
+                  style: TextStyle(
+                    color: colors.textMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final perm in group.permissions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                perm.label,
+                                style: TextStyle(
+                                  color: perm.dangerous
+                                      ? colors.danger
+                                      : colors.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                perm.description,
+                                style: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        PikoSwitch(
+                          value: isEveryone
+                              ? (basicPerms.contains(perm.key)
+                                  ? activePerms[perm.key] != false
+                                  : activePerms[perm.key] == true)
+                              : activePerms[perm.key] == true,
+                          onChanged: (v) {
+                            setState(() {
+                              if (isEveryone) {
+                                _draftEveryonePerms = Map<String, dynamic>.from(
+                                  _draftEveryonePerms,
+                                )..[perm.key] = v;
+                              } else if (_draftRole != null ||
+                                  activeRole != null) {
+                                final base = _draftRole ?? activeRole!;
+                                final nextPerms =
+                                    Map<String, dynamic>.from(base.perms)
+                                      ..[perm.key] = v;
+                                _draftRole = base.copyWith(perms: nextPerms);
+                              }
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+              ],
+              if (_roleNotice != null) ...<Widget>[
+                Text(
+                  _roleNotice!,
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  PikoButton(
+                    label: isEveryone ? 'Save @everyone' : 'Save role',
+                    size: PikoButtonSize.sm,
+                    loading: _savingRole,
+                    onPressed: _savingRole ? null : _saveRoleOrEveryone,
+                  ),
+                  if (!isEveryone && activeRole != null)
+                    PikoButton(
+                      label: 'Delete role',
+                      variant: PikoButtonVariant.danger,
+                      size: PikoButtonSize.sm,
+                      onPressed: _deleteSelectedRole,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMembers(
+    PikoColors colors,
+    WorkspaceState state,
+    YapinServer server,
+  ) {
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final memberIds = state.membersByServer[server.id] ?? const <String>[];
+    final roles = state.rolesByServer[server.id] ?? const <YapinRole>[];
+    final canRoles = state.hasPermission(server.id, 'manage_roles');
+    final canKick = state.hasPermission(server.id, 'kick_members');
+    final canBan = state.hasPermission(server.id, 'ban_members');
+    final canTimeout = state.hasPermission(server.id, 'timeout_members');
+
+    final filtered = memberIds.where((uid) {
+      if (_memberQuery.isEmpty) return true;
+      final p = state.profiles[uid];
+      final nick = state.memberNicknames[server.id]?[uid] ?? '';
+      return nick.toLowerCase().contains(_memberQuery) ||
+          (p?.effectiveName.toLowerCase().contains(_memberQuery) ?? false) ||
+          (p?.username.toLowerCase().contains(_memberQuery) ?? false);
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        PikoInput(
+          controller: _memberSearchController,
+          isDense: true,
+          hintText: 'Search members',
+          prefixIcon: Icons.search_rounded,
+          onChanged: (v) =>
+              setState(() => _memberQuery = v.trim().toLowerCase()),
+        ),
+        const SizedBox(height: 12),
+        for (final uid in filtered) ...<Widget>[
+          Builder(
+            builder: (rowCtx) {
+              final profile = state.profiles[uid];
+              final nick = state.memberNicknames[server.id]?[uid];
+              final memberRoles = state.rolesForMember(server.id, uid);
+              final outranks = state.outranksMember(server.id, uid);
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: colors.composerBg,
+                  borderRadius: BorderRadius.circular(PikoRadii.md),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    PikoAvatar(
+                      initials: profile?.initials ?? '?',
+                      imageUrl: YapinMediaUrlBuilder.resolve(
+                        'avatars',
+                        profile?.avatarPath,
+                      ),
+                      radius: 16,
+                      tint: parseHexColor(profile?.accentColor),
+                      decoration: profile?.avatarDeco,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            nick ?? profile?.effectiveName ?? uid,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: <Widget>[
+                              for (final role in memberRoles)
+                                PikoRolePill(
+                                  name: role.name,
+                                  color: parseHexColor(role.color) ??
+                                      colors.accent,
+                                ),
+                              if (canRoles && outranks && roles.isNotEmpty)
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(4),
+                                  onTap: () {
+                                    final box =
+                                        rowCtx.findRenderObject() as RenderBox?;
+                                    final pos = box?.localToGlobal(
+                                          Offset(box.size.width - 200, 32),
+                                        ) ??
+                                        const Offset(480, 260);
+                                    final assignedIds = memberRoles
+                                        .map((r) => r.id)
+                                        .toSet();
+                                    showPikoPopoverMenu(
+                                      context: context,
+                                      position: pos,
+                                      width: 200,
+                                      entries: <PikoMenuEntry>[
+                                        for (final role in roles)
+                                          PikoMenuEntry(
+                                            label: role.name,
+                                            checked:
+                                                assignedIds.contains(role.id),
+                                            onTap: () =>
+                                                controller.toggleMemberRole(
+                                              server.id,
+                                              uid,
+                                              role.id,
+                                            ),
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                  child: PikoBadgePill(
+                                    label: '+ Role',
+                                    backgroundColor: colors.surfaceElevated,
+                                    foregroundColor: colors.textMuted,
+                                    borderColor: colors.borderStrong,
+                                    compact: true,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (outranks && canTimeout)
+                      PikoIconButton(
+                        icon: Icons.timer_outlined,
+                        tooltip: 'Timeout 10 min',
+                        size: 28,
+                        iconSize: 15,
+                        onPressed: () => controller.timeoutMember(
+                          server.id,
+                          uid,
+                          minutes: 10,
+                        ),
+                      ),
+                    if (outranks && canKick)
+                      PikoIconButton(
+                        icon: Icons.person_remove_outlined,
+                        tooltip: 'Kick',
+                        danger: true,
+                        size: 28,
+                        iconSize: 15,
+                        onPressed: () => controller.kickMember(server.id, uid),
+                      ),
+                    if (outranks && canBan)
+                      PikoIconButton(
+                        icon: Icons.gavel_rounded,
+                        tooltip: 'Ban',
+                        danger: true,
+                        size: 28,
+                        iconSize: 15,
+                        onPressed: () => controller.banMember(server.id, uid),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildInvites(
+    PikoColors colors,
+    WorkspaceState state,
+    YapinServer server,
+  ) {
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final canManageServer = state.hasPermission(server.id, 'manage_server');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            PikoButton(
+              label: 'Generate invite',
+              icon: Icons.add_link_rounded,
+              size: PikoButtonSize.sm,
+              onPressed: () async {
+                final inv = await controller.createServerInviteLink(server.id);
+                if (inv != null && mounted) {
+                  await _loadTabData(ServerSettingsTab.invites);
+                }
+              },
             ),
-            const SizedBox(height: 16),
-            PikoInput(
-              label: 'Server name',
-              controller: _nameController,
-            ),
-            const SizedBox(height: 12),
-            PikoInput(
-              label: 'Description',
-              controller: _descController,
-              maxLines: 3,
-              minLines: 2,
-            ),
-            if (_error != null) ...<Widget>[
-              const SizedBox(height: 10),
+            if (canManageServer || server.joinApply)
+              PikoButton(
+                label: 'Skip-apply invite',
+                variant: PikoButtonVariant.secondary,
+                size: PikoButtonSize.sm,
+                onPressed: () async {
+                  final inv = await controller.createSkipApplyInvite(server.id);
+                  if (inv != null && mounted) {
+                    await _loadTabData(ServerSettingsTab.invites);
+                  }
+                },
+              ),
+          ],
+        ),
+        if (canManageServer) ...<Widget>[
+          const SizedBox(height: 16),
+          Row(
+            children: <Widget>[
               Text(
-                _error!,
-                style: TextStyle(color: colors.danger, fontSize: 12),
+                'yapin.gg/invite/',
+                style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: PikoInput(
+                  controller: _vanityController,
+                  isDense: true,
+                  hintText: 'custom-code',
+                ),
+              ),
+              const SizedBox(width: 8),
+              PikoButton(
+                label: 'Set vanity',
+                variant: PikoButtonVariant.secondary,
+                size: PikoButtonSize.sm,
+                onPressed: () async {
+                  final code = _vanityController.text.trim();
+                  if (code.isEmpty) return;
+                  await controller.setVanityInvite(server.id, code);
+                  if (mounted) await _loadTabData(ServerSettingsTab.invites);
+                },
               ),
             ],
-            const SizedBox(height: 16),
-            Row(
-              children: <Widget>[
-                PikoButton(
-                  label: _saved ? 'Saved!' : 'Save changes',
-                  icon: _saved ? Icons.check_rounded : Icons.save_outlined,
-                  loading: _saving,
-                  onPressed: _saving ? null : _save,
-                ),
-                const SizedBox(width: 10),
-                PikoButton(
-                  label: _inviteUrl != null ? 'Invite copied!' : 'Copy invite',
-                  variant: PikoButtonVariant.secondary,
-                  icon: Icons.link_rounded,
-                  onPressed: _invite,
-                ),
-              ],
+          ),
+        ],
+        const SizedBox(height: 16),
+        if (_loadingInvites)
+          const Center(child: CircularProgressIndicator(strokeWidth: 2))
+        else if (_invites.isEmpty)
+          Text(
+            'No active invites.',
+            style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+          )
+        else
+          for (final inv in _invites)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.composerBg,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+                border: Border.all(color: colors.border),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Row(
+                      children: <Widget>[
+                        Text(
+                          inv.code,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                        if (inv.vanity) ...<Widget>[
+                          const SizedBox(width: 6),
+                          PikoBadgePill(
+                            label: 'VANITY',
+                            backgroundColor: colors.accentSoft,
+                            foregroundColor: colors.accent,
+                            compact: true,
+                          ),
+                        ],
+                        if (inv.skipApply) ...<Widget>[
+                          const SizedBox(width: 6),
+                          PikoBadgePill(
+                            label: 'SKIP APPLY',
+                            backgroundColor:
+                                colors.online.withValues(alpha: 0.16),
+                            foregroundColor: colors.online,
+                            compact: true,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Text(
+                    '${inv.uses} uses',
+                    style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+                  ),
+                  const SizedBox(width: 8),
+                  PikoIconButton(
+                    icon: Icons.copy_rounded,
+                    tooltip: 'Copy URL',
+                    size: 26,
+                    iconSize: 14,
+                    onPressed: () =>
+                        Clipboard.setData(ClipboardData(text: inv.url)),
+                  ),
+                  PikoIconButton(
+                    icon: Icons.delete_outline_rounded,
+                    tooltip: 'Revoke',
+                    danger: true,
+                    size: 26,
+                    iconSize: 14,
+                    onPressed: () async {
+                      await controller.deleteServerInvite(inv.code);
+                      if (mounted) {
+                        setState(
+                          () => _invites = _invites
+                              .where((i) => i.code != inv.code)
+                              .toList(),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
-            if (_inviteUrl != null) ...<Widget>[
-              const SizedBox(height: 10),
-              SelectableText(
-                _inviteUrl!,
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 12,
-                  fontFamily: 'monospace',
+      ],
+    );
+  }
+
+  Widget _buildBans(PikoColors colors, WorkspaceState state) {
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    if (_loadingBans) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          'BANS (${_bans.length})',
+          style: TextStyle(
+            color: colors.textMuted,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.4,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_bans.isEmpty)
+          Text(
+            'No banned users.',
+            style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+          )
+        else
+          for (final ban in _bans)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.composerBg,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+                border: Border.all(color: colors.border),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          state.profiles[ban.userId]?.effectiveName ??
+                              ban.userId,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (ban.reason != null && ban.reason!.isNotEmpty)
+                          Text(
+                            ban.reason!,
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  PikoButton(
+                    label: 'Unban',
+                    variant: PikoButtonVariant.secondary,
+                    size: PikoButtonSize.sm,
+                    onPressed: () async {
+                      await controller.unbanMember(
+                        widget.server.id,
+                        ban.userId,
+                      );
+                      if (mounted) {
+                        setState(
+                          () => _bans = _bans
+                              .where((b) => b.userId != ban.userId)
+                              .toList(),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+        const SizedBox(height: 18),
+        Text(
+          'ACTIVE TIMEOUTS (${_timeouts.length})',
+          style: TextStyle(
+            color: colors.textMuted,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.4,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_timeouts.isEmpty)
+          Text(
+            'No active timeouts.',
+            style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+          )
+        else
+          for (final t in _timeouts)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.composerBg,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+                border: Border.all(color: colors.border),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          state.profiles[t.userId]?.effectiveName ?? t.userId,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          'Until ${formatMessageTimestamp(t.until)}'
+                          '${t.reason != null ? ' · ${t.reason}' : ''}',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PikoButton(
+                    label: 'Clear timeout',
+                    variant: PikoButtonVariant.secondary,
+                    size: PikoButtonSize.sm,
+                    onPressed: () async {
+                      await controller.timeoutMember(
+                        widget.server.id,
+                        t.userId,
+                        minutes: 0,
+                      );
+                      if (mounted) {
+                        setState(
+                          () => _timeouts = _timeouts
+                              .where((x) => x.userId != t.userId)
+                              .toList(),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildAuditLog(PikoColors colors, WorkspaceState state) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Recent moderation & configuration events',
+                style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            PikoIconButton(
+              icon: Icons.refresh_rounded,
+              tooltip: 'Refresh audit log',
+              size: 28,
+              iconSize: 16,
+              onPressed: () => _loadTabData(ServerSettingsTab.auditLog),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_loadingAudit)
+          const Center(child: CircularProgressIndicator(strokeWidth: 2))
+        else if (_auditEntries.isEmpty)
+          Text(
+            'No audit log entries yet.',
+            style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+          )
+        else
+          for (final entry in _auditEntries)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.composerBg,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+                border: Border.all(color: colors.border),
+              ),
+              child: Row(
+                children: <Widget>[
+                  PikoBadgePill(
+                    label: entry.action.toUpperCase(),
+                    backgroundColor: colors.accentSoft,
+                    foregroundColor: colors.accent,
+                    compact: true,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '${state.profiles[entry.actorId]?.effectiveName ?? entry.actorId}'
+                          '${entry.targetId != null ? ' → ${state.profiles[entry.targetId]?.effectiveName ?? entry.targetId}' : ''}',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (entry.details != null && entry.details!.isNotEmpty)
+                          Text(
+                            entry.details!,
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11.5,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (entry.createdAt != null)
+                    Text(
+                      formatMessageTimestamp(entry.createdAt!),
+                      style: TextStyle(color: colors.textMuted, fontSize: 11),
+                    ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+class _SidebarTabTile extends StatefulWidget {
+  const _SidebarTabTile({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ServerSettingsTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_SidebarTabTile> createState() => _SidebarTabTileState();
+}
+
+class _SidebarTabTileState extends State<_SidebarTabTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? colors.activeItemBg
+                : (_hovered ? colors.hoverBg : Colors.transparent),
+            borderRadius: BorderRadius.circular(PikoRadii.sm),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                widget.tab.icon,
+                size: 16,
+                color: widget.selected
+                    ? colors.textPrimary
+                    : colors.textSecondary,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  widget.tab.label,
+                  style: TextStyle(
+                    color: widget.selected
+                        ? colors.textPrimary
+                        : colors.textSecondary,
+                    fontSize: 13,
+                    fontWeight:
+                        widget.selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoleListTile extends StatelessWidget {
+  const _RoleListTile({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+    this.onMoveUp,
+    this.onMoveDown,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return InkWell(
+      borderRadius: BorderRadius.circular(PikoRadii.sm),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? colors.activeItemBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(PikoRadii.sm),
+        ),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? colors.textPrimary : colors.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (onMoveUp != null)
+              InkWell(
+                onTap: onMoveUp,
+                child: Icon(
+                  Icons.arrow_upward_rounded,
+                  size: 13,
+                  color: colors.textMuted,
+                ),
+              ),
+            if (onMoveDown != null)
+              InkWell(
+                onTap: onMoveDown,
+                child: Icon(
+                  Icons.arrow_downward_rounded,
+                  size: 13,
+                  color: colors.textMuted,
+                ),
+              ),
           ],
         ),
       ),

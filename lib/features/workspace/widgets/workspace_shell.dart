@@ -15,6 +15,7 @@ import '../workspace_controller.dart';
 import '../workspace_state.dart';
 import 'channel_sidebar.dart';
 import 'chat_pane.dart';
+import 'invite_server_dialog.dart';
 import 'member_list_pane.dart';
 import 'mention_popovers.dart';
 import 'message_formatters.dart';
@@ -537,10 +538,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                         onToggleFolder: settingsCtrl.toggleFolderOpen,
                         onMarkServerRead: controller.markServerRead,
                         onJumpToUnread: controller.jumpToFirstUnreadInServer,
-                        onInvitePeople: (sid) async {
-                          final url = await controller.createServerInvite(sid);
-                          if (url != null) {
-                            await Clipboard.setData(ClipboardData(text: url));
+                        onInvitePeople: (sid) {
+                          final srv = state.servers
+                              .where((s) => s.id == sid)
+                              .firstOrNull;
+                          if (srv != null) {
+                            InviteServerDialog.show(
+                              context: context,
+                              server: srv,
+                            );
                           }
                         },
                         onToggleMuteServer: controller.toggleServerMuted,

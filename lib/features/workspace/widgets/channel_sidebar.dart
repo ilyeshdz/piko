@@ -7,6 +7,7 @@ import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
+import 'invite_server_dialog.dart';
 import 'message_formatters.dart';
 import 'server_settings_dialog.dart';
 
@@ -81,7 +82,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
   ) {
     final isMuted = widget.state.mutedServerIds.contains(server.id);
     final isOwner = server.ownerId == widget.state.currentUserId;
-    final canManage = widget.state.isOwnerOrAdmin(server.id);
+    final canManage = widget.state.canOpenServerSettings(server.id);
 
     showPikoPopoverMenu(
       context: context,
@@ -91,7 +92,10 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         PikoMenuEntry(
           label: 'Invite to Server',
           icon: Icons.person_add_alt_1_outlined,
-          onTap: () => widget.onInvitePeople(server.id),
+          onTap: () => InviteServerDialog.show(
+            context: context,
+            server: server,
+          ),
         ),
         PikoMenuEntry(
           label: 'Mark Server as Read',
@@ -119,12 +123,6 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
             onTap: () => ServerSettingsDialog.show(
               context: context,
               server: server,
-              onSave: (name, desc) => widget.onUpdateServerInfo(
-                server.id,
-                name: name,
-                description: desc,
-              ),
-              onGenerateInvite: () => widget.onInvitePeople(server.id),
             ),
           ),
         ],
