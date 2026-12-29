@@ -13,6 +13,7 @@ import '../workspace_state.dart';
 import 'invite_server_dialog.dart';
 import 'message_formatters.dart';
 import 'rich_text_renderer.dart';
+import 'server_menu_actions.dart';
 import 'server_settings_dialog.dart';
 
 class ChannelSidebar extends StatefulWidget {
@@ -105,16 +106,19 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       position: position,
       width: 232,
       entries: <PikoMenuEntry>[
-        PikoMenuEntry(
-          label: 'Invite to Server',
-          icon: LucideIcons.userPlus,
-          onTap: () =>
+        ...serverMenuActions(
+          server: server,
+          isOwner: isOwner,
+          isMuted: isMuted,
+          canInvite: widget.state.hasPermission(server.id, 'create_invite'),
+          canOpenSettings: canManage,
+          onInvite: () =>
               InviteServerDialog.show(context: context, server: server),
-        ),
-        PikoMenuEntry(
-          label: 'Mark Server as Read',
-          icon: LucideIcons.listChecks,
-          onTap: () => widget.onMarkServerRead(server.id),
+          onMarkRead: () => widget.onMarkServerRead(server.id),
+          onToggleMute: () => widget.onToggleServerMuted(server.id),
+          onOpenSettings: () =>
+              ServerSettingsDialog.show(context: context, server: server),
+          onLeave: () => widget.onLeaveServer(server.id),
         ),
         const PikoMenuEntry.divider(),
         PikoMenuEntry(
@@ -122,34 +126,6 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           checked: widget.hideMutedChannels,
           onTap: () => widget.onToggleHideMutedChannels(server.id),
         ),
-        PikoMenuEntry(
-          label: isMuted ? 'Unmute Server' : 'Mute Server',
-          icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
-          onTap: () => widget.onToggleServerMuted(server.id),
-        ),
-        if (canManage) ...<PikoMenuEntry>[
-          const PikoMenuEntry.divider(),
-          PikoMenuEntry(
-            label: 'Server Settings',
-            icon: LucideIcons.settings,
-            onTap: () =>
-                ServerSettingsDialog.show(context: context, server: server),
-          ),
-        ],
-        if (widget.developerMode || !isOwner) const PikoMenuEntry.divider(),
-        if (widget.developerMode)
-          PikoMenuEntry(
-            label: 'Copy Server ID',
-            icon: LucideIcons.badge,
-            onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
-          ),
-        if (!isOwner)
-          PikoMenuEntry(
-            label: 'Leave Server',
-            icon: LucideIcons.logOut,
-            isDanger: true,
-            onTap: () => widget.onLeaveServer(server.id),
-          ),
       ],
     );
   }

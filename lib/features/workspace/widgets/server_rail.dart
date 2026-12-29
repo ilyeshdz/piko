@@ -1,5 +1,4 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
@@ -10,6 +9,8 @@ import '../../../core/utils/text_initials.dart';
 import '../../../ui/piko_ui.dart';
 import '../widgets/message_formatters.dart';
 import '../workspace_state.dart';
+import 'server_menu_actions.dart';
+import 'server_settings_dialog.dart';
 
 class ServerRail extends StatelessWidget {
   const ServerRail({
@@ -46,6 +47,8 @@ class ServerRail extends StatelessWidget {
     this.activeChannelId,
     this.onSelectDmChannel,
     this.developerMode = false,
+    this.canInviteServer,
+    this.canOpenServerSettings,
   });
 
   final List<YapinServer> servers;
@@ -66,6 +69,8 @@ class ServerRail extends StatelessWidget {
   final String? activeChannelId;
   final ValueChanged<String>? onSelectDmChannel;
   final bool developerMode;
+  final bool Function(String serverId)? canInviteServer;
+  final bool Function(String serverId)? canOpenServerSettings;
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
   final VoidCallback onSelectDiscover;
@@ -118,12 +123,6 @@ class ServerRail extends StatelessWidget {
         icon: LucideIcons.rotateCw,
         onTap: onResetServerOrder,
       ),
-      if (developerMode)
-        PikoMenuEntry(
-          label: 'Copy server ID',
-          icon: LucideIcons.badge,
-          onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
-        ),
     ];
 
     showPikoPopoverMenu(
@@ -131,41 +130,30 @@ class ServerRail extends StatelessWidget {
       position: pos,
       width: 224,
       entries: <PikoMenuEntry>[
-        PikoMenuEntry(
-          label: 'Mark as read',
-          icon: LucideIcons.listChecks,
-          onTap: () => onMarkServerRead(server.id),
+        ...serverMenuActions(
+          server: server,
+          isOwner: isOwner,
+          isMuted: isMuted,
+          canInvite: canInviteServer?.call(server.id) ?? false,
+          canOpenSettings: canOpenServerSettings?.call(server.id) ?? false,
+          onInvite: () => onInvitePeople(server.id),
+          onMarkRead: () => onMarkServerRead(server.id),
+          onToggleMute: () => onToggleMuteServer(server.id),
+          onOpenSettings: () =>
+              ServerSettingsDialog.show(context: context, server: server),
+          onLeave: () => onLeaveServer(server.id),
         ),
+        const PikoMenuEntry.divider(),
         PikoMenuEntry(
           label: 'Jump to unread',
           icon: LucideIcons.arrowRight,
           onTap: () => onJumpToUnread(server.id),
-        ),
-        const PikoMenuEntry.divider(),
-        PikoMenuEntry(
-          label: 'Invite people',
-          icon: LucideIcons.link,
-          onTap: () => onInvitePeople(server.id),
-        ),
-        PikoMenuEntry(
-          label: isMuted ? 'Unmute server' : 'Mute server',
-          icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
-          onTap: () => onToggleMuteServer(server.id),
         ),
         PikoMenuEntry(
           label: 'More',
           hasSubmenu: true,
           submenuEntries: folderChoices,
         ),
-        if (!isOwner) ...<PikoMenuEntry>[
-          const PikoMenuEntry.divider(),
-          PikoMenuEntry(
-            label: 'Leave server',
-            icon: LucideIcons.logOut,
-            isDanger: true,
-            onTap: () => onLeaveServer(server.id),
-          ),
-        ],
       ],
     );
   }

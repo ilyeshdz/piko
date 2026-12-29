@@ -675,6 +675,9 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           favoriteCount: settings.favoriteChannelIds.length,
                           isDemo: state.isDemo,
                           developerMode: settings.developerMode,
+                          canInviteServer: (sid) =>
+                              state.hasPermission(sid, 'create_invite'),
+                          canOpenServerSettings: state.canOpenServerSettings,
                           onSelectDms: () => controller.selectServer(null),
                           onSelectDmChannel: (cid) =>
                               controller.selectChannel(cid),
