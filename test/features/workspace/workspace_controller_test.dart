@@ -45,6 +45,8 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   final List<String> sentPresences = <String>[];
   int dmCounter = 1;
   List<YapinMessage>? messageFixture;
+  List<YapinProfile> pageProfileFixture = const <YapinProfile>[];
+  ServerMembersSnapshot Function(String serverId)? fetchServerMembersOverride;
   final List<DateTime?> messageCursors = <DateTime?>[];
 
   @override
@@ -153,7 +155,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return ChannelMessagesPage(
         messages: page.take(limit).toList(),
-        profiles: const <YapinProfile>[],
+        profiles: pageProfileFixture,
         reactions: const <YapinReaction>[],
       );
     }
@@ -167,7 +169,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
           createdAt: DateTime.utc(2026, 12, 29, 4, 0),
         ),
       ],
-      profiles: const <YapinProfile>[],
+      profiles: pageProfileFixture,
       reactions: const <YapinReaction>[],
     );
   }
@@ -660,8 +662,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }) async {}
 
   @override
-  Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async =>
-      const ServerMembersSnapshot(memberIds: <String>['u-me', 'u-2']);
+  Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async {
+    final override = fetchServerMembersOverride;
+    if (override != null) return override(serverId);
+    return const ServerMembersSnapshot(memberIds: <String>['u-me', 'u-2']);
+  }
 
   @override
   Future<Map<String, List<YapinChannelOverride>>> fetchChannelOverrides(
@@ -735,6 +740,108 @@ Future<void> _pumpMicrotasks() async {
 }
 
 void main() {
+  test('caps retained profiles while keeping essential and active ones', () async {
+    final total = WorkspaceController.maxRetainedProfiles + 600;
+    final fakeRepo = _FakeWorkspaceRepo()
+      ..pageProfileFixture = List<YapinProfile>.generate(
+        total,
+        (i) => YapinProfile(id: 'u-p$i', username: 'user_$i'),
+      );
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+
+    final state = container.read(workspaceControllerProvider);
+    expect(
+      state.profiles.length,
+      lessThanOrEqualTo(WorkspaceController.maxRetainedProfiles),
+    );
+    // Essential profiles survive pruning.
+    expect(state.profiles.containsKey('u-me'), isTrue);
+    expect(state.profiles.containsKey('u-2'), isTrue);
+    // Oldest non-essential profiles are evicted first.
+    expect(state.profiles.containsKey('u-p0'), isFalse);
+    expect(state.profiles.containsKey('u-p${total - 1}'), isTrue);
+  });
+
+  test('retains only the most recently used server member lists', () async {
+    final servers = List<YapinServer>.generate(
+      WorkspaceController.maxRetainedServerMemberLists + 2,
+      (i) => YapinServer(id: 's-$i', name: 'Server $i', ownerId: 'u-me'),
+    );
+    final members = <String, List<String>>{
+      for (final server in servers) server.id: <String>['u-me', 'u-${server.id}'],
+    };
+    final fakeRepo = _FakeWorkspaceRepo()
+      ..fetchServerMembersOverride = ((serverId) => ServerMembersSnapshot(
+        loaded: true,
+        memberIds: <String>['u-me', 'u-$serverId'],
+      ))
+      ..bootstrapOverride = BootstrapPayload(
+        profiles: const <String, YapinProfile>{
+          'u-me': YapinProfile(id: 'u-me', username: 'me', displayName: 'Me'),
+        },
+        servers: servers,
+        categories: const <ChannelCategory>[],
+        channels: const <YapinChannel>[],
+        dmChannels: const <YapinChannel>[],
+        membersByServer: members,
+        memberNicknames: <String, Map<String, String>>{
+          for (final server in servers)
+            server.id: <String, String>{'u-me': 'Me'},
+        },
+        rolesByServer: const <String, List<YapinRole>>{},
+        friends: const <String, String>{},
+        blockedIds: const <String>{},
+        unreadByChannel: const <String, int>{},
+        mentionsByChannel: const <String, int>{},
+        mutedChannelIds: const <String>{},
+        featureFlags: const <String>{},
+      );
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+    var state = container.read(workspaceControllerProvider);
+    expect(
+      state.membersByServer.length,
+      WorkspaceController.maxRetainedServerMemberLists,
+    );
+    expect(
+      state.memberNicknames.length,
+      WorkspaceController.maxRetainedServerMemberLists,
+    );
+    expect(state.membersByServer.containsKey('s-0'), isTrue);
+    expect(state.membersByServer.containsKey('s-9'), isFalse);
+
+    await container
+        .read(workspaceControllerProvider.notifier)
+        .selectServer('s-9');
+    await _pumpMicrotasks();
+    state = container.read(workspaceControllerProvider);
+    expect(
+      state.membersByServer.length,
+      WorkspaceController.maxRetainedServerMemberLists,
+    );
+    expect(state.membersByServer.containsKey('s-9'), isTrue);
+    expect(state.membersByServer.containsKey('s-7'), isFalse);
+  });
+
   test('loads message history one page at a time on demand', () async {
     final fakeRepo = _FakeWorkspaceRepo()
       ..messageFixture = List<YapinMessage>.generate(

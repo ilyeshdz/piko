@@ -72,6 +72,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   static const int maxCachedChannels = 12;
   static const int maxMessagesPerInactiveChannel = 120;
   static const int maxMessagesPerActiveChannel = 400;
+  static const int maxRetainedServerMemberLists = 8;
+  static const int maxRetainedProfiles = 4000;
+  static const int _profilePruneSlack = 500;
 
   WorkspaceRepository? _repo;
   StreamSubscription<RealtimeEvent>? _eventSub;
@@ -82,6 +85,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final List<String> _recentChannelIds = <String>[];
+  final List<String> _recentServerMemberLists = <String>[];
   final Set<String> _loadedHistoryChannels = <String>{};
   final Set<String> _hydratedMembersServers = <String>{};
   final Set<String> _inFlightEmojiIds = <String>{};
@@ -128,6 +132,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   void _resetRuntimeCaches() {
     _stickersHydrated = false;
     _recentChannelIds.clear();
+    _recentServerMemberLists.clear();
     _loadedHistoryChannels.clear();
     _hydratedMembersServers.clear();
     _inFlightEmojiIds.clear();
@@ -161,7 +166,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
       final cache = ref.read(pikoCacheStoreProvider);
       final cachedProfiles = await cache.getCachedProfiles();
-      final cachedEmojiMaps = await cache.getCachedEmojiMaps();
+      final cachedEmojis = await cache.getCachedEmojis();
       if (gen != _generation) return;
 
       final payload = await repo.bootstrap();
@@ -180,10 +185,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             ? existing.mergeWith(entry.value)
             : entry.value;
       }
-      final mergedEmojis = <String, YapinEmoji>{};
-      cachedEmojiMaps.forEach((id, map) {
-        mergedEmojis[id] = YapinEmoji.fromJson(map);
-      });
+      final mergedEmojis = Map<String, YapinEmoji>.from(cachedEmojis);
       for (final emoji in payload.emojis) {
         mergedEmojis[emoji.id] = emoji;
       }
@@ -238,6 +240,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         }
       }
       state = initialState;
+      _primeServerMemberListRecency(initialServerId);
+      _pruneProfilesIfNeeded();
       final friendAndBlockIds = <String>{
         ...payload.friends.keys,
         ...payload.blockedIds,
@@ -383,6 +387,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       channelFilter: '',
       clearNotice: true,
     );
+    if (serverId != null) {
+      _rememberServerMemberList(serverId);
+    }
     _syncTopics();
     if (nextChannelId != null) {
       await _openAndMarkRead(nextChannelId);
@@ -564,6 +571,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       _ensureActiveChannelVisible();
       if (gen != _generation) return;
       _hydratedMembersServers.add(serverId);
+      _enforceServerMemberListBudget();
       state = state.copyWith(
         loadingMembersServers: Set<String>.from(state.loadingMembersServers)
           ..remove(serverId),
@@ -602,6 +610,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           profiles[p.id] = existing != null ? existing.mergeWith(p) : p;
         }
         state = state.copyWith(profiles: profiles);
+        _pruneProfilesIfNeeded();
       }
     }
     return ids;
@@ -654,6 +663,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
                 : profile;
           }
           state = state.copyWith(profiles: profiles);
+          _pruneProfilesIfNeeded();
         }
       } finally {
         for (final id in toFetch) {
@@ -968,6 +978,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final nextSid = state.activeServerId == serverId
           ? remaining.firstOrNull?.id
           : state.activeServerId;
+      _recentServerMemberLists.remove(serverId);
       state = state.copyWith(
         servers: remaining,
         channels: state.channels.where((c) => c.serverId != serverId).toList(),
@@ -1331,6 +1342,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             profiles[p.id] = existing != null ? existing.mergeWith(p) : p;
           }
           state = state.copyWith(profiles: profiles);
+          _pruneProfilesIfNeeded();
         }
       }
       return list;
@@ -1932,6 +1944,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       messageSearchQuery: '',
       clearNotice: true,
     );
+    final channelServerId = channel.serverId;
+    if (channelServerId != null) {
+      _rememberServerMemberList(channelServerId);
+      if (!_hydratedMembersServers.contains(channelServerId)) {
+        unawaited(_hydrateServerMembers(channelServerId, _generation));
+      }
+    }
     _syncTopics();
     await _openAndMarkRead(channel.id);
   }
@@ -1960,6 +1979,117 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     } else {
       _touchAndPruneChannelCache(channelId);
     }
+  }
+
+  void _primeServerMemberListRecency(String? activeServerId) {
+    _recentServerMemberLists.clear();
+    if (activeServerId != null && activeServerId.isNotEmpty) {
+      _recentServerMemberLists.add(activeServerId);
+    }
+    for (final server in state.servers) {
+      if (_recentServerMemberLists.length >= maxRetainedServerMemberLists) {
+        break;
+      }
+      if (!_recentServerMemberLists.contains(server.id)) {
+        _recentServerMemberLists.add(server.id);
+      }
+    }
+    _enforceServerMemberListBudget();
+  }
+
+  void _rememberServerMemberList(String serverId) {
+    if (serverId.isEmpty) return;
+    _recentServerMemberLists.remove(serverId);
+    _recentServerMemberLists.insert(0, serverId);
+    if (_recentServerMemberLists.length > maxRetainedServerMemberLists) {
+      _recentServerMemberLists.removeRange(
+        maxRetainedServerMemberLists,
+        _recentServerMemberLists.length,
+      );
+    }
+    _enforceServerMemberListBudget();
+  }
+
+  /// Drops member lists (and nicknames) for servers outside the recent LRU
+  /// window. Their lists are re-fetched when the server is selected again.
+  void _enforceServerMemberListBudget() {
+    final keep = _recentServerMemberLists.toSet();
+    _hydratedMembersServers.removeWhere((sid) => !keep.contains(sid));
+    final members = state.membersByServer;
+    final nicknames = state.memberNicknames;
+    final hasStaleMembers = members.keys.any((sid) => !keep.contains(sid));
+    final hasStaleNicknames = nicknames.keys.any((sid) => !keep.contains(sid));
+    if (!hasStaleMembers && !hasStaleNicknames) return;
+    state = state.copyWith(
+      membersByServer: hasStaleMembers
+          ? (Map<String, List<String>>.from(members)
+              ..removeWhere((sid, _) => !keep.contains(sid)))
+          : members,
+      memberNicknames: hasStaleNicknames
+          ? (Map<String, Map<String, String>>.from(nicknames)
+              ..removeWhere((sid, _) => !keep.contains(sid)))
+          : nicknames,
+    );
+  }
+
+  /// Keeps the profile cache bounded on long sessions. Profiles referenced by
+  /// the current user, DMs, friends/blocks, and cached messages are always
+  /// retained; profiles from the active server are preferred; oldest others go
+  /// first and are lazily re-fetched when needed again.
+  void _pruneProfilesIfNeeded() {
+    final profiles = state.profiles;
+    if (profiles.length <= maxRetainedProfiles + _profilePruneSlack) return;
+
+    final essential = <String>{};
+    if (state.currentUserId.isNotEmpty) {
+      essential.add(state.currentUserId);
+    }
+    for (final server in state.servers) {
+      if (server.ownerId.isNotEmpty) essential.add(server.ownerId);
+    }
+    essential.addAll(state.friends.keys);
+    essential.addAll(state.blockedUserIds);
+    for (final dm in state.dmChannels) {
+      essential.addAll(dm.memberIds);
+    }
+    final activeChannel = state.activeChannel;
+    if (activeChannel != null) {
+      essential.addAll(activeChannel.memberIds);
+    }
+    for (final messages in state.messagesByChannel.values) {
+      for (final message in messages) {
+        if (message.authorId.isNotEmpty) essential.add(message.authorId);
+        if (message.content.contains('<@')) {
+          essential.addAll(extractMentionedUserIds(message.content));
+        }
+      }
+    }
+
+    final preferred = <String>{};
+    final activeServerId = state.activeServerId ?? activeChannel?.serverId;
+    if (activeServerId != null) {
+      final memberIds = state.membersByServer[activeServerId];
+      if (memberIds != null && memberIds.length <= maxRetainedProfiles) {
+        preferred.addAll(memberIds);
+      }
+      final roleMap = state.memberRolesByServer[activeServerId];
+      if (roleMap != null && roleMap.length <= maxRetainedProfiles) {
+        preferred.addAll(roleMap.keys);
+      }
+    }
+
+    final excess = profiles.length - maxRetainedProfiles;
+    final removable = <String>[
+      for (final id in profiles.keys)
+        if (!essential.contains(id) && !preferred.contains(id)) id,
+      for (final id in profiles.keys)
+        if (!essential.contains(id) && preferred.contains(id)) id,
+    ];
+    if (removable.isEmpty) return;
+    final drop = removable.take(excess).toSet();
+    final next = Map<String, YapinProfile>.from(profiles)
+      ..removeWhere((id, _) => drop.contains(id));
+    state = state.copyWith(profiles: next);
   }
 
   void _touchAndPruneChannelCache(String activeChannelId) {
@@ -2098,6 +2228,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         hasMoreByChannel: nextHasMore,
         loadingChannels: nextLoading,
       );
+      _pruneProfilesIfNeeded();
       _touchAndPruneChannelCache(state.activeChannelId ?? channelId);
 
       final texts = <String>[
@@ -2190,6 +2321,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             profiles[p.id] = existing != null ? existing.mergeWith(p) : p;
           }
           state = state.copyWith(profiles: profiles);
+          _pruneProfilesIfNeeded();
         }
       } on Object {
         // Non-fatal hydration.
@@ -3041,6 +3173,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
                 ? existing.mergeWith(incoming)
                 : incoming;
             state = state.copyWith(profiles: profiles);
+            _pruneProfilesIfNeeded();
           }
         } else if (event.eventType == 'friendship' ||
             event.eventType == 'friends') {

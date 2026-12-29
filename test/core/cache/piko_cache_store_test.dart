@@ -46,6 +46,8 @@ void main() {
     expect(profiles['u-1']?.displayName, 'Kari');
     final emojis = await reopened.getCachedEmojiMaps();
     expect(emojis['e-1']?['name'], 'cat');
+    final typedEmojis = await reopened.getCachedEmojis();
+    expect(typedEmojis['e-1']?.path, 'emojis/e-1.png');
     final snap = await reopened.getBootstrapSnapshot('u-1');
     expect(snap, isNotNull);
 

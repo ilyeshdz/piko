@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/emoji.dart';
 import '../models/profile.dart';
 
 class PikoCacheStats {
@@ -45,10 +46,12 @@ class PikoCacheStore {
   final Directory? _directory;
   final bool _inMemoryOnly;
 
-  Map<String, Map<String, dynamic>>? _profiles;
-  Map<String, Map<String, dynamic>>? _emojis;
-  Future<Map<String, Map<String, dynamic>>>? _profilesLoadFuture;
-  Future<Map<String, Map<String, dynamic>>>? _emojisLoadFuture;
+  // Keep typed models instead of the raw decoded JSON maps so cached entries
+  // share a single representation with the workspace state.
+  Map<String, YapinProfile>? _profiles;
+  Map<String, YapinEmoji>? _emojis;
+  Future<Map<String, YapinProfile>>? _profilesLoadFuture;
+  Future<Map<String, YapinEmoji>>? _emojisLoadFuture;
   Future<void> _writeChain = Future<void>.value();
   final Map<String, _CacheWriteJob> _writeJobs = <String, _CacheWriteJob>{};
   int _tmpCounter = 0;
@@ -104,59 +107,86 @@ class PikoCacheStore {
   }
 
   Future<Map<String, YapinProfile>> getCachedProfiles() async {
-    final raw = await _loadProfilesMap();
-    final out = <String, YapinProfile>{};
-    raw.forEach((id, map) {
-      final profile = YapinProfile.fromJson(map);
-      if (profile.id.isNotEmpty) {
-        out[profile.id] = profile;
-      }
-    });
-    return out;
+    final profiles = await _loadProfiles();
+    return Map<String, YapinProfile>.from(profiles);
   }
 
   Future<void> putProfileMaps(Iterable<Map<String, dynamic>> profiles) async {
-    final map = await _loadProfilesMap();
+    final map = await _loadProfiles();
     var changed = false;
     for (final raw in profiles) {
       final id = raw['id']?.toString();
       if (id == null || id.isEmpty) continue;
       map.remove(id);
-      map[id] = Map<String, dynamic>.from(raw);
+      map[id] = YapinProfile.fromJson(Map<String, dynamic>.from(raw));
       changed = true;
     }
     _trimOldest(map, maxCachedProfiles);
     if (changed) {
-      await _writeJsonFile('profiles.json', map);
+      await _writeJsonFile('profiles.json', _encodeProfiles);
     }
   }
 
   Future<void> putProfiles(Iterable<YapinProfile> profiles) async {
-    await putProfileMaps(profiles.map((p) => p.toCacheJson()));
+    final map = await _loadProfiles();
+    var changed = false;
+    for (final profile in profiles) {
+      if (profile.id.isEmpty) continue;
+      map.remove(profile.id);
+      map[profile.id] = profile;
+      changed = true;
+    }
+    _trimOldest(map, maxCachedProfiles);
+    if (changed) {
+      await _writeJsonFile('profiles.json', _encodeProfiles);
+    }
+  }
+
+  Future<Map<String, YapinEmoji>> getCachedEmojis() async {
+    final emojis = await _loadEmojis();
+    return Map<String, YapinEmoji>.from(emojis);
   }
 
   Future<Map<String, Map<String, dynamic>>> getCachedEmojiMaps() async {
-    final raw = await _loadEmojisMap();
-    return Map<String, Map<String, dynamic>>.from(raw);
+    final emojis = await _loadEmojis();
+    return <String, Map<String, dynamic>>{
+      for (final entry in emojis.entries) entry.key: entry.value.toCacheJson(),
+    };
   }
 
   Future<void> putEmojiMaps(Iterable<Map<String, dynamic>> emojis) async {
-    final map = await _loadEmojisMap();
+    final map = await _loadEmojis();
     var changed = false;
     for (final raw in emojis) {
       final id = raw['id']?.toString();
       if (id == null || id.isEmpty) continue;
+      final emoji = YapinEmoji.fromJson(Map<String, dynamic>.from(raw));
+      if (emoji.id.isEmpty) continue;
       map.remove(id);
-      map[id] = Map<String, dynamic>.from(raw);
+      map[id] = emoji;
       changed = true;
     }
     _trimOldest(map, maxCachedEmojis);
     if (changed) {
-      await _writeJsonFile('emojis.json', map);
+      await _writeJsonFile('emojis.json', _encodeEmojis);
     }
   }
 
-  void _trimOldest(Map<String, Map<String, dynamic>> map, int maxEntries) {
+  String _encodeProfiles() {
+    return jsonEncode(<String, dynamic>{
+      for (final entry in (_profiles ?? const <String, YapinProfile>{}).entries)
+        entry.key: entry.value.toCacheJson(),
+    });
+  }
+
+  String _encodeEmojis() {
+    return jsonEncode(<String, dynamic>{
+      for (final entry in (_emojis ?? const <String, YapinEmoji>{}).entries)
+        entry.key: entry.value.toCacheJson(),
+    });
+  }
+
+  void _trimOldest<T>(Map<String, T> map, int maxEntries) {
     while (map.length > maxEntries) {
       map.remove(map.keys.first);
     }
@@ -181,12 +211,15 @@ class PikoCacheStore {
   ) async {
     if (userId.isEmpty) return;
     _bootstraps[userId] = payload;
-    await _writeJsonFile('bootstrap_${_safeName(userId)}.json', payload);
+    await _writeJsonFile(
+      'bootstrap_${_safeName(userId)}.json',
+      () => jsonEncode(payload),
+    );
   }
 
   Future<PikoCacheStats> getStats() async {
-    final profiles = await _loadProfilesMap();
-    final emojis = await _loadEmojisMap();
+    final profiles = await _loadProfiles();
+    final emojis = await _loadEmojis();
     var bytes = 0;
     if (!_inMemoryOnly && _directory != null) {
       try {
@@ -210,8 +243,8 @@ class PikoCacheStore {
 
   Future<void> clearAll() async {
     await _writeChain;
-    _profiles = <String, Map<String, dynamic>>{};
-    _emojis = <String, Map<String, dynamic>>{};
+    _profiles = <String, YapinProfile>{};
+    _emojis = <String, YapinEmoji>{};
     _profilesLoadFuture = null;
     _emojisLoadFuture = null;
     _bootstraps.clear();
@@ -226,19 +259,24 @@ class PikoCacheStore {
     }
   }
 
-  Future<Map<String, Map<String, dynamic>>> _loadProfilesMap() {
+  Future<Map<String, YapinProfile>> _loadProfiles() {
     if (_profiles != null) {
-      return Future<Map<String, Map<String, dynamic>>>.value(_profiles!);
+      return Future<Map<String, YapinProfile>>.value(_profiles!);
     }
     final pending = _profilesLoadFuture;
     if (pending != null) return pending;
     final future = () async {
       final loaded = await _readJsonFile('profiles.json');
-      final map = <String, Map<String, dynamic>>{};
+      final map = <String, YapinProfile>{};
       if (loaded is Map) {
         loaded.forEach((key, value) {
           if (value is Map) {
-            map[key.toString()] = Map<String, dynamic>.from(value);
+            final profile = YapinProfile.fromJson(
+              Map<String, dynamic>.from(value),
+            );
+            if (profile.id.isNotEmpty) {
+              map[profile.id] = profile;
+            }
           }
         });
       }
@@ -250,19 +288,22 @@ class PikoCacheStore {
     return future;
   }
 
-  Future<Map<String, Map<String, dynamic>>> _loadEmojisMap() {
+  Future<Map<String, YapinEmoji>> _loadEmojis() {
     if (_emojis != null) {
-      return Future<Map<String, Map<String, dynamic>>>.value(_emojis!);
+      return Future<Map<String, YapinEmoji>>.value(_emojis!);
     }
     final pending = _emojisLoadFuture;
     if (pending != null) return pending;
     final future = () async {
       final loaded = await _readJsonFile('emojis.json');
-      final map = <String, Map<String, dynamic>>{};
+      final map = <String, YapinEmoji>{};
       if (loaded is Map) {
         loaded.forEach((key, value) {
           if (value is Map) {
-            map[key.toString()] = Map<String, dynamic>.from(value);
+            final emoji = YapinEmoji.fromJson(Map<String, dynamic>.from(value));
+            if (emoji.id.isNotEmpty) {
+              map[emoji.id] = emoji;
+            }
           }
         });
       }
@@ -286,23 +327,23 @@ class PikoCacheStore {
     }
   }
 
-  Future<void> _writeJsonFile(String name, Object data) {
+  Future<void> _writeJsonFile(String name, String Function() encode) {
     if (_inMemoryOnly || _directory == null) return Future<void>.value();
     // Coalesce rapid updates (e.g. profile hydration chunks) into one in-flight
     // write loop that always serializes the latest snapshot once per burst.
     final existing = _writeJobs[name];
     if (existing != null) {
-      existing.data = data;
+      existing.encode = encode;
       existing.dirty = true;
       return existing.done;
     }
-    final job = _CacheWriteJob(data);
+    final job = _CacheWriteJob(encode);
     _writeJobs[name] = job;
     job.done = _enqueueWrite(() async {
       try {
         while (true) {
           job.dirty = false;
-          final encoded = jsonEncode(job.data);
+          final encoded = job.encode();
           try {
             if (!await _directory.exists()) {
               await _directory.create(recursive: true);
@@ -346,9 +387,9 @@ class PikoCacheStore {
 }
 
 class _CacheWriteJob {
-  _CacheWriteJob(this.data);
+  _CacheWriteJob(this.encode);
 
-  Object data;
+  String Function() encode;
   bool dirty = false;
   Future<void> done = Future<void>.value();
 }
