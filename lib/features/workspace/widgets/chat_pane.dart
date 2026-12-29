@@ -878,13 +878,14 @@ class _ChatPaneState extends State<ChatPane> {
       barrierLabel: 'Dismiss reaction picker',
       transitionDuration: PikoMotion.fast,
       builder: (dialogContext) {
+        final localAnchor = pikoPopoverLocalPosition(dialogContext, anchor);
         final size = MediaQuery.sizeOf(dialogContext);
         final width = math.min(440.0, math.max(280.0, size.width - 32));
         final height = math.min(420.0, math.max(260.0, size.height - 96));
         final maxLeft = math.max(16.0, size.width - width - 16);
         final maxTop = math.max(16.0, size.height - height - 16);
-        final left = (anchor.dx - width + 32).clamp(16.0, maxLeft);
-        final top = (anchor.dy + 8).clamp(16.0, maxTop);
+        final left = (localAnchor.dx - width + 32).clamp(16.0, maxLeft);
+        final top = (localAnchor.dy + 8).clamp(16.0, maxTop);
         return Stack(
           children: <Widget>[
             Positioned(
@@ -1027,12 +1028,13 @@ class _ChatPaneState extends State<ChatPane> {
       context: context,
       barrierLabel: 'Dismiss pins',
       builder: (dialogContext) {
+        final localPosition = pikoPopoverLocalPosition(dialogContext, position);
         final size = MediaQuery.of(dialogContext).size;
         final maxLeft = math.max(16.0, size.width - 340.0);
         return Stack(
           children: <Widget>[
             Positioned(
-              left: (position.dx - 320).clamp(16.0, maxLeft),
+              left: (localPosition.dx - 320).clamp(16.0, maxLeft),
               top: 82,
               child: PikoPopoverSurface(
                 width: 320,

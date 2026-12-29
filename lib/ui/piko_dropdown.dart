@@ -45,11 +45,8 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
     final onChanged = widget.onChanged;
     if (!widget.enabled || onChanged == null) return;
     final box = context.findRenderObject() as RenderBox?;
-    final overlay =
-        Overlay.of(context, rootOverlay: true).context.findRenderObject()
-            as RenderBox?;
     final origin = box != null
-        ? box.localToGlobal(Offset(0, box.size.height + 6), ancestor: overlay)
+        ? box.localToGlobal(Offset(0, box.size.height + 6))
         : Offset.zero;
     final menuWidth = widget.width ?? math.max(box?.size.width ?? 180, 180.0);
 

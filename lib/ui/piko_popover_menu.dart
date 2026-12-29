@@ -324,6 +324,15 @@ Future<T?> showPikoPopover<T>({
   );
 }
 
+/// Converts a global pointer or render-box position to the root overlay's
+/// coordinate space. The overlay may be inside the app zoom transform.
+Offset pikoPopoverLocalPosition(BuildContext context, Offset globalPosition) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  final box = overlay?.context.findRenderObject();
+  if (box is RenderBox && box.hasSize) return box.globalToLocal(globalPosition);
+  return globalPosition;
+}
+
 /// Shows a dismissible floating menu anchored to a screen [position].
 Future<void> showPikoPopoverMenu({
   required BuildContext context,
@@ -332,6 +341,7 @@ Future<void> showPikoPopoverMenu({
   double width = 230,
   bool anchorBottom = false,
 }) {
+  final localPosition = pikoPopoverLocalPosition(context, position);
   return showPikoPopover<void>(
     context: context,
     barrierLabel: 'Dismiss menu',
@@ -342,14 +352,16 @@ Future<void> showPikoPopoverMenu({
           final size = constraints.biggest;
           final menuWidth = math.min(width, math.max(0.0, size.width - 24));
           final maxLeft = math.max(12.0, size.width - menuWidth - 12.0);
-          final left = position.dx.clamp(12.0, maxLeft);
+          final left = localPosition.dx.clamp(12.0, maxLeft);
           final maxHeight = math.max(0.0, size.height - 24);
           final estimatedHeight = math.min(
             maxHeight,
             entries.length * 38.0 + 12.0,
           );
           final top =
-              (anchorBottom ? position.dy - estimatedHeight : position.dy)
+              (anchorBottom
+                      ? localPosition.dy - estimatedHeight
+                      : localPosition.dy)
                   .clamp(
                     12.0,
                     math.max(12.0, size.height - estimatedHeight - 12),

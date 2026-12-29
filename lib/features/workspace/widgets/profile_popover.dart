@@ -592,14 +592,19 @@ Future<void> showMemberProfilePopover({
     context: context,
     barrierLabel: 'Dismiss member profile',
     builder: (dialogContext) {
+      final localAnchor = anchor == null
+          ? null
+          : pikoPopoverLocalPosition(dialogContext, anchor);
       final size = MediaQuery.of(dialogContext).size;
       const width = 320.0;
       final maxLeft = math.max(16.0, size.width - width - 16.0);
-      final left = anchor != null
-          ? (anchor.dx - width - 16).clamp(16.0, maxLeft)
+      final left = localAnchor != null
+          ? (localAnchor.dx - width - 16).clamp(16.0, maxLeft)
           : (size.width - width - 252.0).clamp(16.0, maxLeft);
       final maxTop = math.max(44.0, size.height - 480.0);
-      final top = anchor != null ? anchor.dy.clamp(44.0, maxTop) : 72.0;
+      final top = localAnchor != null
+          ? localAnchor.dy.clamp(44.0, maxTop)
+          : 72.0;
 
       return Stack(
         children: <Widget>[
