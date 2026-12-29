@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models/profile.dart';
 import '../core/network/yapin_media_url.dart';
 import 'piko_avatar.dart';
+import 'piko_badge.dart';
 import 'piko_icon_button.dart';
 import 'piko_media_image.dart';
 import 'piko_nameplate.dart';
@@ -61,9 +62,29 @@ class PikoProfilePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final accent = _parseHexColor(profile.accentColor) ?? colors.accent;
+    final customPrimary = _parseHexColor(profile.accentColor);
+    final customSecondary = _parseHexColor(profile.accentColor2);
     final second =
-        _parseHexColor(profile.accentColor2) ??
-        Color.lerp(accent, Colors.black, 0.42)!;
+        customSecondary ?? Color.lerp(accent, colors.surfaceElevated, 0.5)!;
+    final bodyTop = Color.alphaBlend(
+      (customPrimary ?? Colors.transparent).withValues(
+        alpha: customPrimary == null ? 0 : 0.27,
+      ),
+      colors.surfaceElevated,
+    );
+    final bodyBottom = Color.alphaBlend(
+      (customSecondary ?? customPrimary ?? Colors.transparent).withValues(
+        alpha: customSecondary == null && customPrimary == null ? 0 : 0.20,
+      ),
+      colors.surfaceElevated,
+    );
+    final foreground = colors.textPrimary.computeLuminance() > 0.5
+        ? Colors.white
+        : colors.textPrimary;
+    final bannerAlignment = Alignment(
+      (((profile.bannerX ?? 50) - 50) / 50).clamp(-1.0, 1.0),
+      (((profile.bannerY ?? 50) - 50) / 50).clamp(-1.0, 1.0),
+    );
     final bannerUrl = YapinMediaUrlBuilder.resolve(
       'banners',
       profile.bannerPath,
@@ -71,9 +92,13 @@ class PikoProfilePreview extends StatelessWidget {
     final effectUrl = _profileEffectUrl();
 
     return Container(
-      width: 276,
+      width: 300,
       decoration: BoxDecoration(
-        color: colors.surfaceElevated,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [bodyTop, bodyBottom],
+        ),
         borderRadius: BorderRadius.circular(PikoRadii.lg),
         border: Border.all(color: colors.borderStrong),
       ),
@@ -95,11 +120,15 @@ class PikoProfilePreview extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               SizedBox(
-                height: 118,
+                height: 159,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: <Widget>[
-                    Positioned.fill(
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 118,
                       child: _EditTarget(
                         label: 'Change profile banner',
                         onTap: onPickBanner,
@@ -118,7 +147,8 @@ class PikoProfilePreview extends StatelessWidget {
                             ? PikoMediaImage(
                                 url: bannerUrl,
                                 fit: BoxFit.cover,
-                                cacheWidth: 552,
+                                alignment: bannerAlignment,
+                                cacheWidth: 600,
                                 errorWidget: const SizedBox.shrink(),
                               )
                             : DecoratedBox(
@@ -155,21 +185,29 @@ class PikoProfilePreview extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Positioned(
-                      right: 10,
-                      bottom: 10,
-                      child: _EditIcon(onPressed: onPickBanner),
-                    ),
-                    Positioned(
-                      left: 88,
-                      bottom: 10,
-                      child: _EditIcon(onPressed: onPickAvatar),
-                    ),
+                    if (onPickBanner != null)
+                      Positioned(
+                        right: 10,
+                        top: 10,
+                        child: _EditIcon(
+                          label: 'Change banner image',
+                          onPressed: onPickBanner,
+                        ),
+                      ),
+                    if (onPickAvatar != null)
+                      Positioned(
+                        left: 68,
+                        bottom: 10,
+                        child: _EditIcon(
+                          label: 'Change avatar image',
+                          onPressed: onPickAvatar,
+                        ),
+                      ),
                   ],
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
@@ -184,8 +222,8 @@ class PikoProfilePreview extends StatelessWidget {
                       child: PikoStyledName(
                         text: profile.effectiveName,
                         nameStyle: profile.nameStyle,
-                        fallbackColor: colors.textPrimary,
-                        fontSize: 17,
+                        fallbackColor: foreground,
+                        fontSize: 21,
                         fontWeight: FontWeight.w800,
                         ignoreCosmeticsScope: true,
                       ),
@@ -207,6 +245,8 @@ class PikoProfilePreview extends StatelessWidget {
                         ),
                       ),
                     ],
+                    const SizedBox(height: 8),
+                    PikoProfileBadgeStrip(profile: profile, compact: true),
                     if (profile.customStatus?.isNotEmpty == true) ...<Widget>[
                       const SizedBox(height: 9),
                       Text(
@@ -254,17 +294,16 @@ class _EditTarget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (onTap == null) return child;
     return Semantics(
-      button: onTap != null,
+      button: true,
       label: label,
       onTap: onTap,
-      child: MouseRegion(
-        cursor: onTap == null
-            ? SystemMouseCursors.basic
-            : SystemMouseCursors.click,
-        child: ExcludeSemantics(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
+      child: ExcludeSemantics(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            mouseCursor: SystemMouseCursors.click,
             onTap: onTap,
             child: child,
           ),
@@ -275,7 +314,9 @@ class _EditTarget extends StatelessWidget {
 }
 
 class _EditIcon extends StatelessWidget {
-  const _EditIcon({required this.onPressed});
+  const _EditIcon({required this.label, required this.onPressed});
+
+  final String label;
 
   final VoidCallback? onPressed;
 
@@ -283,7 +324,7 @@ class _EditIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return PikoIconButton(
       icon: LucideIcons.camera,
-      tooltip: 'Edit image',
+      tooltip: label,
       size: 28,
       iconSize: 14,
       onPressed: onPressed,

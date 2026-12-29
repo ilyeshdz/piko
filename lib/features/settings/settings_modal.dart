@@ -17,6 +17,8 @@ import '../workspace/widgets/message_formatters.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
 
+part 'profile_customization.dart';
+
 enum SettingsTab {
   profile('Profile', LucideIcons.userRound),
   account('Account', LucideIcons.shield),
@@ -81,9 +83,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   late final TextEditingController _bioController;
   late final TextEditingController _accentHexController;
   late final TextEditingController _accentHex2Controller;
-  late final TextEditingController _avatarDecoController;
-  late final TextEditingController _profileEffectController;
-  late final TextEditingController _nameBannerController;
   late final TextEditingController _primaryColorController;
   final FocusNode _keybindCaptureFocus = FocusNode();
   bool _saving = false;
@@ -112,17 +111,14 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     );
     _bioController = TextEditingController(text: profile?.bio ?? '');
     _accentHexController = TextEditingController(
-      text: profile?.accentColor ?? '#4E5CF6',
+      text: profile?.accentColor ?? '',
     );
     _accentHex2Controller = TextEditingController(
-      text: profile?.accentColor2 ?? '#29305F',
+      text: profile?.accentColor2 ?? '',
     );
     _avatarDecoDraft = profile?.avatarDeco ?? '';
     _profileEffectDraft = profile?.profileEffect ?? '';
     _nameBannerDraft = profile?.nameBanner ?? '';
-    _avatarDecoController = TextEditingController(text: _avatarDecoDraft);
-    _profileEffectController = TextEditingController(text: _profileEffectDraft);
-    _nameBannerController = TextEditingController(text: _nameBannerDraft);
     _nameStyleDraft = profile?.nameStyle ?? const YapinNameStyle();
     _primaryColorController = TextEditingController(
       text: ref.read(settingsControllerProvider).primaryColorHex,
@@ -152,9 +148,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _bioController.dispose();
     _accentHexController.dispose();
     _accentHex2Controller.dispose();
-    _avatarDecoController.dispose();
-    _profileEffectController.dispose();
-    _nameBannerController.dispose();
     _primaryColorController.dispose();
     _keybindCaptureFocus.dispose();
     super.dispose();
@@ -162,6 +155,12 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Future<void> _saveProfile() async {
     if (_saving) return;
+    final saved = ref.read(workspaceControllerProvider).currentProfile;
+    String? changed(String draft, String? original) {
+      final value = draft.trim();
+      return value == (original ?? '') ? null : value;
+    }
+
     setState(() {
       _saving = true;
       _saveError = null;
@@ -169,20 +168,29 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     final error = await ref
         .read(workspaceControllerProvider.notifier)
         .updateMyProfile(
-          displayName: _displayNameController.text.trim(),
-          pronouns: _pronounsController.text.trim(),
-          customStatus: _statusController.text.trim(),
-          bio: _bioController.text.trim(),
-          accentColor: _accentHexController.text.trim(),
-          accentColor2: _accentHex2Controller.text.trim(),
+          displayName: changed(
+            _displayNameController.text,
+            saved?.effectiveName,
+          ),
+          pronouns: changed(_pronounsController.text, saved?.pronouns),
+          customStatus: changed(_statusController.text, saved?.customStatus),
+          bio: changed(_bioController.text, saved?.bio),
+          accentColor: changed(_accentHexController.text, saved?.accentColor),
+          accentColor2: changed(
+            _accentHex2Controller.text,
+            saved?.accentColor2,
+          ),
           avatarPath: _avatarRemoved ? '' : null,
           bannerPath: _bannerRemoved ? '' : null,
           avatarFile: _avatarFile,
           bannerFile: _bannerFile,
-          avatarDeco: _avatarDecoDraft,
-          profileEffect: _profileEffectDraft,
-          nameBanner: _nameBannerDraft,
-          nameStyle: _nameStyleDraft,
+          avatarDeco: changed(_avatarDecoDraft, saved?.avatarDeco),
+          profileEffect: changed(_profileEffectDraft, saved?.profileEffect),
+          nameBanner: changed(_nameBannerDraft, saved?.nameBanner),
+          nameStyle:
+              _nameStyleDraft == (saved?.nameStyle ?? const YapinNameStyle())
+              ? null
+              : _nameStyleDraft,
         );
     if (!mounted) return;
     if (error != null) {
@@ -207,10 +215,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         _pronounsController.text.trim() != (profile?.pronouns ?? '') ||
         _statusController.text.trim() != (profile?.customStatus ?? '') ||
         _bioController.text.trim() != (profile?.bio ?? '') ||
-        _accentHexController.text.trim() !=
-            (profile?.accentColor ?? '#4E5CF6') ||
-        _accentHex2Controller.text.trim() !=
-            (profile?.accentColor2 ?? '#29305F') ||
+        _accentHexController.text.trim() != (profile?.accentColor ?? '') ||
+        _accentHex2Controller.text.trim() != (profile?.accentColor2 ?? '') ||
         _avatarDecoDraft != (profile?.avatarDeco ?? '') ||
         _profileEffectDraft != (profile?.profileEffect ?? '') ||
         _nameBannerDraft != (profile?.nameBanner ?? '') ||
@@ -227,14 +233,11 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       _pronounsController.text = profile?.pronouns ?? '';
       _statusController.text = profile?.customStatus ?? '';
       _bioController.text = profile?.bio ?? '';
-      _accentHexController.text = profile?.accentColor ?? '#4E5CF6';
-      _accentHex2Controller.text = profile?.accentColor2 ?? '#29305F';
+      _accentHexController.text = profile?.accentColor ?? '';
+      _accentHex2Controller.text = profile?.accentColor2 ?? '';
       _avatarDecoDraft = profile?.avatarDeco ?? '';
       _profileEffectDraft = profile?.profileEffect ?? '';
       _nameBannerDraft = profile?.nameBanner ?? '';
-      _avatarDecoController.text = _avatarDecoDraft;
-      _profileEffectController.text = _profileEffectDraft;
-      _nameBannerController.text = _nameBannerDraft;
       _nameStyleDraft = profile?.nameStyle ?? const YapinNameStyle();
       _avatarFile = null;
       _bannerFile = null;
@@ -243,6 +246,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       _saveError = null;
     });
   }
+
+  void _updateProfileDraft(VoidCallback update) => setState(update);
 
   Future<void> _pickProfileImage({required bool banner}) async {
     final files = await ref.read(nativeMediaBridgeProvider).pickFiles();
@@ -262,10 +267,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       }
       _saveError = null;
     });
-  }
-
-  void _setNameStyle(YapinNameStyle next) {
-    setState(() => _nameStyleDraft = next);
   }
 
   @override
@@ -291,104 +292,106 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             )
             .toList();
 
+    final compact = MediaQuery.sizeOf(context).width < 660;
     return PikoModalFrame(
       maxWidth: 960,
       maxHeight: 670,
       backgroundColor: colors.chatBg,
       child: Row(
         children: <Widget>[
-          // Left Navigation Rail
-          Container(
-            width: 236,
-            color: colors.sidebarBg,
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                PikoInput(
-                  controller: _searchController,
-                  hintText: 'Search settings...',
-                  prefixIcon: LucideIcons.search,
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 12),
-                InkWell(
-                  borderRadius: BorderRadius.circular(PikoRadii.md),
-                  onTap: () => setState(() => _activeTab = SettingsTab.profile),
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: _activeTab == SettingsTab.profile
-                          ? colors.activeItemBg
-                          : colors.composerBg,
-                      borderRadius: BorderRadius.circular(PikoRadii.md),
-                      border: Border.all(color: colors.border),
+          if (!compact)
+            Container(
+              width: 236,
+              color: colors.sidebarBg,
+              padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  PikoInput(
+                    controller: _searchController,
+                    hintText: 'Search settings...',
+                    prefixIcon: LucideIcons.search,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(PikoRadii.md),
+                    onTap: () =>
+                        setState(() => _activeTab = SettingsTab.profile),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: _activeTab == SettingsTab.profile
+                            ? colors.activeItemBg
+                            : colors.composerBg,
+                        borderRadius: BorderRadius.circular(PikoRadii.md),
+                        border: Border.all(color: colors.border),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          PikoAvatar(
+                            initials: profile?.initials ?? 'P',
+                            imageUrl: YapinMediaUrlBuilder.resolve(
+                              'avatars',
+                              profile?.avatarPath,
+                            ),
+                            radius: 17,
+                            tint: parseHexColor(profile?.accentColor),
+                            presenceStatus: ref
+                                .watch(settingsControllerProvider)
+                                .presenceStatus,
+                            cutoutColor: _activeTab == SettingsTab.profile
+                                ? colors.activeItemBg
+                                : colors.composerBg,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  profile?.effectiveName ?? 'User',
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'Edit your profile',
+                                  style: TextStyle(
+                                    color: colors.textMuted,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    child: Row(
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: ListView(
                       children: <Widget>[
-                        PikoAvatar(
-                          initials: profile?.initials ?? 'P',
-                          imageUrl: YapinMediaUrlBuilder.resolve(
-                            'avatars',
-                            profile?.avatarPath,
-                          ),
-                          radius: 17,
-                          tint: parseHexColor(profile?.accentColor),
-                          presenceStatus: ref
-                              .watch(settingsControllerProvider)
-                              .presenceStatus,
-                          cutoutColor: _activeTab == SettingsTab.profile
-                              ? colors.activeItemBg
-                              : colors.composerBg,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                profile?.effectiveName ?? 'User',
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                'Edit your profile',
-                                style: TextStyle(
-                                  color: colors.textMuted,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        if (accountTabs.isNotEmpty) ...<Widget>[
+                          _SidebarGroupLabel('Your account'),
+                          for (final tab in accountTabs) _navRow(tab),
+                          const SizedBox(height: 12),
+                        ],
+                        if (appTabs.isNotEmpty) ...<Widget>[
+                          _SidebarGroupLabel('App settings'),
+                          for (final tab in appTabs) _navRow(tab),
+                        ],
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: ListView(
-                    children: <Widget>[
-                      if (accountTabs.isNotEmpty) ...<Widget>[
-                        _SidebarGroupLabel('Your account'),
-                        for (final tab in accountTabs) _navRow(tab),
-                        const SizedBox(height: 12),
-                      ],
-                      if (appTabs.isNotEmpty) ...<Widget>[
-                        _SidebarGroupLabel('App settings'),
-                        for (final tab in appTabs) _navRow(tab),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          Container(width: 1, color: colors.border),
+          if (!compact) Container(width: 1, color: colors.border),
           // Right Content Pane
           Expanded(
             child: Column(
@@ -401,15 +404,29 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                   ),
                   child: Row(
                     children: <Widget>[
-                      Text(
-                        _activeTab.label,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                      if (compact)
+                        Expanded(
+                          child: PikoDropdown<SettingsTab>(
+                            items: SettingsTab.values,
+                            value: _activeTab,
+                            labelBuilder: (tab) => tab.label,
+                            onChanged: (tab) =>
+                                setState(() => _activeTab = tab),
+                          ),
+                        )
+                      else
+                        Text(
+                          _activeTab.label,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      const Spacer(),
+                      if (!compact)
+                        const Spacer()
+                      else
+                        const SizedBox(width: 8),
                       PikoIconButton(
                         icon: LucideIcons.x,
                         tooltip: 'Close',
@@ -425,7 +442,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                     children: <Widget>[
                       Expanded(
                         child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(24),
+                          padding: EdgeInsets.all(compact ? 12 : 24),
                           child: _buildTabBody(context, profile),
                         ),
                       ),
@@ -465,432 +482,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.keybinds => _buildKeybindsTab(context),
       SettingsTab.advanced => _buildAdvancedTab(context),
     };
-  }
-
-  Widget _buildProfileTab(BuildContext context, YapinProfile? profile) {
-    final colors = context.pikoColors;
-    final settings = ref.watch(settingsControllerProvider);
-
-    final previewProfile =
-        (profile ?? const YapinProfile(id: 'preview', username: 'user'))
-            .copyWith(
-              displayName: _displayNameController.text.trim().isEmpty
-                  ? profile?.username
-                  : _displayNameController.text.trim(),
-              pronouns: _pronounsController.text.trim(),
-              customStatus: _statusController.text.trim(),
-              bio: _bioController.text.trim(),
-              accentColor: _accentHexController.text.trim(),
-              accentColor2: _accentHex2Controller.text.trim(),
-              avatarPath: _avatarRemoved ? null : profile?.avatarPath,
-              bannerPath: _bannerRemoved ? null : profile?.bannerPath,
-              avatarDeco: _avatarDecoDraft.isEmpty ? null : _avatarDecoDraft,
-              profileEffect: _profileEffectDraft.isEmpty
-                  ? null
-                  : _profileEffectDraft,
-              nameBanner: _nameBannerDraft.isEmpty ? null : _nameBannerDraft,
-              nameStyle: _nameStyleDraft.isEmpty ? null : _nameStyleDraft,
-            );
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        // Left customization form
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                'Profile customization',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                'Edit your profile appearance and see a live preview.',
-                style: TextStyle(color: colors.textMuted, fontSize: 12.5),
-              ),
-              const SizedBox(height: 14),
-              PikoInput(
-                label: 'Display name',
-                controller: _displayNameController,
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              PikoInput(
-                label: 'Pronouns',
-                hintText: 'they/them, he/him, she/her...',
-                controller: _pronounsController,
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              PikoInput(
-                label: 'Custom status',
-                hintText: 'What are you up to?',
-                controller: _statusController,
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              PikoInput(
-                label: 'Bio',
-                hintText: 'Tell people a bit about yourself',
-                controller: _bioController,
-                maxLines: 3,
-                minLines: 2,
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Accent color',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoColorSwatchPicker(
-                swatches: _accentSwatches,
-                selectedHex: _accentHexController.text,
-                swatchSize: 26,
-                onSelected: (hex) =>
-                    setState(() => _accentHexController.text = hex),
-              ),
-              const SizedBox(height: 10),
-              PikoInput(
-                controller: _accentHexController,
-                monospace: true,
-                hintText: '#4E5CF6',
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              PikoSettingsField(
-                label: 'Second profile color',
-                child: PikoColorSwatchPicker(
-                  swatches: _accentSwatches,
-                  selectedHex: _accentHex2Controller.text,
-                  swatchSize: 24,
-                  onSelected: (hex) => setState(() {
-                    _accentHex2Controller.text = hex;
-                  }),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoSettingsField(
-                label: 'Avatar decoration',
-                child: PikoDropdown<String>(
-                  value: _avatarDecoDraft,
-                  items: <String>[
-                    '',
-                    'halo',
-                    'crown',
-                    'flames',
-                    'cat',
-                    'hearts',
-                    'horns',
-                    'laurel',
-                    'snow',
-                    'stars',
-                    'lightning',
-                    'wings',
-                    'headphones',
-                    'fx:glow',
-                    'fx:rainbow',
-                    'fx:fire',
-                    'fx:ice',
-                    'fx:gold',
-                    'fx:sparkle',
-                    'fx:galaxy',
-                    'fx:neon',
-                    'fx:hearts',
-                    'fx:toxic',
-                    if (_avatarDecoDraft.isNotEmpty &&
-                        !<String>{
-                          'halo',
-                          'crown',
-                          'flames',
-                          'cat',
-                          'hearts',
-                          'horns',
-                          'laurel',
-                          'snow',
-                          'stars',
-                          'lightning',
-                          'wings',
-                          'headphones',
-                          'fx:glow',
-                          'fx:rainbow',
-                          'fx:fire',
-                          'fx:ice',
-                          'fx:gold',
-                          'fx:sparkle',
-                          'fx:galaxy',
-                          'fx:neon',
-                          'fx:hearts',
-                          'fx:toxic',
-                        }.contains(_avatarDecoDraft))
-                      _avatarDecoDraft,
-                  ],
-                  labelBuilder: (value) => value.isEmpty
-                      ? 'None'
-                      : value.startsWith('fx:')
-                      ? 'Animated ${value.substring(3)} ring'
-                      : value.startsWith('c:')
-                      ? 'Community decoration'
-                      : _titleCase(value),
-                  onChanged: (value) => setState(() {
-                    _avatarDecoDraft = value;
-                    _avatarDecoController.text = value;
-                  }),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoInput(
-                label: 'Community decoration path',
-                hintText: 'c:community/decoration.svg',
-                controller: _avatarDecoController,
-                onChanged: (value) => setState(() => _avatarDecoDraft = value),
-              ),
-              const SizedBox(height: 12),
-              PikoSettingsField(
-                label: 'Profile background effect',
-                child: PikoDropdown<String>(
-                  value: _profileEffectDraft,
-                  items: <String>[
-                    '',
-                    'staff',
-                    'advent',
-                    'starry-night',
-                    'embers',
-                    if (_profileEffectDraft.isNotEmpty &&
-                        !const <String>{
-                          'staff',
-                          'advent',
-                          'starry-night',
-                          'embers',
-                        }.contains(_profileEffectDraft))
-                      _profileEffectDraft,
-                  ],
-                  labelBuilder: (value) => value.isEmpty
-                      ? 'None'
-                      : value.startsWith('p:')
-                      ? 'Community effect'
-                      : _titleCase(value),
-                  onChanged: (value) => setState(() {
-                    _profileEffectDraft = value;
-                    _profileEffectController.text = value;
-                  }),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoInput(
-                label: 'Community effect path',
-                hintText: 'p:community/effect.svg',
-                controller: _profileEffectController,
-                onChanged: (value) =>
-                    setState(() => _profileEffectDraft = value),
-              ),
-              const SizedBox(height: 12),
-              PikoSettingsField(
-                label: 'Nameplate',
-                child: PikoDropdown<String>(
-                  value: _nameBannerDraft,
-                  items: <String>[
-                    '',
-                    'advent',
-                    'advent_lights',
-                    'ember',
-                    'candy',
-                    'ocean',
-                    'neon',
-                    'sakura',
-                    'storm',
-                    'frost',
-                    'void',
-                    'toxic',
-                    'synth',
-                    'matrix',
-                    'lava',
-                    'cosmos',
-                    'royal',
-                    'midnight',
-                    if (_nameBannerDraft.isNotEmpty &&
-                        !const <String>{
-                          'advent',
-                          'advent_lights',
-                          'ember',
-                          'candy',
-                          'ocean',
-                          'neon',
-                          'sakura',
-                          'storm',
-                          'frost',
-                          'void',
-                          'toxic',
-                          'synth',
-                          'matrix',
-                          'lava',
-                          'cosmos',
-                          'royal',
-                          'midnight',
-                        }.contains(_nameBannerDraft))
-                      _nameBannerDraft,
-                  ],
-                  labelBuilder: (value) => value.isEmpty
-                      ? 'None'
-                      : value.startsWith('c:')
-                      ? 'Community nameplate'
-                      : _titleCase(value),
-                  onChanged: (value) => setState(() {
-                    _nameBannerDraft = value;
-                    _nameBannerController.text = value;
-                  }),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoInput(
-                label: 'Community nameplate path',
-                hintText: 'c:community/nameplate.gif',
-                controller: _nameBannerController,
-                onChanged: (value) => setState(() => _nameBannerDraft = value),
-              ),
-              const SizedBox(height: 12),
-              PikoSettingsField(
-                label: 'Name font',
-                child: PikoDropdown<String>(
-                  value: _nameStyleDraft.font ?? 'rounded',
-                  items: YapinNameStyle.validFonts.toList(),
-                  labelBuilder: _titleCase,
-                  onChanged: (value) =>
-                      _setNameStyle(_nameStyleDraft.copyWith(font: value)),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoSettingsField(
-                label: 'Name animation',
-                child: PikoDropdown<String>(
-                  value: _nameStyleDraft.animation ?? '',
-                  items: <String>['', ...YapinNameStyle.validAnimations],
-                  labelBuilder: (value) =>
-                      value.isEmpty ? 'None' : _titleCase(value),
-                  onChanged: (value) => _setNameStyle(
-                    _nameStyleDraft.copyWith(
-                      animation: value.isEmpty ? null : value,
-                      animationUntil: null,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoSettingsField(
-                label: 'Name color',
-                child: PikoColorSwatchPicker(
-                  swatches: _accentSwatches,
-                  selectedHex: _nameStyleDraft.color ?? '#FFFFFF',
-                  swatchSize: 24,
-                  onSelected: (hex) =>
-                      _setNameStyle(_nameStyleDraft.copyWith(color: hex)),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PikoSettingsField(
-                label: 'Second name color',
-                child: PikoColorSwatchPicker(
-                  swatches: _accentSwatches,
-                  selectedHex: _nameStyleDraft.color2 ?? '#29305F',
-                  swatchSize: 24,
-                  onSelected: (hex) => _setNameStyle(
-                    _nameStyleDraft.copyWith(
-                      color: _nameStyleDraft.color ?? '#FFFFFF',
-                      color2: hex,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              PikoButton(
-                label: 'Reset name style',
-                variant: PikoButtonVariant.ghost,
-                size: PikoButtonSize.sm,
-                onPressed: () => _setNameStyle(const YapinNameStyle()),
-              ),
-              if (_saveError != null) ...<Widget>[
-                const SizedBox(height: 12),
-                PikoBanner(
-                  message: _saveError!,
-                  variant: PikoBannerVariant.danger,
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(width: 28),
-        // Right live Profile preview card
-        SizedBox(
-          width: 280,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                'Profile preview',
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 10),
-              PikoProfilePreview(
-                profile: previewProfile,
-                presenceStatus: settings.presenceStatus,
-                avatarImageProvider: _avatarRemoved
-                    ? null
-                    : (_avatarFile == null
-                          ? null
-                          : FileImage(File(_avatarFile!.path))),
-                bannerImageProvider: _bannerRemoved
-                    ? null
-                    : (_bannerFile == null
-                          ? null
-                          : FileImage(File(_bannerFile!.path))),
-                onPickAvatar: () => _pickProfileImage(banner: false),
-                onPickBanner: () => _pickProfileImage(banner: true),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: PikoButton(
-                      label: 'Remove picture',
-                      variant: PikoButtonVariant.ghost,
-                      size: PikoButtonSize.sm,
-                      onPressed: () => setState(() {
-                        _avatarFile = null;
-                        _avatarRemoved = true;
-                      }),
-                    ),
-                  ),
-                  Expanded(
-                    child: PikoButton(
-                      label: 'Remove banner',
-                      variant: PikoButtonVariant.ghost,
-                      size: PikoButtonSize.sm,
-                      onPressed: () => setState(() {
-                        _bannerFile = null;
-                        _bannerRemoved = true;
-                      }),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _buildAccountTab(BuildContext context, YapinProfile? profile) {

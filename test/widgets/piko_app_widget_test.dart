@@ -206,6 +206,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Profile preview'), findsOneWidget);
 
+      final nameplateRow = find.ancestor(
+        of: find.text('Nameplate'),
+        matching: find.byType(PikoSettingTile),
+      );
+      await tester.tap(
+        find.descendant(of: nameplateRow, matching: find.text('Edit')),
+      );
+      await tester.pumpAndSettle();
+      final cosmeticSearch = find.descendant(
+        of: find.widgetWithText(PikoInput, 'Search nameplate options'),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(cosmeticSearch, 'ocean');
+      await tester.pumpAndSettle();
+      expect(find.text('Ocean'), findsOneWidget);
+      expect(find.text('Sakura'), findsNothing);
+      await tester.tap(find.text('Ocean'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('You have unsaved changes'), findsNothing);
+
+      await tester.tap(
+        find.descendant(of: nameplateRow, matching: find.text('Edit')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(cosmeticSearch, 'ocean');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ocean'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(find.text('You have unsaved changes'), findsOneWidget);
+
       // Failed profile save shows inline error banner and never shows Saved!
       demoRepo.failNextUpdate = true;
       final displayNameField = find.widgetWithText(TextField, 'Kari');
