@@ -233,7 +233,8 @@ static GtkWidget* on_create_popup(WebKitWebView* web_view,
 
   close_popup_window(self);
 
-  GtkWidget* popup_webview = webkit_web_view_new_with_related_view(web_view);
+  GtkWidget* popup_webview = GTK_WIDGET(
+      g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", web_view, nullptr));
   configure_webview_settings(WEBKIT_WEB_VIEW(popup_webview));
 
   GtkWidget* popup_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
@@ -281,13 +282,18 @@ static void open_auth_window(AuthWebviewBridge* self,
                              const gchar* title) {
   close_auth_window(self, false);
 
-  WebKitWebContext* context = webkit_web_context_new_ephemeral();
+  WebKitWebsiteDataManager* data_manager =
+      webkit_website_data_manager_new_ephemeral();
   WebKitCookieManager* cookie_manager =
-      webkit_web_context_get_cookie_manager(context);
+      webkit_website_data_manager_get_cookie_manager(data_manager);
   webkit_cookie_manager_set_accept_policy(cookie_manager,
                                           WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
+  WebKitWebContext* context =
+      webkit_web_context_new_with_website_data_manager(data_manager);
+  g_object_unref(data_manager);
 
-  GtkWidget* webview = webkit_web_view_new_with_context(context);
+  GtkWidget* webview = GTK_WIDGET(
+      g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", context, nullptr));
   g_object_unref(context);
   configure_webview_settings(WEBKIT_WEB_VIEW(webview));
 
