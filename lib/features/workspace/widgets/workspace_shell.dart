@@ -679,6 +679,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                               state.hasPermission(sid, 'create_invite'),
                           canOpenServerSettings: state.canOpenServerSettings,
                           eventsEnabledForServer: (sid) => state.isDemo || state.isFeatureFlagEnabled('server_events', serverId: sid),
+                          canChangeServerNickname: (sid) => state.hasPermission(sid, 'change_nickname'),
                           onSelectDms: () => controller.selectServer(null),
                           onSelectDmChannel: (cid) =>
                               controller.selectChannel(cid),

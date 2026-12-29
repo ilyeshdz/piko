@@ -12,11 +12,13 @@ List<PikoMenuEntry> serverMenuActions({
   required bool canInvite,
   required bool canOpenSettings,
   required bool eventsEnabled,
+  required bool canChangeNickname,
   required VoidCallback onInvite,
   required VoidCallback onMarkRead,
   required VoidCallback onToggleMute,
   required VoidCallback onOpenSettings,
   required VoidCallback onEvents,
+  required VoidCallback onChangeNickname,
   required VoidCallback onLeave,
 }) {
   return <PikoMenuEntry>[
@@ -37,6 +39,12 @@ List<PikoMenuEntry> serverMenuActions({
         label: 'Events',
         icon: LucideIcons.calendarDays,
         onTap: onEvents,
+      ),
+    if (canChangeNickname)
+      PikoMenuEntry(
+        label: 'Change nickname',
+        icon: LucideIcons.pencil,
+        onTap: onChangeNickname,
       ),
     PikoMenuEntry(
       label: 'Mark as read',
