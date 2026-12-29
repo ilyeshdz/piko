@@ -10,6 +10,28 @@ abstract final class PikoTheme {
     return _build(brightness, PikoColors.forPreset(preset));
   }
 
+  static ThemeData customized(
+    PikoThemePreset preset, {
+    required Color primaryColor,
+    required String fontFamily,
+  }) {
+    final base = PikoColors.forPreset(preset);
+    final colors = base.copyWith(
+      accent: primaryColor,
+      accentHover: Color.lerp(primaryColor, Colors.white, 0.12)!,
+      accentSoft: primaryColor.withValues(alpha: 0.16),
+    );
+    final theme = _build(
+      preset.isDark ? Brightness.dark : Brightness.light,
+      colors,
+    );
+    if (fontFamily == 'Default') return theme;
+    return theme.copyWith(
+      textTheme: theme.textTheme.apply(fontFamily: fontFamily),
+      primaryTextTheme: theme.primaryTextTheme.apply(fontFamily: fontFamily),
+    );
+  }
+
   static ThemeData dark() => _build(Brightness.dark, PikoColors.oled);
   static ThemeData light() => _build(Brightness.light, PikoColors.light);
 
@@ -34,8 +56,10 @@ abstract final class PikoTheme {
         filled: true,
         fillColor: colors.composerBg,
         hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(PikoRadii.md),
           borderSide: BorderSide(color: colors.border),

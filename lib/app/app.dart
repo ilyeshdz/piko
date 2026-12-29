@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/settings/settings_controller.dart';
+import '../features/startup/alpha_notice_gate.dart';
 import '../features/workspace/widgets/workspace_shell.dart';
+import '../features/workspace/widgets/message_formatters.dart';
 import 'theme.dart';
 
 class PikoApp extends ConsumerWidget {
@@ -19,10 +21,15 @@ class PikoApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Piko',
       debugShowCheckedModeBanner: false,
-      theme: PikoTheme.forPreset(preset),
-      home: auth.isSignedIn
-          ? const WorkspaceShell()
-          : const LoginScreen(),
+      theme: PikoTheme.customized(
+        preset,
+        primaryColor:
+            parseHexColor(settings.primaryColorHex) ?? const Color(0xFF4E5CF6),
+        fontFamily: settings.fontFamily,
+      ),
+      home: AlphaNoticeGate(
+        child: auth.isSignedIn ? const WorkspaceShell() : const LoginScreen(),
+      ),
     );
   }
 }

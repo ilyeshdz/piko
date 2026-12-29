@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/command.dart';
+import '../../../core/models/emoji.dart';
 import '../../../core/models/media_picker.dart';
 import '../../../core/models/message.dart';
 import '../../../core/models/server.dart';
@@ -80,26 +81,31 @@ class ChatPane extends StatefulWidget {
     String caption,
     String? replyToId,
     void Function(double progress)? onProgress,
-  })? onSendAttachment;
+  })?
+  onSendAttachment;
   final Future<void> Function(
     RecordedVoiceClip clip, {
     String? replyToId,
     void Function(double progress)? onProgress,
-  })? onSendVoiceMessage;
+  })?
+  onSendVoiceMessage;
   final ValueNotifier<int>? voiceShortcutTrigger;
   final Future<List<YapinSticker>> Function() onLoadStickers;
   final Future<List<YapinGif>> Function(String query) onSearchGifs;
-  final Future<void> Function(String content, {String? replyToId}) onSendMessage;
+  final Future<void> Function(String content, {String? replyToId})
+  onSendMessage;
   final Future<void> Function(
     String messageId,
     String channelId,
     String content,
-  ) onEditMessage;
+  )
+  onEditMessage;
   final Future<void> Function(String messageId, String channelId)
-      onDeleteMessage;
+  onDeleteMessage;
   final Future<void> Function(String messageId, String channelId)? onTogglePin;
   final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
-  final Future<void> Function(String messageId, String channelId) onRetryMessage;
+  final Future<void> Function(String messageId, String channelId)
+  onRetryMessage;
   final void Function(String messageId, String channelId) onDiscardMessage;
   final Future<void> Function(String messageId, String emoji) onToggleReaction;
   final VoidCallback onLoadOlder;
@@ -110,7 +116,7 @@ class ChatPane extends StatefulWidget {
   final void Function(String userId, Offset globalPosition) onAuthorTap;
   final ValueChanged<String> onChannelMentionTap;
   final void Function(String channelId, Offset position)?
-      onChannelMentionInfoTap;
+  onChannelMentionInfoTap;
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final ValueChanged<String> onLinkTap;
   final Future<void> Function(String messageId, String customId) onPressButton;
@@ -118,7 +124,8 @@ class ChatPane extends StatefulWidget {
     String messageId,
     String pollId,
     List<String> optionIds,
-  )? onVotePoll;
+  )?
+  onVotePoll;
   final ValueChanged<String>? onDismissEphemeral;
   final ValueChanged<String> onJoinInvite;
   final Future<void> Function({
@@ -126,7 +133,8 @@ class ChatPane extends StatefulWidget {
     required String botId,
     required String commandName,
     required String args,
-  }) onRunCommand;
+  })
+  onRunCommand;
   final VoidCallback onOpenQuickSwitcher;
   final VoidCallback onTyping;
   final VoidCallback onDismissNotice;
@@ -136,7 +144,7 @@ class ChatPane extends StatefulWidget {
 }
 
 class _ChatPaneState extends State<ChatPane> {
-  final _composerController = TextEditingController();
+  final _composerController = _ComposerTextController();
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
   final GlobalKey _plusButtonKey = GlobalKey();
@@ -149,6 +157,7 @@ class _ChatPaneState extends State<ChatPane> {
   DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
   bool _slashDismissed = false;
   int _slashSelectedIndex = 0;
+  int _emojiSelectedIndex = 0;
   String _slashFilterKey = kSlashFilterAll;
   bool _showJumpToLatest = false;
   String? _highlightedMessageId;
@@ -167,15 +176,69 @@ class _ChatPaneState extends State<ChatPane> {
   List<double> _recordingBars = const <double>[];
 
   List<YapinCommand> get _allSlashCommands => <YapinCommand>[
-        ...builtInSlashCommands,
-        ...widget.state.activeServerCommands,
-      ];
+    ...builtInSlashCommands,
+    ...widget.state.activeServerCommands,
+  ];
 
   bool get _isSlashMenuVisible {
     if (_editingMessage != null || _slashDismissed) return false;
     final text = _composerController.text;
     if (!text.startsWith('/')) return false;
     return !text.contains(' ') && !text.contains('\n');
+  }
+
+  bool get _canSendInActiveChannel {
+    final channel = widget.state.activeChannel;
+    if (channel == null || !channel.isTextLike || channel.readOnly)
+      return false;
+    final serverId = channel.serverId;
+    return serverId == null ||
+        widget.state.hasPermission(serverId, 'send_messages');
+  }
+
+  String? get _emojiQuery {
+    if (_editingMessage != null || _slashDismissed) return null;
+    final value = _composerController.text;
+    final caret = _composerController.selection.extentOffset;
+    if (caret < 0 || caret > value.length) return null;
+    final beforeCaret = value.substring(0, caret);
+    final match = RegExp(r'(?:^|\s):([\w+-]*)$').firstMatch(beforeCaret);
+    return match?.group(1);
+  }
+
+  List<_EmojiComposeChoice> get _emojiSuggestions {
+    final query = _emojiQuery;
+    if (query == null) return const [];
+    final normalized = query.toLowerCase();
+    final choices = <_EmojiComposeChoice>[
+      for (final (name, value)
+          in ComposerMediaPickerState.emojiAutocompleteCatalog)
+        if (name.contains(normalized) || value.contains(normalized))
+          _EmojiComposeChoice(name: name, value: value),
+      for (final emoji in widget.state.emojisById.values)
+        if (emoji.name.toLowerCase().contains(normalized))
+          _EmojiComposeChoice(name: emoji.name, value: emoji.id, custom: emoji),
+    ];
+    return choices.take(8).toList();
+  }
+
+  void _pickEmojiSuggestion(_EmojiComposeChoice choice) {
+    final value = _composerController.value;
+    final caret = value.selection.extentOffset.clamp(0, value.text.length);
+    final match = RegExp(r':([\w+-]*)$')
+        .firstMatch(value.text.substring(0, caret));
+    if (match == null) return;
+    final start = caret - match.group(0)!.length;
+    final insertion = choice.custom == null
+        ? choice.value
+        : '<:${choice.custom!.name}:${choice.custom!.id}>';
+    final text = value.text.replaceRange(start, caret, insertion);
+    _composerController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: start + insertion.length),
+    );
+    _onComposerChanged(text);
+    _composerFocus.requestFocus();
   }
 
   List<YapinCommand> get _filteredSlashCommands {
@@ -288,6 +351,7 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   Future<void> _pickAttachment() async {
+    if (!_canSendInActiveChannel) return;
     final bridge = widget.mediaBridge;
     if (bridge == null) {
       _showSoon('File picker unavailable on this platform.');
@@ -393,29 +457,26 @@ class _ChatPaneState extends State<ChatPane> {
     final idx = list.indexWhere((m) => m.id == messageId);
     if (idx != -1 && _scrollController.hasClients) {
       final frac = list.length <= 1 ? 0.0 : idx / (list.length - 1);
-      final targetOffset =
-          (_scrollController.position.maxScrollExtent * frac).clamp(
-        0.0,
-        _scrollController.position.maxScrollExtent,
-      );
+      final targetOffset = (_scrollController.position.maxScrollExtent * frac)
+          .clamp(0.0, _scrollController.position.maxScrollExtent);
       _scrollController
           .animateTo(
-        targetOffset,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      )
+            targetOffset,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
           .then((_) {
-        if (!mounted) return;
-        final ctxAfter = _messageKeys[messageId]?.currentContext;
-        if (ctxAfter != null && ctxAfter.mounted) {
-          Scrollable.ensureVisible(
-            ctxAfter,
-            alignment: 0.4,
-            duration: const Duration(milliseconds: 140),
-          );
-        }
-        _highlightMessage(messageId);
-      });
+            if (!mounted) return;
+            final ctxAfter = _messageKeys[messageId]?.currentContext;
+            if (ctxAfter != null && ctxAfter.mounted) {
+              Scrollable.ensureVisible(
+                ctxAfter,
+                alignment: 0.4,
+                duration: const Duration(milliseconds: 140),
+              );
+            }
+            _highlightMessage(messageId);
+          });
     }
   }
 
@@ -447,7 +508,9 @@ class _ChatPaneState extends State<ChatPane> {
     }
     final prevLen = oldWidget.state.activeMessages.length;
     final nextLen = widget.state.activeMessages.length;
-    if (nextLen > prevLen && _scrollController.hasClients && !_showJumpToLatest) {
+    if (nextLen > prevLen &&
+        _scrollController.hasClients &&
+        !_showJumpToLatest) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_scrollController.hasClients) return;
         _scrollController.animateTo(
@@ -517,6 +580,37 @@ class _ChatPaneState extends State<ChatPane> {
           _pickSlashCommand(filtered[safeIdx]);
           return KeyEventResult.handled;
         }
+      }
+    }
+
+    final emojiSuggestions = _emojiSuggestions;
+    if (emojiSuggestions.isNotEmpty) {
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        setState(() => _slashDismissed = true);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+          event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        setState(() {
+          final delta = event.logicalKey == LogicalKeyboardKey.arrowDown
+              ? 1
+              : -1;
+          _emojiSelectedIndex =
+              (_emojiSelectedIndex + delta + emojiSuggestions.length) %
+              emojiSuggestions.length;
+        });
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.tab ||
+          event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+        _pickEmojiSuggestion(
+          emojiSuggestions[_emojiSelectedIndex.clamp(
+            0,
+            emojiSuggestions.length - 1,
+          )],
+        );
+        return KeyEventResult.handled;
       }
     }
 
@@ -614,6 +708,7 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   void _insertPickerText(String value) {
+    if (!_canSendInActiveChannel) return;
     final current = _composerController.value;
     final selection = current.selection.isValid
         ? current.selection
@@ -630,12 +725,14 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   void _sendPickerMedia(String content) {
+    if (!_canSendInActiveChannel) return;
     widget.onSendMessage(content, replyToId: _replyingTo?.id);
     _composerController.clear();
     setState(() => _replyingTo = null);
   }
 
   void _submit() {
+    if (!_canSendInActiveChannel) return;
     final staged = _stagedFile;
     final text = _composerController.text.trim();
     if (staged != null && widget.onSendAttachment != null) {
@@ -656,8 +753,8 @@ class _ChatPaneState extends State<ChatPane> {
             },
           )
           .whenComplete(() {
-        if (mounted) setState(() => _uploadProgress = null);
-      });
+            if (mounted) setState(() => _uploadProgress = null);
+          });
       _composerFocus.requestFocus();
       return;
     }
@@ -678,7 +775,8 @@ class _ChatPaneState extends State<ChatPane> {
       widget.onEditMessage(editing.id, editing.channelId, text);
     } else if (text.startsWith('/')) {
       final withoutSlash = text.substring(1);
-      final match = RegExp(r'^(\S+)(?:\s+([\s\S]*))?$').firstMatch(withoutSlash);
+      final match = RegExp(r'^(\S+)(?:\s+([\s\S]*))?$')
+          .firstMatch(withoutSlash);
       final cmdName = match?.group(1) ?? '';
       final cmdArgs = (match?.group(2) ?? '').trim();
       final builtIn = resolveBuiltInSlashCommand(cmdName, cmdArgs);
@@ -812,7 +910,9 @@ class _ChatPaneState extends State<ChatPane> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Text(
-                                widget.state.profiles[pin.authorId]
+                                widget
+                                        .state
+                                        .profiles[pin.authorId]
                                         ?.effectiveName ??
                                     'Unknown',
                                 style: TextStyle(
@@ -846,10 +946,7 @@ class _ChatPaneState extends State<ChatPane> {
 
   void _showSoon(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 2),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
     );
   }
 
@@ -878,11 +975,17 @@ class _ChatPaneState extends State<ChatPane> {
     final colors = context.pikoColors;
     final state = widget.state;
     final channel = state.activeChannel;
+    _composerController.emojiUrls = <String, String>{
+      for (final emoji in state.emojisById.values)
+        if (YapinMediaUrlBuilder.resolve('emojis', emoji.path) case final url?)
+          emoji.id: url,
+    };
     final allMessages = state.activeMessages;
     final messages = state.filteredActiveMessages;
     final isLoading =
         channel != null && state.loadingChannels.contains(channel.id);
-    final hasMore = channel != null &&
+    final hasMore =
+        channel != null &&
         (state.hasMoreByChannel[channel.id] ?? false) &&
         state.messageSearchQuery.trim().isEmpty;
     final unreadBannerCount = state.activeUnreadBannerCount;
@@ -893,295 +996,291 @@ class _ChatPaneState extends State<ChatPane> {
         children: <Widget>[
           Column(
             children: <Widget>[
-          _ChatHeader(
-            state: state,
-            isFavorite: widget.isFavorite,
-            searchController: _searchController,
-            searchFocusNode: widget.searchFocusNode,
-            onSearchChanged: widget.onSearchChanged,
-            onClearSearch: () {
-              _searchController.clear();
-              widget.onSearchChanged('');
-            },
-            onToggleFavorite: widget.onToggleFavorite,
-            onOpenPins: _openPinsPopover,
-            onToggleMembers: widget.onToggleMembers,
-          ),
-          if (unreadBannerCount > 0)
-            _UnreadBannerBar(
-              count: unreadBannerCount,
-              onMarkAsRead: widget.onDismissUnreadBanner,
-            ),
-          if (state.noticeMessage != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: colors.accentSoft,
-                border: Border(bottom: BorderSide(color: colors.border)),
+              _ChatHeader(
+                state: state,
+                isFavorite: widget.isFavorite,
+                searchController: _searchController,
+                searchFocusNode: widget.searchFocusNode,
+                onSearchChanged: widget.onSearchChanged,
+                onClearSearch: () {
+                  _searchController.clear();
+                  widget.onSearchChanged('');
+                },
+                onToggleFavorite: widget.onToggleFavorite,
+                onOpenPins: _openPinsPopover,
+                onToggleMembers: widget.onToggleMembers,
               ),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.info_outline, size: 15, color: colors.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      state.noticeMessage!,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 12.5,
+              if (unreadBannerCount > 0)
+                _UnreadBannerBar(
+                  count: unreadBannerCount,
+                  onMarkAsRead: widget.onDismissUnreadBanner,
+                ),
+              if (state.noticeMessage != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.accentSoft,
+                    border: Border(bottom: BorderSide(color: colors.border)),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.info_outline, size: 15, color: colors.accent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          state.noticeMessage!,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 12.5,
+                          ),
+                        ),
                       ),
-                    ),
+                      PikoIconButton(
+                        icon: Icons.close,
+                        size: 24,
+                        iconSize: 14,
+                        onPressed: widget.onDismissNotice,
+                      ),
+                    ],
                   ),
-                  PikoIconButton(
-                    icon: Icons.close,
-                    size: 24,
-                    iconSize: 14,
-                    onPressed: widget.onDismissNotice,
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: channel == null
-                ? Center(
-                    child: Text(
-                      'Select a channel to start chatting.',
-                      style: TextStyle(color: colors.textMuted, fontSize: 14),
-                    ),
-                  )
-                : isLoading && messages.isEmpty
+                ),
+              Expanded(
+                child: channel == null
+                    ? Center(
+                        child: Text(
+                          'Select a channel to start chatting.',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 14,
+                          ),
+                        ),
+                      )
+                    : isLoading && messages.isEmpty
                     ? Center(
                         child: CircularProgressIndicator(color: colors.accent),
                       )
                     : messages.isEmpty
-                        ? Center(
-                            child: Text(
-                              state.messageSearchQuery.trim().isNotEmpty
-                                  ? 'No messages matching "${state.messageSearchQuery.trim()}".'
-                                  : 'No messages here yet.',
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                          )
-                        : Stack(
-                            children: <Widget>[
-                              ListView.builder(
-                                controller: _scrollController,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 10),
-                                itemCount: messages.length + (hasMore ? 1 : 0),
-                                itemBuilder: (context, index) {
-                                  if (hasMore && index == 0) {
-                                    return Center(
-                                      child: Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 10),
-                                        child: PikoButton(
-                                          label: isLoading
-                                              ? 'Loading older messages…'
-                                              : 'Load older messages',
-                                          variant: PikoButtonVariant.ghost,
-                                          size: PikoButtonSize.sm,
-                                          onPressed: isLoading
-                                              ? null
-                                              : widget.onLoadOlder,
-                                        ),
-                                      ),
-                                    );
-                                  }
-
-                                  final msgIndex = hasMore ? index - 1 : index;
-                                  final message = messages[msgIndex];
-                                  final prev = msgIndex > 0
-                                      ? messages[msgIndex - 1]
-                                      : null;
-                                  final showDateHeader = prev == null ||
-                                      !_sameDay(
-                                        prev.createdAt,
-                                        message.createdAt,
-                                      );
-                                  final grouped = !showDateHeader &&
-                                      prev.authorId == message.authorId &&
-                                      message.replyToId == null &&
-                                      message.createdAt
-                                              .difference(prev.createdAt)
-                                              .inMinutes <
-                                          5;
-                                  final isNewDivider = showDateHeader &&
-                                      unreadBannerCount > 0 &&
-                                      msgIndex == 0;
-
-                                  final replyTarget = message.replyToId != null
-                                      ? allMessages
-                                          .where(
-                                            (m) => m.id == message.replyToId,
-                                          )
-                                          .firstOrNull
-                                      : null;
-                                  final msgKey = _messageKeys.putIfAbsent(
-                                    message.id,
-                                    () => GlobalKey(),
-                                  );
-
-                                  return KeyedSubtree(
-                                    key: msgKey,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: <Widget>[
-                                        if (showDateHeader)
-                                          _DateDivider(
-                                            date: message.createdAt,
-                                            isNew: isNewDivider,
-                                          ),
-                                        _MessageRow(
-                                          message: message,
-                                          grouped: grouped,
-                                          compact: widget.compactMode,
-                                          isOwn: message.authorId ==
-                                              state.currentUserId,
-                                          isHighlighted:
-                                              _highlightedMessageId ==
-                                                  message.id,
-                                          canManageMessages:
-                                              widget.canManageMessages,
-                                          state: state,
-                                          replyTarget: replyTarget,
-                                          reactions: state.reactionsByMessage[
-                                                  message.id] ??
-                                              const <YapinReaction>[],
-                                          onAuthorTap: (pos) =>
-                                              widget.onAuthorTap(
-                                            message.authorId,
-                                            pos,
-                                          ),
-                                          onUserMentionTap: widget.onAuthorTap,
-                                          onChannelMentionTap:
-                                              widget.onChannelMentionTap,
-                                          onChannelMentionInfoTap:
-                                              widget.onChannelMentionInfoTap,
-                                          onRoleMentionTap:
-                                              widget.onRoleMentionTap,
-                                          onLinkTap: widget.onLinkTap,
-                                          onSaveImage: widget.onSaveImage,
-                                          mediaBridge: widget.mediaBridge,
-                                          onPressButton: widget.onPressButton,
-                                          onVotePoll: widget.onVotePoll,
-                                          onDismissEphemeral:
-                                              widget.onDismissEphemeral,
-                                          onJoinInvite: widget.onJoinInvite,
-                                          onReplyPreviewTap: replyTarget == null
-                                              ? null
-                                              : () => _jumpToMessage(
-                                                    replyTarget.id,
-                                                  ),
-                                          onReply: () => _startReply(message),
-                                          onEdit: () => _startEdit(message),
-                                          onTogglePin:
-                                              widget.onTogglePin == null
-                                                  ? null
-                                                  : () => widget.onTogglePin!(
-                                                        message.id,
-                                                        message.channelId,
-                                                      ),
-                                          onDelete: () =>
-                                              widget.onDeleteMessage(
-                                            message.id,
-                                            message.channelId,
-                                          ),
-                                          onRetry: () => widget.onRetryMessage(
-                                            message.id,
-                                            message.channelId,
-                                          ),
-                                          onDiscard: () =>
-                                              widget.onDiscardMessage(
-                                            message.id,
-                                            message.channelId,
-                                          ),
-                                          onToggleReaction: (emoji) => widget
-                                              .onToggleReaction(
-                                            message.id,
-                                            emoji,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              ),
-                              if (_showJumpToLatest)
-                                Positioned(
-                                  right: 18,
-                                  bottom: 12,
-                                  child: _JumpToLatestPill(
-                                    onTap: _jumpToLatest,
-                                  ),
-                                ),
-                            ],
+                    ? Center(
+                        child: Text(
+                          state.messageSearchQuery.trim().isNotEmpty
+                              ? 'No messages matching "${state.messageSearchQuery.trim()}".'
+                              : 'No messages here yet.',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 13.5,
                           ),
-          ),
-          _TypingBar(
-            users: widget.showTypingIndicators
-                ? state.activeTypingUsers
-                : const <String>[],
-          ),
-          if (channel != null && channel.isTextLike)
-            _Composer(
-              plusButtonKey: _plusButtonKey,
-              controller: _composerController,
-              focusNode: _composerFocus,
-              placeholder: _editingMessage != null
-                  ? 'Edit message...'
-                  : 'Message ${channel.isDm ? '' : '#'}${channel.resolveTitle(state.currentUserId, state.profiles)}',
-              replyingTo: _replyingTo,
-              editingMessage: _editingMessage,
-              state: state,
-              slashMenu: _isSlashMenuVisible
-                  ? SlashCommandMenu(
-                      allCommands: _allSlashCommands,
-                      filteredCommands: _filteredSlashCommands,
-                      selectedFilterKey: _slashFilterKey,
-                      selectedIndex: _filteredSlashCommands.isEmpty
-                          ? 0
-                          : _slashSelectedIndex.clamp(
-                              0,
-                              _filteredSlashCommands.length - 1,
+                        ),
+                      )
+                    : Stack(
+                        children: <Widget>[
+                          ListView.builder(
+                            controller: _scrollController,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            itemCount: messages.length + (hasMore ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (hasMore && index == 0) {
+                                return Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: PikoButton(
+                                      label: isLoading
+                                          ? 'Loading older messages…'
+                                          : 'Load older messages',
+                                      variant: PikoButtonVariant.ghost,
+                                      size: PikoButtonSize.sm,
+                                      onPressed: isLoading
+                                          ? null
+                                          : widget.onLoadOlder,
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              final msgIndex = hasMore ? index - 1 : index;
+                              final message = messages[msgIndex];
+                              final prev = msgIndex > 0
+                                  ? messages[msgIndex - 1]
+                                  : null;
+                              final showDateHeader =
+                                  prev == null ||
+                                  !_sameDay(prev.createdAt, message.createdAt);
+                              final grouped =
+                                  !showDateHeader &&
+                                  prev.authorId == message.authorId &&
+                                  message.replyToId == null &&
+                                  message.createdAt
+                                          .difference(prev.createdAt)
+                                          .inMinutes <
+                                      5;
+                              final isNewDivider =
+                                  showDateHeader &&
+                                  unreadBannerCount > 0 &&
+                                  msgIndex == 0;
+
+                              final replyTarget = message.replyToId != null
+                                  ? allMessages
+                                        .where((m) => m.id == message.replyToId)
+                                        .firstOrNull
+                                  : null;
+                              final msgKey = _messageKeys.putIfAbsent(
+                                message.id,
+                                () => GlobalKey(),
+                              );
+
+                              return KeyedSubtree(
+                                key: msgKey,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: <Widget>[
+                                    if (showDateHeader)
+                                      _DateDivider(
+                                        date: message.createdAt,
+                                        isNew: isNewDivider,
+                                      ),
+                                    _MessageRow(
+                                      message: message,
+                                      grouped: grouped,
+                                      compact: widget.compactMode,
+                                      isOwn:
+                                          message.authorId ==
+                                          state.currentUserId,
+                                      isHighlighted:
+                                          _highlightedMessageId == message.id,
+                                      canManageMessages:
+                                          widget.canManageMessages,
+                                      state: state,
+                                      replyTarget: replyTarget,
+                                      reactions:
+                                          state.reactionsByMessage[message
+                                              .id] ??
+                                          const <YapinReaction>[],
+                                      onAuthorTap: (pos) => widget.onAuthorTap(
+                                        message.authorId,
+                                        pos,
+                                      ),
+                                      onUserMentionTap: widget.onAuthorTap,
+                                      onChannelMentionTap:
+                                          widget.onChannelMentionTap,
+                                      onChannelMentionInfoTap:
+                                          widget.onChannelMentionInfoTap,
+                                      onRoleMentionTap: widget.onRoleMentionTap,
+                                      onLinkTap: widget.onLinkTap,
+                                      onSaveImage: widget.onSaveImage,
+                                      mediaBridge: widget.mediaBridge,
+                                      onPressButton: widget.onPressButton,
+                                      onVotePoll: widget.onVotePoll,
+                                      onDismissEphemeral:
+                                          widget.onDismissEphemeral,
+                                      onJoinInvite: widget.onJoinInvite,
+                                      onReplyPreviewTap: replyTarget == null
+                                          ? null
+                                          : () =>
+                                                _jumpToMessage(replyTarget.id),
+                                      onReply: () => _startReply(message),
+                                      onEdit: () => _startEdit(message),
+                                      onTogglePin: widget.onTogglePin == null
+                                          ? null
+                                          : () => widget.onTogglePin!(
+                                              message.id,
+                                              message.channelId,
+                                            ),
+                                      onDelete: () => widget.onDeleteMessage(
+                                        message.id,
+                                        message.channelId,
+                                      ),
+                                      onRetry: () => widget.onRetryMessage(
+                                        message.id,
+                                        message.channelId,
+                                      ),
+                                      onDiscard: () => widget.onDiscardMessage(
+                                        message.id,
+                                        message.channelId,
+                                      ),
+                                      onToggleReaction: (emoji) => widget
+                                          .onToggleReaction(message.id, emoji),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                          if (_showJumpToLatest)
+                            Positioned(
+                              right: 18,
+                              bottom: 12,
+                              child: _JumpToLatestPill(onTap: _jumpToLatest),
                             ),
-                      onSelectFilter: (key) => setState(() {
-                        _slashFilterKey = key;
-                        _slashSelectedIndex = 0;
-                      }),
-                      onHoverIndex: (idx) =>
-                          setState(() => _slashSelectedIndex = idx),
-                      onPickCommand: _pickSlashCommand,
-                    )
-                  : null,
-              onOpenPlusMenu: _openComposerPlusMenu,
-              onChanged: _onComposerChanged,
-              onCancelContext: () {
-                setState(() {
-                  _replyingTo = null;
-                  _editingMessage = null;
-                  _composerController.clear();
-                });
-              },
-              onSubmit: _submit,
-              stagedFile: _stagedFile,
-              uploadProgress: _uploadProgress,
-              onRemoveStagedFile: () => setState(() => _stagedFile = null),
-              isRecordingVoice: _isRecordingVoice,
-              recordingSecs: _recordingSecs,
-              recordingBars: _recordingBars,
-              onStartVoice:
-                  widget.mediaBridge != null ? _startVoiceRecording : null,
-              onCancelVoice: _cancelVoiceRecording,
-              onSendVoice: _stopAndSendVoice,
-              onOpenMediaPicker: _openMediaPicker,
-            ),
-        ],
-      ),
+                        ],
+                      ),
+              ),
+              _TypingBar(
+                users: widget.showTypingIndicators
+                    ? state.activeTypingUsers
+                    : const <String>[],
+              ),
+              if (channel != null && channel.isTextLike)
+                _Composer(
+                  plusButtonKey: _plusButtonKey,
+                  controller: _composerController,
+                  focusNode: _composerFocus,
+                  placeholder: _editingMessage != null
+                      ? 'Edit message...'
+                      : 'Message ${channel.isDm ? '' : '#'}${channel.resolveTitle(state.currentUserId, state.profiles)}',
+                  replyingTo: _replyingTo,
+                  editingMessage: _editingMessage,
+                  state: state,
+                  canSend: _canSendInActiveChannel,
+                  slashMenu: _isSlashMenuVisible
+                      ? SlashCommandMenu(
+                          allCommands: _allSlashCommands,
+                          filteredCommands: _filteredSlashCommands,
+                          selectedFilterKey: _slashFilterKey,
+                          selectedIndex: _filteredSlashCommands.isEmpty
+                              ? 0
+                              : _slashSelectedIndex.clamp(
+                                  0,
+                                  _filteredSlashCommands.length - 1,
+                                ),
+                          onSelectFilter: (key) => setState(() {
+                            _slashFilterKey = key;
+                            _slashSelectedIndex = 0;
+                          }),
+                          onHoverIndex: (idx) =>
+                              setState(() => _slashSelectedIndex = idx),
+                          onPickCommand: _pickSlashCommand,
+                        )
+                      : null,
+                  emojiSuggestions: _emojiSuggestions,
+                  onPickEmojiSuggestion: _pickEmojiSuggestion,
+                  onOpenPlusMenu: _openComposerPlusMenu,
+                  onChanged: _onComposerChanged,
+                  onCancelContext: () {
+                    setState(() {
+                      _replyingTo = null;
+                      _editingMessage = null;
+                      _composerController.clear();
+                    });
+                  },
+                  onSubmit: _submit,
+                  stagedFile: _stagedFile,
+                  uploadProgress: _uploadProgress,
+                  onRemoveStagedFile: () => setState(() => _stagedFile = null),
+                  isRecordingVoice: _isRecordingVoice,
+                  recordingSecs: _recordingSecs,
+                  recordingBars: _recordingBars,
+                  onStartVoice: widget.mediaBridge != null
+                      ? _startVoiceRecording
+                      : null,
+                  onCancelVoice: _cancelVoiceRecording,
+                  onSendVoice: _stopAndSendVoice,
+                  onOpenMediaPicker: _openMediaPicker,
+                ),
+            ],
+          ),
           if (_isDragOver && channel != null && channel.isTextLike)
             Positioned.fill(
               child: IgnorePointer(
@@ -1198,10 +1297,7 @@ class _ChatPaneState extends State<ChatPane> {
                       decoration: BoxDecoration(
                         color: colors.surfaceElevated,
                         borderRadius: BorderRadius.circular(PikoRadii.xl),
-                        border: Border.all(
-                          color: colors.accent,
-                          width: 2,
-                        ),
+                        border: Border.all(color: colors.accent, width: 2),
                       ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -1318,10 +1414,7 @@ class _ChatHeader extends StatelessWidget {
             Expanded(
               child: Text(
                 topic,
-                style: TextStyle(
-                  color: colors.textMuted,
-                  fontSize: 12.5,
-                ),
+                style: TextStyle(color: colors.textMuted, fontSize: 12.5),
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),
@@ -1338,8 +1431,8 @@ class _ChatHeader extends StatelessWidget {
               iconSize: 17,
               onPressed: () {
                 final box = pinCtx.findRenderObject() as RenderBox?;
-                final pos = box?.localToGlobal(Offset.zero) ??
-                    const Offset(800, 80);
+                final pos =
+                    box?.localToGlobal(Offset.zero) ?? const Offset(800, 80);
                 onOpenPins(pos);
               },
             ),
@@ -1390,8 +1483,10 @@ class _ChatHeader extends StatelessWidget {
                   size: 15,
                   color: colors.textMuted,
                 ),
-                prefixIconConstraints:
-                    const BoxConstraints(minWidth: 30, minHeight: 30),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 30,
+                  minHeight: 30,
+                ),
                 suffixIcon: state.messageSearchQuery.isNotEmpty
                     ? InkWell(
                         onTap: onClearSearch,
@@ -1402,8 +1497,10 @@ class _ChatHeader extends StatelessWidget {
                         ),
                       )
                     : null,
-                suffixIconConstraints:
-                    const BoxConstraints(minWidth: 26, minHeight: 26),
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 26,
+                  minHeight: 26,
+                ),
               ),
             ),
           ),
@@ -1426,10 +1523,7 @@ class _ChatHeader extends StatelessWidget {
 }
 
 class _UnreadBannerBar extends StatelessWidget {
-  const _UnreadBannerBar({
-    required this.count,
-    required this.onMarkAsRead,
-  });
+  const _UnreadBannerBar({required this.count, required this.onMarkAsRead});
 
   final int count;
   final VoidCallback onMarkAsRead;
@@ -1481,10 +1575,7 @@ class _UnreadBannerBar extends StatelessWidget {
 }
 
 class _DateDivider extends StatelessWidget {
-  const _DateDivider({
-    required this.date,
-    this.isNew = false,
-  });
+  const _DateDivider({required this.date, this.isNew = false});
 
   final DateTime date;
   final bool isNew;
@@ -1557,10 +1648,8 @@ class _PendingAttachmentCard extends StatelessWidget {
                   cacheWidth: 156,
                   cacheHeight: 156,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => _iconTile(
-                    colors,
-                    Icons.image_outlined,
-                  ),
+                  errorBuilder: (_, _, _) =>
+                      _iconTile(colors, Icons.image_outlined),
                 ),
               )
             else
@@ -1594,10 +1683,7 @@ class _PendingAttachmentCard extends StatelessWidget {
                       progress >= 1
                           ? status
                           : '$status · ${(progress * 100).round()}%',
-                      style: TextStyle(
-                        color: colors.textMuted,
-                        fontSize: 11,
-                      ),
+                      style: TextStyle(color: colors.textMuted, fontSize: 11),
                     ),
                   ),
                   const SizedBox(height: 7),
@@ -1678,7 +1764,7 @@ class _MessageRow extends StatefulWidget {
   final void Function(String userId, Offset position) onUserMentionTap;
   final ValueChanged<String> onChannelMentionTap;
   final void Function(String channelId, Offset position)?
-      onChannelMentionInfoTap;
+  onChannelMentionInfoTap;
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final ValueChanged<String> onLinkTap;
   final Future<void> Function(String url, {String? suggestedName})? onSaveImage;
@@ -1688,7 +1774,8 @@ class _MessageRow extends StatefulWidget {
     String messageId,
     String pollId,
     List<String> optionIds,
-  )? onVotePoll;
+  )?
+  onVotePoll;
   final ValueChanged<String>? onDismissEphemeral;
   final ValueChanged<String> onJoinInvite;
   final VoidCallback? onReplyPreviewTap;
@@ -1711,7 +1798,8 @@ class _MessageRowState extends State<_MessageRow> {
     final msg = widget.message;
     if (msg.sendStatus != MessageSendStatus.sent) return;
     final canDelete = widget.isOwn || widget.canManageMessages;
-    final canPin = widget.onTogglePin != null &&
+    final canPin =
+        widget.onTogglePin != null &&
         (widget.canManageMessages || widget.state.activeChannel?.isDm == true);
     showPikoPopoverMenu(
       context: context,
@@ -1788,7 +1876,7 @@ class _MessageRowState extends State<_MessageRow> {
     final avatarTint = parseHexColor(author?.accentColor) ?? colors.accent;
     final avatarUrl = webhook != null
         ? (webhook.avatarUrl ??
-            YapinMediaUrlBuilder.resolve('avatars', webhook.avatarPath))
+              YapinMediaUrlBuilder.resolve('avatars', webhook.avatarPath))
         : YapinMediaUrlBuilder.resolve('avatars', author?.avatarPath);
     final isBot = webhook != null || (author?.badges.contains('bot') ?? false);
     final timeStr = formatMessageTimestamp(msg.createdAt);
@@ -1850,7 +1938,7 @@ class _MessageRowState extends State<_MessageRow> {
     final poll = widget.state.pollsByMessageId[msg.id];
     final ephemeralReplies =
         widget.state.ephemeralRepliesByMessage[msg.id] ??
-            const <YapinInteractionReply>[];
+        const <YapinInteractionReply>[];
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -1865,15 +1953,17 @@ class _MessageRowState extends State<_MessageRow> {
               duration: const Duration(milliseconds: 220),
               padding: EdgeInsets.fromLTRB(
                 16,
-                widget.grouped ? (widget.compact ? 1 : 2) : (widget.compact ? 5 : 9),
+                widget.grouped
+                    ? (widget.compact ? 1 : 2)
+                    : (widget.compact ? 5 : 9),
                 16,
                 widget.compact ? 1 : 2,
               ),
               color: widget.isHighlighted
                   ? colors.accent.withValues(alpha: 0.16)
                   : _hovered
-                      ? colors.hoverBg.withValues(alpha: 0.72)
-                      : Colors.transparent,
+                  ? colors.hoverBg.withValues(alpha: 0.72)
+                  : Colors.transparent,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -1883,394 +1973,418 @@ class _MessageRowState extends State<_MessageRow> {
                       state: widget.state,
                       onTap: widget.onReplyPreviewTap,
                     ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    SizedBox(
-                      width: 36,
-                      child: widget.grouped
-                          ? const SizedBox.shrink()
-                          : GestureDetector(
-                              onTapDown: (d) =>
-                                  widget.onAuthorTap(d.globalPosition),
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                child: PikoAvatar(
-                                  initials:
-                                      webhook?.initials ?? author?.initials ?? '?',
-                                  imageUrl: avatarUrl,
-                                  radius: 17,
-                                  tint: avatarTint,
-                                  decoration: author?.avatarDeco,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      SizedBox(
+                        width: 36,
+                        child: widget.grouped
+                            ? const SizedBox.shrink()
+                            : GestureDetector(
+                                onTapDown: (d) =>
+                                    widget.onAuthorTap(d.globalPosition),
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: PikoAvatar(
+                                    initials:
+                                        webhook?.initials ??
+                                        author?.initials ??
+                                        '?',
+                                    imageUrl: avatarUrl,
+                                    radius: 17,
+                                    tint: avatarTint,
+                                    decoration: author?.avatarDeco,
+                                  ),
                                 ),
                               ),
-                            ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          if (!widget.grouped)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 1),
-                              child: Row(
-                                children: <Widget>[
-                                  GestureDetector(
-                                    onTapDown: (d) =>
-                                        widget.onAuthorTap(d.globalPosition),
-                                    child: MouseRegion(
-                                      cursor: SystemMouseCursors.click,
-                                      child: PikoStyledName(
-                                        text: authorName,
-                                        nameStyle: author?.nameStyle,
-                                        fallbackColor: nameColor,
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                        hoverUnderline: true,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            if (!widget.grouped)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 1),
+                                child: Row(
+                                  children: <Widget>[
+                                    GestureDetector(
+                                      onTapDown: (d) =>
+                                          widget.onAuthorTap(d.globalPosition),
+                                      child: MouseRegion(
+                                        cursor: SystemMouseCursors.click,
+                                        child: PikoStyledName(
+                                          text: authorName,
+                                          nameStyle: author?.nameStyle,
+                                          fallbackColor: nameColor,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                          hoverUnderline: true,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  if (isBot) ...<Widget>[
-                                    const SizedBox(width: 5),
-                                    const PikoBotBadge(),
-                                  ],
-                                  const SizedBox(width: 7),
-                                  Text(
-                                    timeStr,
-                                    style: TextStyle(
-                                      color: colors.textMuted,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  if (msg.sendStatus ==
-                                      MessageSendStatus.sending) ...<Widget>[
+                                    if (isBot) ...<Widget>[
+                                      const SizedBox(width: 5),
+                                      const PikoBotBadge(),
+                                    ],
                                     const SizedBox(width: 7),
                                     Text(
-                                      msg.localAttachmentPath != null
-                                          ? 'Uploading…'
-                                          : 'Sending…',
+                                      timeStr,
                                       style: TextStyle(
                                         color: colors.textMuted,
                                         fontSize: 11,
-                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    ),
+                                    if (msg.sendStatus ==
+                                        MessageSendStatus.sending) ...<Widget>[
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        msg.localAttachmentPath != null
+                                            ? 'Uploading…'
+                                            : 'Sending…',
+                                        style: TextStyle(
+                                          color: colors.textMuted,
+                                          fontSize: 11,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            if (msg.content.trim().isNotEmpty)
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: <Widget>[
+                                  PikoRichText(
+                                    text: msg.content,
+                                    profiles: widget.state.profiles,
+                                    channels: widget.state.allChannels,
+                                    roles: serverRoles,
+                                    emojisById: widget.state.emojisById,
+                                    stickersById: widget.state.stickersById,
+                                    baseStyle: baseStyle,
+                                    selectable: true,
+                                    onUserMentionTap: widget.onUserMentionTap,
+                                    onChannelMentionTap:
+                                        widget.onChannelMentionTap,
+                                    onChannelMentionInfoTap:
+                                        widget.onChannelMentionInfoTap,
+                                    onRoleMentionTap: widget.onRoleMentionTap,
+                                    onLinkTap: widget.onLinkTap,
+                                  ),
+                                  if (msg.isEdited)
+                                    Text(
+                                      ' (edited)',
+                                      style: TextStyle(
+                                        color: colors.textMuted,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            for (final embed in msg.embeds)
+                              PikoEmbedCard(
+                                embed: embed,
+                                profiles: widget.state.profiles,
+                                channels: widget.state.allChannels,
+                                roles: serverRoles,
+                                emojisById: widget.state.emojisById,
+                                onLinkTap: widget.onLinkTap,
+                                onUserMentionTap: widget.onUserMentionTap,
+                                onChannelMentionTap: widget.onChannelMentionTap,
+                                onChannelMentionInfoTap:
+                                    widget.onChannelMentionInfoTap,
+                                onRoleMentionTap: widget.onRoleMentionTap,
+                                onSaveImage: widget.onSaveImage,
+                              ),
+                            if (msg.rawComponents.isNotEmpty ||
+                                msg.components.isNotEmpty)
+                              PikoComponentsView(
+                                messageId: msg.id,
+                                rawComponents: msg.rawComponents,
+                                fallbackRows: msg.components,
+                                onPressButton: widget.onPressButton,
+                                onOpenLink: widget.onLinkTap,
+                                profiles: widget.state.profiles,
+                                channels: widget.state.allChannels,
+                                roles: serverRoles,
+                                emojisById: widget.state.emojisById,
+                                onUserMentionTap: widget.onUserMentionTap,
+                                onChannelMentionTap: widget.onChannelMentionTap,
+                                onChannelMentionInfoTap:
+                                    widget.onChannelMentionInfoTap,
+                                onRoleMentionTap: widget.onRoleMentionTap,
+                                onSaveImage: widget.onSaveImage,
+                              ),
+                            if (poll != null)
+                              PikoPollCard(
+                                poll: poll,
+                                onVote: (optionIds) {
+                                  widget.onVotePoll?.call(
+                                    msg.id,
+                                    poll.id,
+                                    optionIds,
+                                  );
+                                },
+                              ),
+                            for (final code in inviteCodes)
+                              if (widget.state.inviteCardsByCode[code] != null)
+                                PikoInviteCardView(
+                                  card: widget.state.inviteCardsByCode[code]!,
+                                  onJoin: () => widget.onJoinInvite(code),
+                                ),
+                            if (msg.localAttachmentPath != null &&
+                                msg.sendStatus == MessageSendStatus.sending)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 7),
+                                child: _PendingAttachmentCard(message: msg),
+                              )
+                            else if (msg.hasAttachment)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child:
+                                    msg.isVoiceMessage &&
+                                        widget.mediaBridge != null &&
+                                        YapinMediaUrlBuilder.resolve(
+                                              'attachments',
+                                              msg.attachmentPath,
+                                            ) !=
+                                            null
+                                    ? PikoVoiceMessagePlayer(
+                                        messageId: msg.id,
+                                        audioUrl: YapinMediaUrlBuilder.resolve(
+                                          'attachments',
+                                          msg.attachmentPath,
+                                        )!,
+                                        durationSecs: msg.voiceSecs ?? 1,
+                                        waveform: msg.voiceWave,
+                                        suggestedName: msg.attachmentName,
+                                        bridge: widget.mediaBridge!,
+                                        onSaveAudio: widget.onSaveImage,
+                                      )
+                                    : msg.isImageAttachment &&
+                                          YapinMediaUrlBuilder.resolve(
+                                                'attachments',
+                                                msg.attachmentPath,
+                                              ) !=
+                                              null
+                                    ? PikoImagePreview(
+                                        imageUrl: YapinMediaUrlBuilder.resolve(
+                                          'attachments',
+                                          msg.attachmentPath,
+                                        )!,
+                                        suggestedName: msg.attachmentName,
+                                        onSaveImage: widget.onSaveImage,
+                                        onOpenLink: widget.onLinkTap,
+                                      )
+                                    : PikoFileAttachmentCard(
+                                        name:
+                                            msg.attachmentName ??
+                                            msg.attachmentPath!.split('/').last,
+                                        url: YapinMediaUrlBuilder.resolve(
+                                          'attachments',
+                                          msg.attachmentPath,
+                                        ),
+                                        sizeBytes: msg.attachmentSize,
+                                        onSave: widget.onSaveImage,
+                                        onOpenLink: widget.onLinkTap,
+                                      ),
+                              ),
+                            for (final reply in ephemeralReplies)
+                              PikoEphemeralReplyCard(
+                                reply: reply,
+                                onDismiss: () =>
+                                    widget.onDismissEphemeral?.call(msg.id),
+                                onPressButton: widget.onPressButton,
+                                onOpenLink: widget.onLinkTap,
+                                profiles: widget.state.profiles,
+                                channels: widget.state.allChannels,
+                                roles: serverRoles,
+                                emojisById: widget.state.emojisById,
+                                onUserMentionTap: widget.onUserMentionTap,
+                                onChannelMentionTap: widget.onChannelMentionTap,
+                                onChannelMentionInfoTap:
+                                    widget.onChannelMentionInfoTap,
+                                onRoleMentionTap: widget.onRoleMentionTap,
+                                onSaveImage: widget.onSaveImage,
+                              ),
+                            if (msg.sendStatus == MessageSendStatus.failed)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Row(
+                                  children: <Widget>[
+                                    Text(
+                                      msg.errorMessage ?? 'Failed to send',
+                                      style: TextStyle(
+                                        color: colors.danger,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    PikoButton(
+                                      label: 'Retry',
+                                      variant: PikoButtonVariant.ghost,
+                                      size: PikoButtonSize.sm,
+                                      onPressed: widget.onRetry,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    PikoButton(
+                                      label: 'Discard',
+                                      variant: PikoButtonVariant.ghost,
+                                      size: PikoButtonSize.sm,
+                                      onPressed: widget.onDiscard,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (groupedReactions.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 5,
+                                  bottom: 2,
+                                ),
+                                child: Wrap(
+                                  spacing: 5,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: <Widget>[
+                                    ...groupedReactions.entries.map((entry) {
+                                      final mine = entry.value.any(
+                                        (r) =>
+                                            r.userId ==
+                                            widget.state.currentUserId,
+                                      );
+                                      return InkWell(
+                                        borderRadius: BorderRadius.circular(7),
+                                        onTap: () =>
+                                            widget.onToggleReaction(entry.key),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: mine
+                                                ? colors.accentSoft
+                                                : colors.composerBg,
+                                            borderRadius: BorderRadius.circular(
+                                              7,
+                                            ),
+                                            border: Border.all(
+                                              color: mine
+                                                  ? colors.accent
+                                                  : colors.border,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: <Widget>[
+                                              PikoRichText(
+                                                text: entry.key,
+                                                emojisById: widget.state.emojisById,
+                                                baseStyle: TextStyle(
+                                                  color: colors.textPrimary,
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                '${entry.value.length}',
+                                                style: TextStyle(
+                                                  color: colors.textPrimary,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(7),
+                                      onTap: () =>
+                                          widget.onToggleReaction('👍'),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(3),
+                                        child: Icon(
+                                          Icons.add_reaction_outlined,
+                                          size: 16,
+                                          color: colors.textMuted,
+                                        ),
                                       ),
                                     ),
                                   ],
-                                ],
-                              ),
-                            ),
-                          if (msg.content.trim().isNotEmpty)
-                            Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: <Widget>[
-                                PikoRichText(
-                                  text: msg.content,
-                                  profiles: widget.state.profiles,
-                                  channels: widget.state.allChannels,
-                                  roles: serverRoles,
-                                  emojisById: widget.state.emojisById,
-                                  stickersById: widget.state.stickersById,
-                                  baseStyle: baseStyle,
-                                  selectable: true,
-                                  onUserMentionTap: widget.onUserMentionTap,
-                                  onChannelMentionTap:
-                                      widget.onChannelMentionTap,
-                                  onChannelMentionInfoTap:
-                                      widget.onChannelMentionInfoTap,
-                                  onRoleMentionTap: widget.onRoleMentionTap,
-                                  onLinkTap: widget.onLinkTap,
                                 ),
-                                if (msg.isEdited)
-                                  Text(
-                                    ' (edited)',
-                                    style: TextStyle(
-                                      color: colors.textMuted,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          for (final embed in msg.embeds)
-                            PikoEmbedCard(
-                              embed: embed,
-                              profiles: widget.state.profiles,
-                              channels: widget.state.allChannels,
-                              roles: serverRoles,
-                              emojisById: widget.state.emojisById,
-                              onLinkTap: widget.onLinkTap,
-                              onUserMentionTap: widget.onUserMentionTap,
-                              onChannelMentionTap: widget.onChannelMentionTap,
-                              onChannelMentionInfoTap:
-                                  widget.onChannelMentionInfoTap,
-                              onRoleMentionTap: widget.onRoleMentionTap,
-                              onSaveImage: widget.onSaveImage,
-                            ),
-                          if (msg.rawComponents.isNotEmpty ||
-                              msg.components.isNotEmpty)
-                            PikoComponentsView(
-                              messageId: msg.id,
-                              rawComponents: msg.rawComponents,
-                              fallbackRows: msg.components,
-                              onPressButton: widget.onPressButton,
-                              onOpenLink: widget.onLinkTap,
-                              profiles: widget.state.profiles,
-                              channels: widget.state.allChannels,
-                              roles: serverRoles,
-                              emojisById: widget.state.emojisById,
-                              onUserMentionTap: widget.onUserMentionTap,
-                              onChannelMentionTap: widget.onChannelMentionTap,
-                              onChannelMentionInfoTap:
-                                  widget.onChannelMentionInfoTap,
-                              onRoleMentionTap: widget.onRoleMentionTap,
-                              onSaveImage: widget.onSaveImage,
-                            ),
-                          if (poll != null)
-                            PikoPollCard(
-                              poll: poll,
-                              onVote: (optionIds) {
-                                widget.onVotePoll?.call(
-                                  msg.id,
-                                  poll.id,
-                                  optionIds,
-                                );
-                              },
-                            ),
-                          for (final code in inviteCodes)
-                            if (widget.state.inviteCardsByCode[code] != null)
-                              PikoInviteCardView(
-                                card: widget.state.inviteCardsByCode[code]!,
-                                onJoin: () => widget.onJoinInvite(code),
                               ),
-                          if (msg.localAttachmentPath != null &&
-                              msg.sendStatus == MessageSendStatus.sending)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 7),
-                              child: _PendingAttachmentCard(message: msg),
-                            )
-                          else if (msg.hasAttachment)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: msg.isVoiceMessage &&
-                                      widget.mediaBridge != null &&
-                                      YapinMediaUrlBuilder.resolve(
-                                            'attachments',
-                                            msg.attachmentPath,
-                                          ) !=
-                                          null
-                                  ? PikoVoiceMessagePlayer(
-                                      messageId: msg.id,
-                                      audioUrl: YapinMediaUrlBuilder.resolve(
-                                        'attachments',
-                                        msg.attachmentPath,
-                                      )!,
-                                      durationSecs: msg.voiceSecs ?? 1,
-                                      waveform: msg.voiceWave,
-                                      suggestedName: msg.attachmentName,
-                                      bridge: widget.mediaBridge!,
-                                      onSaveAudio: widget.onSaveImage,
-                                    )
-                                  : msg.isImageAttachment &&
-                                      YapinMediaUrlBuilder.resolve(
-                                            'attachments',
-                                            msg.attachmentPath,
-                                          ) !=
-                                          null
-                                      ? PikoImagePreview(
-                                          imageUrl:
-                                              YapinMediaUrlBuilder.resolve(
-                                            'attachments',
-                                            msg.attachmentPath,
-                                          )!,
-                                          suggestedName: msg.attachmentName,
-                                          onSaveImage: widget.onSaveImage,
-                                          onOpenLink: widget.onLinkTap,
-                                        )
-                                      : PikoFileAttachmentCard(
-                                          name: msg.attachmentName ??
-                                              msg.attachmentPath!
-                                                  .split('/')
-                                                  .last,
-                                          url: YapinMediaUrlBuilder.resolve(
-                                            'attachments',
-                                            msg.attachmentPath,
-                                          ),
-                                          sizeBytes: msg.attachmentSize,
-                                          onSave: widget.onSaveImage,
-                                          onOpenLink: widget.onLinkTap,
-                                        ),
-                            ),
-                          for (final reply in ephemeralReplies)
-                            PikoEphemeralReplyCard(
-                              reply: reply,
-                              onDismiss: () =>
-                                  widget.onDismissEphemeral?.call(msg.id),
-                              onPressButton: widget.onPressButton,
-                              onOpenLink: widget.onLinkTap,
-                              profiles: widget.state.profiles,
-                              channels: widget.state.allChannels,
-                              roles: serverRoles,
-                              emojisById: widget.state.emojisById,
-                              onUserMentionTap: widget.onUserMentionTap,
-                              onChannelMentionTap: widget.onChannelMentionTap,
-                              onChannelMentionInfoTap:
-                                  widget.onChannelMentionInfoTap,
-                              onRoleMentionTap: widget.onRoleMentionTap,
-                              onSaveImage: widget.onSaveImage,
-                            ),
-                          if (msg.sendStatus == MessageSendStatus.failed)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Row(
-                                children: <Widget>[
-                                  Text(
-                                    msg.errorMessage ?? 'Failed to send',
-                                    style: TextStyle(
-                                      color: colors.danger,
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  PikoButton(
-                                    label: 'Retry',
-                                    variant: PikoButtonVariant.ghost,
-                                    size: PikoButtonSize.sm,
-                                    onPressed: widget.onRetry,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  PikoButton(
-                                    label: 'Discard',
-                                    variant: PikoButtonVariant.ghost,
-                                    size: PikoButtonSize.sm,
-                                    onPressed: widget.onDiscard,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (groupedReactions.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 5, bottom: 2),
-                              child: Wrap(
-                                spacing: 5,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: <Widget>[
-                                  ...groupedReactions.entries.map((entry) {
-                                    final mine = entry.value.any(
-                                      (r) =>
-                                          r.userId ==
-                                          widget.state.currentUserId,
-                                    );
-                                    return InkWell(
-                                      borderRadius: BorderRadius.circular(7),
-                                      onTap: () =>
-                                          widget.onToggleReaction(entry.key),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: mine
-                                              ? colors.accentSoft
-                                              : colors.composerBg,
-                                          borderRadius:
-                                              BorderRadius.circular(7),
-                                          border: Border.all(
-                                            color: mine
-                                                ? colors.accent
-                                                : colors.border,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          '${entry.key} ${entry.value.length}',
-                                          style: TextStyle(
-                                            color: colors.textPrimary,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }),
-                                  InkWell(
-                                    borderRadius: BorderRadius.circular(7),
-                                    onTap: () => widget.onToggleReaction('👍'),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(3),
-                                      child: Icon(
-                                        Icons.add_reaction_outlined,
-                                        size: 16,
-                                        color: colors.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          if (_hovered && msg.sendStatus == MessageSendStatus.sent)
-            Positioned(
-              right: 16,
-              top: -10,
-              child: PikoPopoverSurface(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    for (final emoji in _quickEmojis.take(3))
-                      PikoTooltip(
-                        label: 'React $emoji',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(5),
-                          onTap: () => widget.onToggleReaction(emoji),
-                          child: Padding(
-                            padding: const EdgeInsets.all(5),
-                            child: Text(
-                              emoji,
-                              style: const TextStyle(fontSize: 13),
+            if (_hovered && msg.sendStatus == MessageSendStatus.sent)
+              Positioned(
+                right: 16,
+                top: -10,
+                child: PikoPopoverSurface(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      for (final emoji in _quickEmojis.take(3))
+                        PikoTooltip(
+                          label: 'React $emoji',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(5),
+                            onTap: () => widget.onToggleReaction(emoji),
+                            child: Padding(
+                              padding: const EdgeInsets.all(5),
+                              child: Text(
+                                emoji,
+                                style: const TextStyle(fontSize: 13),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    PikoIconButton(
-                      icon: Icons.reply_rounded,
-                      tooltip: 'Reply',
-                      size: 26,
-                      iconSize: 15,
-                      onPressed: widget.onReply,
-                    ),
-                    if (widget.isOwn) ...<Widget>[
                       PikoIconButton(
-                        icon: Icons.edit_outlined,
-                        tooltip: 'Edit',
+                        icon: Icons.reply_rounded,
+                        tooltip: 'Reply',
                         size: 26,
                         iconSize: 15,
-                        onPressed: widget.onEdit,
+                        onPressed: widget.onReply,
                       ),
-                      PikoIconButton(
-                        icon: Icons.delete_outline,
-                        tooltip: 'Delete',
-                        danger: true,
-                        size: 26,
-                        iconSize: 15,
-                        onPressed: widget.onDelete,
-                      ),
+                      if (widget.isOwn) ...<Widget>[
+                        PikoIconButton(
+                          icon: Icons.edit_outlined,
+                          tooltip: 'Edit',
+                          size: 26,
+                          iconSize: 15,
+                          onPressed: widget.onEdit,
+                        ),
+                        PikoIconButton(
+                          icon: Icons.delete_outline,
+                          tooltip: 'Delete',
+                          danger: true,
+                          size: 26,
+                          iconSize: 15,
+                          onPressed: widget.onDelete,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -2333,11 +2447,7 @@ class _JumpToLatestPillState extends State<_JumpToLatestPill> {
 }
 
 class _ReplyPreview extends StatefulWidget {
-  const _ReplyPreview({
-    required this.target,
-    required this.state,
-    this.onTap,
-  });
+  const _ReplyPreview({required this.target, required this.state, this.onTap});
 
   final YapinMessage target;
   final WorkspaceState state;
@@ -2462,6 +2572,145 @@ class _TypingBar extends StatelessWidget {
   }
 }
 
+class _ComposerTextController extends TextEditingController {
+  Map<String, String> emojiUrls = const <String, String>{};
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final matches = RegExp(r'<:([^:>]+):([0-9a-fA-F-]{36})>').allMatches(text);
+    if (matches.isEmpty) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    final children = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in matches) {
+      if (match.start > cursor)
+        children.add(TextSpan(text: text.substring(cursor, match.start)));
+      final url = emojiUrls[match.group(2)];
+      if (url == null) {
+        children.add(TextSpan(text: match.group(0)));
+      } else {
+        children.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: Image.network(
+                url,
+                width: 19,
+                height: 19,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    Text(':${match.group(1)}:', style: style),
+              ),
+            ),
+          ),
+        );
+      }
+      cursor = match.end;
+    }
+    if (cursor < text.length)
+      children.add(TextSpan(text: text.substring(cursor)));
+    return TextSpan(style: style, children: children);
+  }
+}
+
+class _EmojiAutocompleteMenu extends StatelessWidget {
+  const _EmojiAutocompleteMenu({required this.emojis, required this.onPick});
+
+  final List<_EmojiComposeChoice> emojis;
+  final ValueChanged<_EmojiComposeChoice> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        border: Border.all(color: colors.borderStrong),
+        borderRadius: BorderRadius.circular(PikoRadii.md),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x44000000),
+            blurRadius: 16,
+            offset: Offset(0, -3),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (final emoji in emojis)
+            InkWell(
+              borderRadius: BorderRadius.circular(7),
+              onTap: () => onPick(emoji),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  children: <Widget>[
+                    emoji.custom == null
+                        ? Text(
+                            emoji.value,
+                            style: const TextStyle(fontSize: 21),
+                          )
+                        : _emojiImage(emoji.custom!, colors),
+                    const SizedBox(width: 9),
+                    Text(
+                      emoji.custom == null
+                          ? ':${emoji.name}:'
+                          : ':${emoji.name}:',
+                      style: TextStyle(color: colors.textPrimary, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmojiComposeChoice {
+  const _EmojiComposeChoice({
+    required this.name,
+    required this.value,
+    this.custom,
+  });
+
+  final String name;
+  final String value;
+  final YapinEmoji? custom;
+}
+
+Widget _emojiImage(YapinEmoji emoji, PikoColors colors) {
+  final url = YapinMediaUrlBuilder.resolve('emojis', emoji.path);
+  if (url == null) {
+    return Icon(
+      Icons.emoji_emotions_outlined,
+      size: 20,
+      color: colors.textMuted,
+    );
+  }
+  return Image.network(
+    url,
+    width: 23,
+    height: 23,
+    errorBuilder: (_, _, _) =>
+        Icon(Icons.emoji_emotions_outlined, size: 20, color: colors.textMuted),
+  );
+}
+
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.plusButtonKey,
@@ -2471,11 +2720,14 @@ class _Composer extends StatelessWidget {
     required this.replyingTo,
     required this.editingMessage,
     required this.state,
+    required this.canSend,
     required this.onOpenPlusMenu,
     required this.onChanged,
     required this.onCancelContext,
     required this.onSubmit,
     this.slashMenu,
+    this.emojiSuggestions = const <_EmojiComposeChoice>[],
+    this.onPickEmojiSuggestion,
     this.stagedFile,
     this.uploadProgress,
     this.onRemoveStagedFile,
@@ -2495,7 +2747,10 @@ class _Composer extends StatelessWidget {
   final YapinMessage? replyingTo;
   final YapinMessage? editingMessage;
   final WorkspaceState state;
+  final bool canSend;
   final Widget? slashMenu;
+  final List<_EmojiComposeChoice> emojiSuggestions;
+  final ValueChanged<_EmojiComposeChoice>? onPickEmojiSuggestion;
   final VoidCallback onOpenPlusMenu;
   final ValueChanged<String> onChanged;
   final VoidCallback onCancelContext;
@@ -2533,7 +2788,13 @@ class _Composer extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          ?slashMenu,
+          if (emojiSuggestions.isNotEmpty)
+            _EmojiAutocompleteMenu(
+              emojis: emojiSuggestions,
+              onPick: onPickEmojiSuggestion ?? (_) {},
+            )
+          else
+            ?slashMenu,
           if (uploadProgress != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -2552,8 +2813,9 @@ class _Composer extends StatelessWidget {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: colors.sidebarBg,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(10)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(10),
+                ),
                 border: Border(
                   top: BorderSide(color: colors.border),
                   left: BorderSide(color: colors.border),
@@ -2662,196 +2924,214 @@ class _Composer extends StatelessWidget {
                   ),
                   InkWell(
                     onTap: onCancelContext,
-                    child: Icon(
-                      Icons.close,
-                      size: 15,
-                      color: colors.textMuted,
-                    ),
+                    child: Icon(Icons.close, size: 15, color: colors.textMuted),
                   ),
                 ],
               ),
             ),
-          Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: colors.composerBg,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(hasTopTray ? 0 : 10),
-                bottom: const Radius.circular(10),
+          if (!canSend)
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: colors.composerBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.border),
               ),
-              border: Border.all(
-                color: isRecordingVoice ? colors.danger : colors.border,
+              child: Text(
+                'You do not have permission to send messages in this channel.',
+                style: TextStyle(color: colors.textMuted, fontSize: 12.5),
               ),
-            ),
-            child: isRecordingVoice
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: <Widget>[
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 9,
-                        height: 9,
-                        decoration: BoxDecoration(
-                          color: colors.danger,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _formatSecs(recordingSecs),
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 13,
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: SizedBox(
-                          height: 26,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: <Widget>[
-                              for (final level in recordingBars.take(36))
-                                Container(
-                                  width: 3,
-                                  height: 4 + (level * 20),
-                                  margin: const EdgeInsets.only(left: 2),
-                                  decoration: BoxDecoration(
-                                    color: colors.danger.withValues(alpha: 0.85),
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                            ],
+            )
+          else
+            Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: colors.composerBg,
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(hasTopTray ? 0 : 10),
+                  bottom: const Radius.circular(10),
+                ),
+                border: Border.all(
+                  color: isRecordingVoice ? colors.danger : colors.border,
+                ),
+              ),
+              child: isRecordingVoice
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: colors.danger,
+                            shape: BoxShape.circle,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      PikoIconButton(
-                        icon: Icons.delete_outline_rounded,
-                        tooltip: 'Cancel recording',
-                        danger: true,
-                        size: 32,
-                        iconSize: 18,
-                        onPressed: onCancelVoice,
-                      ),
-                      const SizedBox(width: 4),
-                      PikoIconButton(
-                        icon: Icons.send_rounded,
-                        tooltip: 'Send voice message',
-                        color: colors.accent,
-                        size: 32,
-                        iconSize: 18,
-                        onPressed: onSendVoice,
-                      ),
-                    ],
-                  )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: PikoIconButton(
-                          key: plusButtonKey,
-                          icon: Icons.add_rounded,
-                          tooltip: 'More actions',
-                          size: 32,
-                          iconSize: 20,
-                          onPressed: onOpenPlusMenu,
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: controller,
-                          focusNode: focusNode,
-                          minLines: 1,
-                          maxLines: 5,
-                          onChanged: onChanged,
-                          textAlignVertical: TextAlignVertical.center,
+                        const SizedBox(width: 8),
+                        Text(
+                          _formatSecs(recordingSecs),
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontSize: 14,
-                            height: 1.35,
+                            fontSize: 13,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
                           ),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: placeholder,
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 10,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: SizedBox(
+                            height: 26,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: <Widget>[
+                                for (final level in recordingBars.take(36))
+                                  Container(
+                                    width: 3,
+                                    height: 4 + (level * 20),
+                                    margin: const EdgeInsets.only(left: 2),
+                                    decoration: BoxDecoration(
+                                      color: colors.danger.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                      borderRadius: BorderRadius.circular(2),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                      if (onStartVoice != null && editingMessage == null)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: PikoIconButton(
-                            icon: Icons.mic_none_rounded,
-                            tooltip: 'Record voice message',
-                            shortcuts: const <String>['⌘', '⌥', 'V'],
-                            size: 32,
-                            iconSize: 18,
-                            onPressed: onStartVoice,
-                          ),
-                        ),
-                      if (editingMessage != null)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: PikoIconButton(
-                            icon: Icons.check_rounded,
-                            tooltip: 'Save edit',
-                            color: colors.accent,
-                            size: 32,
-                            iconSize: 18,
-                            onPressed: onSubmit,
-                          ),
-                        )
-                      else ...<Widget>[
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 8),
                         PikoIconButton(
-                          icon: Icons.gif_box_outlined,
-                          tooltip: 'GIFs',
-                          shortcuts: const <String>['⌘', 'G'],
-                          size: 32,
-                          iconSize: 20,
-                          onPressed: () => onOpenMediaPicker(MediaPickerTab.gifs),
-                        ),
-                        PikoIconButton(
-                          icon: Icons.star_outline_rounded,
-                          tooltip: 'Favorites',
-                          shortcuts: const <String>['⌘', '⇧', 'F'],
-                          size: 32,
-                          iconSize: 19,
-                          onPressed: () => onOpenMediaPicker(MediaPickerTab.favorites),
-                        ),
-                        PikoIconButton(
-                          icon: Icons.sticky_note_2_outlined,
-                          tooltip: 'Stickers',
-                          shortcuts: const <String>['⌘', 'S'],
+                          icon: Icons.delete_outline_rounded,
+                          tooltip: 'Cancel recording',
+                          danger: true,
                           size: 32,
                           iconSize: 18,
-                          onPressed: () => onOpenMediaPicker(MediaPickerTab.stickers),
+                          onPressed: onCancelVoice,
                         ),
+                        const SizedBox(width: 4),
                         PikoIconButton(
-                          icon: Icons.emoji_emotions_outlined,
-                          tooltip: 'Emojis',
-                          shortcuts: const <String>['⌘', 'E'],
+                          icon: Icons.send_rounded,
+                          tooltip: 'Send voice message',
+                          color: colors.accent,
                           size: 32,
-                          iconSize: 19,
-                          onPressed: () => onOpenMediaPicker(MediaPickerTab.emojis),
+                          iconSize: 18,
+                          onPressed: onSendVoice,
                         ),
                       ],
-                    ],
-                  ),
-          ),
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: PikoIconButton(
+                            key: plusButtonKey,
+                            icon: Icons.add_rounded,
+                            tooltip: 'More actions',
+                            size: 32,
+                            iconSize: 20,
+                            onPressed: onOpenPlusMenu,
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            focusNode: focusNode,
+                            minLines: 1,
+                            maxLines: 5,
+                            onChanged: onChanged,
+                            textAlignVertical: TextAlignVertical.center,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 14,
+                              height: 1.35,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: placeholder,
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (onStartVoice != null && editingMessage == null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: PikoIconButton(
+                              icon: Icons.mic_none_rounded,
+                              tooltip: 'Record voice message',
+                              shortcuts: const <String>['⌘', '⌥', 'V'],
+                              size: 32,
+                              iconSize: 18,
+                              onPressed: onStartVoice,
+                            ),
+                          ),
+                        if (editingMessage != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: PikoIconButton(
+                              icon: Icons.check_rounded,
+                              tooltip: 'Save edit',
+                              color: colors.accent,
+                              size: 32,
+                              iconSize: 18,
+                              onPressed: onSubmit,
+                            ),
+                          )
+                        else ...<Widget>[
+                          const SizedBox(width: 4),
+                          PikoIconButton(
+                            icon: Icons.gif_box_outlined,
+                            tooltip: 'GIFs',
+                            shortcuts: const <String>['⌘', 'G'],
+                            size: 32,
+                            iconSize: 20,
+                            onPressed: () =>
+                                onOpenMediaPicker(MediaPickerTab.gifs),
+                          ),
+                          PikoIconButton(
+                            icon: Icons.star_outline_rounded,
+                            tooltip: 'Favorites',
+                            shortcuts: const <String>['⌘', '⇧', 'F'],
+                            size: 32,
+                            iconSize: 19,
+                            onPressed: () =>
+                                onOpenMediaPicker(MediaPickerTab.favorites),
+                          ),
+                          PikoIconButton(
+                            icon: Icons.sticky_note_2_outlined,
+                            tooltip: 'Stickers',
+                            shortcuts: const <String>['⌘', 'S'],
+                            size: 32,
+                            iconSize: 18,
+                            onPressed: () =>
+                                onOpenMediaPicker(MediaPickerTab.stickers),
+                          ),
+                          PikoIconButton(
+                            icon: Icons.emoji_emotions_outlined,
+                            tooltip: 'Emojis',
+                            shortcuts: const <String>['⌘', 'E'],
+                            size: 32,
+                            iconSize: 19,
+                            onPressed: () =>
+                                onOpenMediaPicker(MediaPickerTab.emojis),
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
         ],
       ),
     );

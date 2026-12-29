@@ -73,19 +73,17 @@ class PikoRichText extends StatelessWidget {
   final bool selectable;
   final void Function(String userId, Offset position)? onUserMentionTap;
   final ValueChanged<String>? onChannelMentionTap;
-  final void Function(String channelId, Offset position)? onChannelMentionInfoTap;
+  final void Function(String channelId, Offset position)?
+  onChannelMentionInfoTap;
   final void Function(String roleId, Offset position)? onRoleMentionTap;
   final ValueChanged<String>? onLinkTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final effectiveBase = baseStyle ??
-        TextStyle(
-          color: colors.textPrimary,
-          fontSize: 14,
-          height: 1.38,
-        );
+    final effectiveBase =
+        baseStyle ??
+        TextStyle(color: colors.textPrimary, fontSize: 14, height: 1.38);
 
     if (text.contains('```')) {
       return _buildWithCodeBlocks(context, effectiveBase);
@@ -177,7 +175,8 @@ class PikoRichText extends StatelessWidget {
       if (chunk.isEmpty) continue;
       if (i.isOdd) {
         final newline = chunk.indexOf('\n');
-        final code = newline != -1 && chunk.substring(0, newline).trim().length <= 16
+        final code =
+            newline != -1 && chunk.substring(0, newline).trim().length <= 16
             ? chunk.substring(newline + 1)
             : chunk;
         widgets.add(
@@ -321,8 +320,8 @@ class PikoRichText extends StatelessWidget {
               onTapDown: onChannelMentionInfoTap != null
                   ? (pos) => onChannelMentionInfoTap!(cid, pos)
                   : (onChannelMentionTap != null
-                      ? (_) => onChannelMentionTap!(cid)
-                      : null),
+                        ? (_) => onChannelMentionTap!(cid)
+                        : null),
             ),
           ),
         );
@@ -368,7 +367,9 @@ class PikoRichText extends StatelessWidget {
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) => Text(
                           ':$name:',
-                          style: effectiveBase.copyWith(color: colors.textMuted),
+                          style: effectiveBase.copyWith(
+                            color: colors.textMuted,
+                          ),
                         ),
                       ),
                     )
@@ -413,19 +414,53 @@ class PikoRichText extends StatelessWidget {
       } else if (match.group(14) != null) {
         // Raw URL
         final url = match.group(14)!;
-        spans.add(
-          TextSpan(
-            text: url,
-            style: effectiveBase.copyWith(
-              color: const Color(0xFF5CAEFF),
-              decoration: TextDecoration.underline,
-              decorationColor: const Color(0xFF5CAEFF),
+        final uri = Uri.tryParse(url);
+        final isGif =
+            uri != null &&
+            (uri.path.toLowerCase().endsWith('.gif') ||
+                uri.host.toLowerCase() == 'static.klipy.com' &&
+                    uri.path.contains('/i/'));
+        if (isGif) {
+          spans.add(
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: GestureDetector(
+                onTap: onLinkTap == null ? null : () => onLinkTap!(url),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(9),
+                    child: Image.network(
+                      url,
+                      width: 280,
+                      height: 158,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Text(
+                        url,
+                        style: effectiveBase.copyWith(
+                          color: const Color(0xFF5CAEFF),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
-            recognizer: onLinkTap != null
-                ? (TapGestureRecognizer()..onTap = () => onLinkTap!(url))
-                : null,
-          ),
-        );
+          );
+        } else
+          spans.add(
+            TextSpan(
+              text: url,
+              style: effectiveBase.copyWith(
+                color: const Color(0xFF5CAEFF),
+                decoration: TextDecoration.underline,
+                decorationColor: const Color(0xFF5CAEFF),
+              ),
+              recognizer: onLinkTap != null
+                  ? (TapGestureRecognizer()..onTap = () => onLinkTap!(url))
+                  : null,
+            ),
+          );
       } else if (match.group(15) != null) {
         final raw = match.group(15)!;
         spans.add(
@@ -456,10 +491,7 @@ class PikoRichText extends StatelessWidget {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: _MentionPill(
-              label: match.group(18)!,
-              color: colors.idle,
-            ),
+            child: _MentionPill(label: match.group(18)!, color: colors.idle),
           ),
         );
       } else if (match.group(19) != null) {
@@ -479,10 +511,8 @@ class PikoRichText extends StatelessWidget {
                     cacheWidth: 384,
                     cacheHeight: 384,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => Text(
-                      sticker!.name,
-                      style: effectiveBase,
-                    ),
+                    errorBuilder: (_, _, _) =>
+                        Text(sticker!.name, style: effectiveBase),
                   ),
           ),
         );
@@ -532,8 +562,9 @@ class _MentionPillState extends State<_MentionPill> {
           fontSize: 13,
           fontWeight: FontWeight.w600,
           height: 1.25,
-          decoration:
-              widget.onTapDown != null && _hovered ? TextDecoration.underline : null,
+          decoration: widget.onTapDown != null && _hovered
+              ? TextDecoration.underline
+              : null,
           decorationColor: widget.color,
         ),
       ),

@@ -19,7 +19,6 @@ enum SettingsTab {
   appearance('Appearance', 'App settings', Icons.brush_outlined),
   chat('Chat', 'App settings', Icons.chat_bubble_outline_rounded),
   keybinds('Keybinds', 'App settings', Icons.keyboard_outlined),
-  macos('macOS app', 'App settings', Icons.laptop_mac_rounded),
   advanced('Advanced', 'App settings', Icons.tune_rounded);
 
   const SettingsTab(this.label, this.group, this.icon);
@@ -42,10 +41,7 @@ const List<String> _accentSwatches = <String>[
 /// Two-pane Settings dialog with searchable navigation and a live
 /// Profile preview card (Screenshot 2).
 class SettingsModal extends ConsumerStatefulWidget {
-  const SettingsModal({
-    super.key,
-    this.initialTab = SettingsTab.profile,
-  });
+  const SettingsModal({super.key, this.initialTab = SettingsTab.profile});
 
   final SettingsTab initialTab;
 
@@ -72,6 +68,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   late final TextEditingController _statusController;
   late final TextEditingController _bioController;
   late final TextEditingController _accentHexController;
+  late final TextEditingController _primaryColorController;
   bool _saving = false;
   bool _savedFeedback = false;
   String? _saveError;
@@ -81,14 +78,18 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   void initState() {
     super.initState();
     final profile = ref.read(workspaceControllerProvider).currentProfile;
-    _displayNameController =
-        TextEditingController(text: profile?.effectiveName ?? '');
+    _displayNameController = TextEditingController(
+      text: profile?.effectiveName ?? '',
+    );
     _pronounsController = TextEditingController(text: profile?.pronouns ?? '');
-    _statusController =
-        TextEditingController(text: profile?.customStatus ?? '');
+    _statusController = TextEditingController(
+      text: profile?.customStatus ?? '',
+    );
     _bioController = TextEditingController(text: profile?.bio ?? '');
-    _accentHexController =
-        TextEditingController(text: profile?.accentColor ?? '#4E5CF6');
+    _accentHexController = TextEditingController(
+      text: profile?.accentColor ?? '#4E5CF6',
+    );
+    _primaryColorController = TextEditingController(text: '#4E5CF6');
     _refreshCacheStats();
   }
 
@@ -112,6 +113,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _statusController.dispose();
     _bioController.dispose();
     _accentHexController.dispose();
+    _primaryColorController.dispose();
     super.dispose();
   }
 
@@ -122,14 +124,15 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       _saveError = null;
       _savedFeedback = false;
     });
-    final error =
-        await ref.read(workspaceControllerProvider.notifier).updateMyProfile(
-              displayName: _displayNameController.text.trim(),
-              pronouns: _pronounsController.text.trim(),
-              customStatus: _statusController.text.trim(),
-              bio: _bioController.text.trim(),
-              accentColor: _accentHexController.text.trim(),
-            );
+    final error = await ref
+        .read(workspaceControllerProvider.notifier)
+        .updateMyProfile(
+          displayName: _displayNameController.text.trim(),
+          pronouns: _pronounsController.text.trim(),
+          customStatus: _statusController.text.trim(),
+          bio: _bioController.text.trim(),
+          accentColor: _accentHexController.text.trim(),
+        );
     if (!mounted) return;
     if (error != null) {
       setState(() {
@@ -154,18 +157,21 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     final profile = workspace.currentProfile;
     final query = _searchController.text.trim().toLowerCase();
 
-    final accountTabs = <SettingsTab>[
-      SettingsTab.account,
-      SettingsTab.privacy,
-    ].where((t) => query.isEmpty || t.label.toLowerCase().contains(query)).toList();
+    final accountTabs = <SettingsTab>[SettingsTab.account, SettingsTab.privacy]
+        .where((t) => query.isEmpty || t.label.toLowerCase().contains(query))
+        .toList();
 
-    final appTabs = <SettingsTab>[
-      SettingsTab.appearance,
-      SettingsTab.chat,
-      SettingsTab.keybinds,
-      SettingsTab.macos,
-      SettingsTab.advanced,
-    ].where((t) => query.isEmpty || t.label.toLowerCase().contains(query)).toList();
+    final appTabs =
+        <SettingsTab>[
+              SettingsTab.appearance,
+              SettingsTab.chat,
+              SettingsTab.keybinds,
+              SettingsTab.advanced,
+            ]
+            .where(
+              (t) => query.isEmpty || t.label.toLowerCase().contains(query),
+            )
+            .toList();
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -289,7 +295,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                       height: 54,
                       padding: const EdgeInsets.symmetric(horizontal: 24),
                       decoration: BoxDecoration(
-                        border: Border(bottom: BorderSide(color: colors.border)),
+                        border: Border(
+                          bottom: BorderSide(color: colors.border),
+                        ),
                       ),
                       child: Row(
                         children: <Widget>[
@@ -344,7 +352,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
       SettingsTab.keybinds => _buildKeybindsTab(context),
-      SettingsTab.macos => _buildMacosTab(context),
       SettingsTab.advanced => _buildAdvancedTab(context),
     };
   }
@@ -355,17 +362,17 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     final previewAccent =
         parseHexColor(_accentHexController.text) ?? colors.accent;
 
-    final previewProfile = (profile ??
-            const YapinProfile(id: 'preview', username: 'user'))
-        .copyWith(
-      displayName: _displayNameController.text.trim().isEmpty
-          ? profile?.username
-          : _displayNameController.text.trim(),
-      pronouns: _pronounsController.text.trim(),
-      customStatus: _statusController.text.trim(),
-      bio: _bioController.text.trim(),
-      accentColor: _accentHexController.text.trim(),
-    );
+    final previewProfile =
+        (profile ?? const YapinProfile(id: 'preview', username: 'user'))
+            .copyWith(
+              displayName: _displayNameController.text.trim().isEmpty
+                  ? profile?.username
+                  : _displayNameController.text.trim(),
+              pronouns: _pronounsController.text.trim(),
+              customStatus: _statusController.text.trim(),
+              bio: _bioController.text.trim(),
+              accentColor: _accentHexController.text.trim(),
+            );
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -433,7 +440,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 children: <Widget>[
                   for (final hex in _accentSwatches)
                     GestureDetector(
-                      onTap: () => setState(() => _accentHexController.text = hex),
+                      onTap: () =>
+                          setState(() => _accentHexController.text = hex),
                       child: Container(
                         width: 26,
                         height: 26,
@@ -441,7 +449,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                           color: parseHexColor(hex),
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: _accentHexController.text.toUpperCase() ==
+                            color:
+                                _accentHexController.text.toUpperCase() ==
                                     hex.toUpperCase()
                                 ? Colors.white
                                 : Colors.transparent,
@@ -592,7 +601,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                             ),
                           ],
                           if (previewProfile.customStatus != null &&
-                              previewProfile.customStatus!.isNotEmpty) ...<Widget>[
+                              previewProfile
+                                  .customStatus!
+                                  .isNotEmpty) ...<Widget>[
                             const SizedBox(height: 8),
                             Text(
                               previewProfile.customStatus!,
@@ -672,9 +683,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 label: 'Copy',
                 variant: PikoButtonVariant.secondary,
                 size: PikoButtonSize.sm,
-                onPressed: () => Clipboard.setData(
-                  ClipboardData(text: profile?.id ?? ''),
-                ),
+                onPressed: () =>
+                    Clipboard.setData(ClipboardData(text: profile?.id ?? '')),
               ),
             ),
             _InfoRow(
@@ -701,18 +711,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   Widget _buildPrivacyTab(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        PikoSettingTile(
-          title: 'Show typing indicator',
-          description: 'Let others see when you are typing in a channel or DM.',
-          trailing: PikoSwitch(
-            value: ref.watch(settingsControllerProvider).showTypingIndicators,
-            onChanged: (_) => ref
-                .read(settingsControllerProvider.notifier)
-                .toggleTypingIndicators(),
-          ),
-        ),
-      ],
+      children: const <Widget>[],
     );
   }
 
@@ -748,17 +747,91 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             ],
           ],
         ),
+        const SizedBox(height: 18),
+        Text(
+          'Primary color',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 9,
+          children: <Widget>[
+            for (final hex in _accentSwatches)
+              Tooltip(
+                message: hex,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    _primaryColorController.text = hex;
+                    ref
+                        .read(settingsControllerProvider.notifier)
+                        .setPrimaryColor(hex);
+                  },
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: parseHexColor(hex),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color:
+                            settings.primaryColorHex.toUpperCase() ==
+                                hex.toUpperCase()
+                            ? colors.textPrimary
+                            : Colors.transparent,
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _primaryColorController,
+          decoration: const InputDecoration(
+            labelText: 'Custom primary color',
+            hintText: '#4E5CF6',
+          ),
+          onChanged: (value) {
+            if (parseHexColor(value) != null) {
+              ref
+                  .read(settingsControllerProvider.notifier)
+                  .setPrimaryColor(value);
+            }
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: settings.fontFamily,
+          decoration: const InputDecoration(labelText: 'Interface font'),
+          items: const <String>['Default', 'Arial', 'Georgia', 'Courier New']
+              .map(
+                (font) =>
+                    DropdownMenuItem<String>(value: font, child: Text(font)),
+              )
+              .toList(),
+          onChanged: (font) {
+            if (font != null)
+              ref.read(settingsControllerProvider.notifier).setFontFamily(font);
+          },
+        ),
         const SizedBox(height: 22),
         Divider(color: colors.border),
         const SizedBox(height: 10),
         PikoSettingTile(
           title: 'Compact message mode',
-          description:
-              'Reduce vertical spacing between messages to fit more history on screen.',
+          description: 'Reduce vertical spacing between messages to fit more history on screen.',
           trailing: PikoSwitch(
             value: settings.compactMode,
-            onChanged: (_) =>
-                ref.read(settingsControllerProvider.notifier).toggleCompactMode(),
+            onChanged: (_) => ref
+                .read(settingsControllerProvider.notifier)
+                .toggleCompactMode(),
           ),
         ),
       ],
@@ -772,22 +845,12 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       children: <Widget>[
         PikoSettingTile(
           title: 'Press Enter to send',
-          description:
-              'When enabled, Enter sends messages and Shift+Enter inserts a newline.',
+          description: 'When enabled, Enter sends messages and Shift+Enter inserts a newline.',
           trailing: PikoSwitch(
             value: settings.sendOnEnter,
-            onChanged: (_) =>
-                ref.read(settingsControllerProvider.notifier).toggleSendOnEnter(),
-          ),
-        ),
-        PikoSettingTile(
-          title: 'Show typing indicators',
-          description: 'Display live typing activity above the message composer.',
-          trailing: PikoSwitch(
-            value: settings.showTypingIndicators,
             onChanged: (_) => ref
                 .read(settingsControllerProvider.notifier)
-                .toggleTypingIndicators(),
+                .toggleSendOnEnter(),
           ),
         ),
       ],
@@ -803,6 +866,11 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       ('Open settings', <String>['⌘', ',']),
       ('Mute microphone', <String>['⌘', '⇧', 'M']),
       ('Deafen audio', <String>['⌘', '⇧', 'D']),
+      ('Open GIF picker', <String>['⌘', 'G']),
+      ('Open emoji picker', <String>['⌘', 'E']),
+      ('Open sticker picker', <String>['⌘', 'S']),
+      ('Open favorites picker', <String>['⌘', '⇧', 'F']),
+      ('Toggle voice recording', <String>['⌘', '⌥', 'V']),
       ('Cancel edit / reply', <String>['ESC']),
     ];
     return Column(
@@ -840,61 +908,15 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     );
   }
 
-  Widget _buildMacosTab(BuildContext context) {
-    final colors = context.pikoColors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          'Integrated Window Chrome',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Native macOS traffic lights are overlaid inside Piko\'s top bar. Drag any empty area of the top strip to move the window, or double-click to zoom.',
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 13,
-            height: 1.45,
-          ),
-        ),
-        const SizedBox(height: 18),
-        Text(
-          'Native Sign-In Window',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Yapin\' authentication runs in a dedicated native NSWindow + WKWebView with full keyboard, pointer, clipboard, and popup support.',
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 13,
-            height: 1.45,
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildAdvancedTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final colors = context.pikoColors;
-    final stats = _cacheStats;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         PikoSettingTile(
           title: 'Prefer Hetzner API mirror',
-          description:
-              'Route PostgREST/RPC calls to api.yapper.website with automatic fallback to Supabase.',
+          description: 'Route PostgREST/RPC calls to api.yapper.website with automatic fallback to Supabase.',
           trailing: PikoSwitch(
             value: settings.useHetznerProxy,
             onChanged: (_) => ref
@@ -904,8 +926,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         ),
         PikoSettingTile(
           title: 'Realtime binary ?v=2 codec',
-          description:
-              'Use Yapin\'s MessagePack + dictionary WebSocket wire format on next live connection.',
+          description: 'Use Yapin\'s MessagePack + dictionary WebSocket wire format on next live connection.',
           trailing: PikoSwitch(
             value: settings.useBinaryRealtime,
             onChanged: (_) => ref
@@ -922,51 +943,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 .read(settingsControllerProvider.notifier)
                 .toggleDeveloperMode(),
           ),
-        ),
-        const SizedBox(height: 12),
-        Divider(color: colors.border),
-        const SizedBox(height: 16),
-        Text(
-          'Local Cache',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
-        _InfoCard(
-          rows: <Widget>[
-            _InfoRow(
-              label: 'Cached profiles',
-              value: stats == null ? '—' : '${stats.profileCount}',
-              monospace: true,
-            ),
-            _InfoRow(
-              label: 'Cached custom emojis',
-              value: stats == null ? '—' : '${stats.emojiCount}',
-              monospace: true,
-            ),
-            _InfoRow(
-              label: 'Decoded image cache (RAM)',
-              value: PikoCacheStats.formatBytes(
-                PaintingBinding.instance.imageCache.currentSizeBytes,
-              ),
-              monospace: true,
-            ),
-            _InfoRow(
-              label: 'Disk usage',
-              value: stats == null ? '—' : stats.formattedSize,
-              monospace: true,
-              trailing: PikoButton(
-                label: 'Clear cache',
-                variant: PikoButtonVariant.danger,
-                size: PikoButtonSize.sm,
-                icon: Icons.delete_outline_rounded,
-                onPressed: _clearCache,
-              ),
-            ),
-          ],
         ),
       ],
     );
@@ -1028,8 +1004,9 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
                     style: TextStyle(
                       color: fg,
                       fontSize: 13.5,
-                      fontWeight:
-                          widget.selected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: widget.selected
+                          ? FontWeight.w600
+                          : FontWeight.w400,
                     ),
                   ),
                 ),
@@ -1104,8 +1081,8 @@ class _ThemeCardState extends State<_ThemeCard> {
               color: widget.selected
                   ? activeColors.accent
                   : (_hovered
-                      ? activeColors.borderStrong
-                      : activeColors.border),
+                        ? activeColors.borderStrong
+                        : activeColors.border),
               width: widget.selected ? 1.8 : 1,
             ),
           ),
@@ -1143,7 +1120,9 @@ class _ThemeCardState extends State<_ThemeCard> {
                               height: 4,
                               width: double.infinity,
                               decoration: BoxDecoration(
-                                color: palette.textMuted.withValues(alpha: 0.45),
+                                color: palette.textMuted.withValues(
+                                  alpha: 0.45,
+                                ),
                                 borderRadius: BorderRadius.circular(2),
                               ),
                             ),
@@ -1166,10 +1145,7 @@ class _ThemeCardState extends State<_ThemeCard> {
               const SizedBox(height: 2),
               Text(
                 widget.preset.description,
-                style: TextStyle(
-                  color: activeColors.textMuted,
-                  fontSize: 11,
-                ),
+                style: TextStyle(color: activeColors.textMuted, fontSize: 11),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),

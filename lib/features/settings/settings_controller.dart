@@ -8,6 +8,8 @@ import '../../ui/tokens.dart';
 class PikoSettingsState {
   const PikoSettingsState({
     this.themePreset = PikoThemePreset.oled,
+    this.primaryColorHex = '#4E5CF6',
+    this.fontFamily = 'Default',
     this.compactMode = false,
     this.showTypingIndicators = true,
     this.sendOnEnter = true,
@@ -23,6 +25,8 @@ class PikoSettingsState {
   });
 
   final PikoThemePreset themePreset;
+  final String primaryColorHex;
+  final String fontFamily;
   final bool compactMode;
   final bool showTypingIndicators;
   final bool sendOnEnter;
@@ -38,6 +42,8 @@ class PikoSettingsState {
 
   PikoSettingsState copyWith({
     PikoThemePreset? themePreset,
+    String? primaryColorHex,
+    String? fontFamily,
     bool? compactMode,
     bool? showTypingIndicators,
     bool? sendOnEnter,
@@ -53,6 +59,8 @@ class PikoSettingsState {
   }) {
     return PikoSettingsState(
       themePreset: themePreset ?? this.themePreset,
+      primaryColorHex: primaryColorHex ?? this.primaryColorHex,
+      fontFamily: fontFamily ?? this.fontFamily,
       compactMode: compactMode ?? this.compactMode,
       showTypingIndicators: showTypingIndicators ?? this.showTypingIndicators,
       sendOnEnter: sendOnEnter ?? this.sendOnEnter,
@@ -72,11 +80,13 @@ class PikoSettingsState {
 
 final settingsControllerProvider =
     NotifierProvider<SettingsController, PikoSettingsState>(
-  SettingsController.new,
-);
+      SettingsController.new,
+    );
 
 class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kTheme = 'piko.settings.theme';
+  static const String _kPrimaryColor = 'piko.settings.primaryColor';
+  static const String _kFontFamily = 'piko.settings.fontFamily';
   static const String _kCompact = 'piko.settings.compact';
   static const String _kTyping = 'piko.settings.typing';
   static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
@@ -101,27 +111,30 @@ class SettingsController extends Notifier<PikoSettingsState> {
       if (!ref.mounted) return;
       _prefs = prefs;
       final themeName = prefs.getString(_kTheme);
-      final preset = PikoThemePreset.values
+      final preset =
+          PikoThemePreset.values
               .where((p) => p.name == themeName)
               .firstOrNull ??
           state.themePreset;
       state = state.copyWith(
         themePreset: preset,
+        primaryColorHex:
+            prefs.getString(_kPrimaryColor) ?? state.primaryColorHex,
+        fontFamily: prefs.getString(_kFontFamily) ?? state.fontFamily,
         compactMode: prefs.getBool(_kCompact) ?? state.compactMode,
         showTypingIndicators:
             prefs.getBool(_kTyping) ?? state.showTypingIndicators,
         sendOnEnter: prefs.getBool(_kSendOnEnter) ?? state.sendOnEnter,
         favoriteChannelIds:
             prefs.getStringList(_kFavorites)?.toSet() ??
-                state.favoriteChannelIds,
+            state.favoriteChannelIds,
         hideMutedChannelsServerIds:
             prefs.getStringList(_kHideMutedServers)?.toSet() ??
-                state.hideMutedChannelsServerIds,
+            state.hideMutedChannelsServerIds,
         openFolderIds:
             prefs.getStringList(_kOpenFolders)?.toSet() ?? state.openFolderIds,
         useHetznerProxy: prefs.getBool(_kHetzner) ?? state.useHetznerProxy,
-        useBinaryRealtime:
-            prefs.getBool(_kBinaryRt) ?? state.useBinaryRealtime,
+        useBinaryRealtime: prefs.getBool(_kBinaryRt) ?? state.useBinaryRealtime,
         developerMode: prefs.getBool(_kDevMode) ?? state.developerMode,
       );
     } on Object {
@@ -136,16 +149,28 @@ class SettingsController extends Notifier<PikoSettingsState> {
       return;
     }
     unawaited(
-      SharedPreferences.getInstance().then((p) {
-        _prefs = p;
-        write(p);
-      }).catchError((_) {}),
+      SharedPreferences.getInstance()
+          .then((p) {
+            _prefs = p;
+            write(p);
+          })
+          .catchError((_) {}),
     );
   }
 
   void setThemePreset(PikoThemePreset preset) {
     state = state.copyWith(themePreset: preset);
     _save((p) => p.setString(_kTheme, preset.name));
+  }
+
+  void setPrimaryColor(String hex) {
+    state = state.copyWith(primaryColorHex: hex);
+    _save((p) => p.setString(_kPrimaryColor, hex));
+  }
+
+  void setFontFamily(String family) {
+    state = state.copyWith(fontFamily: family);
+    _save((p) => p.setString(_kFontFamily, family));
   }
 
   void cycleTheme() {

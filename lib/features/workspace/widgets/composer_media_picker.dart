@@ -182,6 +182,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         ),
       ];
 
+  static Iterable<(String, String)> get emojiAutocompleteCatalog =>
+      _emojiSections.expand((section) => section.$2);
+
   late MediaPickerTab _tab;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
@@ -204,6 +207,10 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     _loadFavorites();
     if (_tab == MediaPickerTab.stickers) _loadStickers();
     if (_tab == MediaPickerTab.gifs) {
+      // Start with a useful feed as soon as the picker opens. Klipy requires
+      // a non-empty query, so use the first popular phrase as the default.
+      _searchController.text = 'happy';
+      _searchGifs('happy', immediate: true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _searchFocus.requestFocus();
       });
@@ -227,7 +234,11 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       _gifError = null;
     });
     if (tab == MediaPickerTab.stickers) _loadStickers();
-    if (tab == MediaPickerTab.gifs) _searchFocus.requestFocus();
+    if (tab == MediaPickerTab.gifs) {
+      _searchFocus.requestFocus();
+      _searchController.text = 'happy';
+      _searchGifs('happy', immediate: true);
+    }
   }
 
   Future<void> _loadFavorites() async {
@@ -285,14 +296,21 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     _searchDebounce?.cancel();
     final query = value.trim();
     if (query.isEmpty) {
+      _gifSearchSerial++;
       setState(() {
         _gifs = const <YapinGif>[];
         _gifError = null;
+        _gifLoading = false;
       });
       return;
     }
+    _searchGifs(query);
+  }
+
+  void _searchGifs(String query, {bool immediate = false}) {
+    _searchDebounce?.cancel();
     final serial = ++_gifSearchSerial;
-    _searchDebounce = Timer(const Duration(milliseconds: 320), () async {
+    Future<void> runSearch() async {
       if (!mounted) return;
       setState(() {
         _gifLoading = true;
@@ -313,7 +331,13 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           setState(() => _gifLoading = false);
         }
       }
-    });
+    }
+
+    if (immediate) {
+      unawaited(runSearch());
+    } else {
+      _searchDebounce = Timer(const Duration(milliseconds: 320), runSearch);
+    }
   }
 
   void _toggleFavorite(_PickerEntry entry) {
@@ -630,7 +654,10 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         ],
       );
     }
-    if (_tab == MediaPickerTab.gifs && query.trim().isEmpty) {
+    if (_tab == MediaPickerTab.gifs &&
+        query.trim().isEmpty &&
+        _gifs.isEmpty &&
+        !_gifLoading) {
       const suggestions = <String>[
         'happy',
         'lol',
@@ -788,6 +815,7 @@ class _TabButton extends StatefulWidget {
 
 class _TabButtonState extends State<_TabButton> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -798,23 +826,32 @@ class _TabButtonState extends State<_TabButton> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 100),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          decoration: BoxDecoration(
-            color: widget.selected
-                ? colors.activeItemBg
-                : (_hovered ? colors.hoverBg : Colors.transparent),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedScale(
+          scale: _pressed ? 0.96 : (_hovered ? 1.035 : 1),
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            decoration: BoxDecoration(
               color: widget.selected
-                  ? colors.textPrimary
-                  : colors.textSecondary,
-              fontSize: 13,
-              fontWeight: widget.selected ? FontWeight.w700 : FontWeight.w600,
+                  ? colors.activeItemBg
+                  : (_hovered ? colors.hoverBg : Colors.transparent),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                color: widget.selected
+                    ? colors.textPrimary
+                    : colors.textSecondary,
+                fontSize: 13,
+                fontWeight: widget.selected ? FontWeight.w700 : FontWeight.w600,
+              ),
             ),
           ),
         ),
@@ -844,6 +881,7 @@ class _PickerTile extends StatefulWidget {
 
 class _PickerTileState extends State<_PickerTile> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -859,37 +897,45 @@ class _PickerTileState extends State<_PickerTile> {
           Positioned.fill(
             child: PikoTooltip(
               label: widget.entry.label,
-              child: Material(
-                color: _hovered ? colors.hoverBg : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: widget.onPick,
-                  child: Center(
-                    child: isEmoji
-                        ? Text(
-                            widget.entry.value,
-                            style: const TextStyle(fontSize: 27),
-                          )
-                        : widget.entry.imageUrl == null
-                        ? Icon(
-                            Icons.image_not_supported_outlined,
-                            size: 22,
-                            color: colors.textMuted,
-                          )
-                        : Image.network(
-                            widget.entry.imageUrl!,
-                            width: isGif ? double.infinity : size,
-                            height: isGif ? double.infinity : size,
-                            cacheWidth: isGif ? 360 : 192,
-                            cacheHeight: isGif ? 300 : 192,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Icon(
-                              Icons.broken_image_outlined,
+              child: AnimatedScale(
+                scale: _pressed ? 0.96 : (_hovered ? 1.035 : 1),
+                duration: const Duration(milliseconds: 130),
+                curve: Curves.easeOutCubic,
+                child: Material(
+                  color: _hovered ? colors.hoverBg : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: widget.onPick,
+                    onTapDown: (_) => setState(() => _pressed = true),
+                    onTapUp: (_) => setState(() => _pressed = false),
+                    onTapCancel: () => setState(() => _pressed = false),
+                    child: Center(
+                      child: isEmoji
+                          ? Text(
+                              widget.entry.value,
+                              style: const TextStyle(fontSize: 27),
+                            )
+                          : widget.entry.imageUrl == null
+                          ? Icon(
+                              Icons.image_not_supported_outlined,
                               size: 22,
                               color: colors.textMuted,
+                            )
+                          : Image.network(
+                              widget.entry.imageUrl!,
+                              width: isGif ? double.infinity : size,
+                              height: isGif ? double.infinity : size,
+                              cacheWidth: isGif ? 360 : 192,
+                              cacheHeight: isGif ? 300 : 192,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => Icon(
+                                Icons.broken_image_outlined,
+                                size: 22,
+                                color: colors.textMuted,
+                              ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ),

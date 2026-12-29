@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models/channel.dart';
 import 'tokens.dart';
+import 'piko_tooltip.dart';
 
 /// Shared pill primitive reused across status, role, subscription, option,
 /// and system badges throughout Piko.
@@ -255,8 +256,8 @@ class PikoProfileBadgeChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    return Tooltip(
-      message: label,
+    return PikoTooltip(
+      label: label,
       child: Container(
         width: 20,
         height: 20,

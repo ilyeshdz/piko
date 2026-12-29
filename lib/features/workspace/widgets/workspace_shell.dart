@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/yapin_media_url.dart';
+import '../../../core/keyboard/keybind_registry.dart';
 import '../../../core/platform/native_media_bridge.dart';
 import '../../../core/platform/window_bridge.dart';
 import '../../../ui/piko_ui.dart';
@@ -60,49 +61,29 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   bool _handleKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted) return false;
 
-    final isMacOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
-    final primary = isMacOS
+    final key = event.logicalKey;
+    final registry = KeybindRegistry(<PikoKeybind>[
+      PikoKeybind(category: KeybindCategory.navigation, key: LogicalKeyboardKey.keyK,
+          primary: true, action: () => unawaited(_toggleQuickSwitcher())),
+      PikoKeybind(category: KeybindCategory.application, key: LogicalKeyboardKey.comma,
+          primary: true, action: () => unawaited(_toggleSettings())),
+      PikoKeybind(category: KeybindCategory.voice, key: LogicalKeyboardKey.keyM,
+          primary: true, shift: true, action: () => ref.read(settingsControllerProvider.notifier).toggleMicMuted()),
+      PikoKeybind(category: KeybindCategory.voice, key: LogicalKeyboardKey.keyD,
+          primary: true, shift: true, action: () => ref.read(settingsControllerProvider.notifier).toggleDeafened()),
+      if (!_isQuickSwitcherOpen && !_isSettingsOpen)
+        PikoKeybind(category: KeybindCategory.voice, key: LogicalKeyboardKey.keyV,
+            primary: true, alt: true, action: () => _voiceShortcutTrigger.value++),
+      if (!_isQuickSwitcherOpen && !_isSettingsOpen)
+        PikoKeybind(category: KeybindCategory.navigation, key: LogicalKeyboardKey.keyF,
+            primary: true, action: _searchFocusNode.requestFocus),
+    ]);
+    if (registry.handle(event)) return true;
+    final primary = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
         ? HardwareKeyboard.instance.isMetaPressed
         : HardwareKeyboard.instance.isControlPressed;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final alt = HardwareKeyboard.instance.isAltPressed;
-    final key = event.logicalKey;
-
-    if (primary && !shift && !alt && key == LogicalKeyboardKey.keyK) {
-      _toggleQuickSwitcher();
-      return true;
-    }
-
-    if (primary && !shift && !alt && key == LogicalKeyboardKey.comma) {
-      _toggleSettings();
-      return true;
-    }
-
-    if (primary && shift && !alt && key == LogicalKeyboardKey.keyM) {
-      ref.read(settingsControllerProvider.notifier).toggleMicMuted();
-      return true;
-    }
-
-    if (primary && shift && !alt && key == LogicalKeyboardKey.keyD) {
-      ref.read(settingsControllerProvider.notifier).toggleDeafened();
-      return true;
-    }
-
-    if (primary && !shift && alt && key == LogicalKeyboardKey.keyV) {
-      if (!_isQuickSwitcherOpen && !_isSettingsOpen) {
-        _voiceShortcutTrigger.value++;
-        return true;
-      }
-      return false;
-    }
-
-    if (primary && !shift && !alt && key == LogicalKeyboardKey.keyF) {
-      if (!_isQuickSwitcherOpen && !_isSettingsOpen) {
-        _searchFocusNode.requestFocus();
-        return true;
-      }
-      return false;
-    }
 
     if (primary && !shift && !alt && !_isQuickSwitcherOpen && !_isSettingsOpen) {
       const digits = <LogicalKeyboardKey>[
