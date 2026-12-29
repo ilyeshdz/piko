@@ -126,8 +126,9 @@ def build_release_notes(
             "",
             "### Downloads",
             "",
-            "- **macOS**: download and unzip `piko-macos.zip`, move `Piko.app` into **Applications**, and open it once. Future alpha builds update automatically.",
-            "- **Windows**: download and unzip `piko-windows-x64.zip`, move the `Piko` folder somewhere writable, and launch `piko.exe`. Future alpha builds update automatically.",
+            "- **macOS**: download `piko-macos.dmg`, drag `Piko.app` into **Applications**, and open it once. (`piko-macos.zip` is also included for automatic updates.)",
+            "- **Windows**: run `piko-windows-x64-setup.exe` for a per-user install with no admin prompt, or unzip `piko-windows-x64.zip` into a writable folder and run `piko.exe`.",
+            "- **Linux**: download `piko-linux-x86_64.AppImage` (supports automatic in-place updates), `piko-linux-amd64.deb`, `piko-linux-x86_64.rpm`, or `piko-linux-x86_64.tar.gz`.",
             "- `SHA256SUMS.txt` and `update-manifest.json` contain checksums and auto-updater metadata.",
             "",
         ]
@@ -145,15 +146,34 @@ def main() -> int:
     channel = os.environ.get("CHANNEL", "alpha").strip()
     custom_notes = os.environ.get("CUSTOM_NOTES", "").strip()
 
-    assets_spec = [
-        ("macos", "piko-macos.zip"),
-        ("windows-x64", "piko-windows-x64.zip"),
+    release_files = [
+        "piko-macos.dmg",
+        "piko-macos.zip",
+        "piko-windows-x64-setup.exe",
+        "piko-windows-x64.zip",
+        "piko-linux-x86_64.AppImage",
+        "piko-linux-amd64.deb",
+        "piko-linux-x86_64.rpm",
+        "piko-linux-x86_64.tar.gz",
     ]
+    updater_platform_map = {
+        "macos": "piko-macos.zip",
+        "windows-x64": "piko-windows-x64.zip",
+        "linux-appimage": "piko-linux-x86_64.AppImage",
+    }
+    installer_map = {
+        "macos-dmg": "piko-macos.dmg",
+        "windows-setup": "piko-windows-x64-setup.exe",
+        "linux-appimage": "piko-linux-x86_64.AppImage",
+        "linux-deb": "piko-linux-amd64.deb",
+        "linux-rpm": "piko-linux-x86_64.rpm",
+        "linux-tarball": "piko-linux-x86_64.tar.gz",
+    }
 
     checksum_lines: list[str] = []
-    platforms: dict[str, dict[str, object]] = {}
+    file_entries: dict[str, dict[str, object]] = {}
 
-    for platform_key, file_name in assets_spec:
+    for file_name in release_files:
         archive_path = dist_dir / file_name
         if not archive_path.is_file():
             print(f"Missing expected release archive: {archive_path}", file=sys.stderr)
@@ -161,12 +181,21 @@ def main() -> int:
         digest = sha256_file(archive_path)
         size_bytes = archive_path.stat().st_size
         checksum_lines.append(f"{digest}  {file_name}")
-        platforms[platform_key] = {
+        file_entries[file_name] = {
             "fileName": file_name,
             "url": f"https://github.com/{repository}/releases/download/{tag}/{file_name}",
             "sha256": digest,
             "sizeBytes": size_bytes,
         }
+
+    platforms = {
+        key: file_entries[file_name]
+        for key, file_name in updater_platform_map.items()
+    }
+    installers = {
+        key: file_entries[file_name]
+        for key, file_name in installer_map.items()
+    }
 
     (dist_dir / "SHA256SUMS.txt").write_text(
         "\n".join(checksum_lines) + "\n",
@@ -196,6 +225,7 @@ def main() -> int:
         "changes": changes,
         "notes": notes,
         "platforms": platforms,
+        "installers": installers,
     }
     (dist_dir / "update-manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n",

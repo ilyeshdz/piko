@@ -85,12 +85,20 @@ jobs:
             --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
       - name: Inspect binary architectures
         run: lipo -info build/macos/Build/Products/Release/Piko.app/Contents/MacOS/Piko
-      - name: Package app
-        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Piko.app piko-macos.zip
+      - name: Package app and DMG installer
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Piko.app piko-macos.zip
+          rm -rf dmg-root piko-macos.dmg
+          mkdir -p dmg-root
+          ditto build/macos/Build/Products/Release/Piko.app dmg-root/Piko.app
+          ln -s /Applications dmg-root/Applications
+          hdiutil create -volname "Piko" -srcfolder dmg-root -ov -format UDZO piko-macos.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: piko-macos
-          path: piko-macos.zip
+          path: |
+            piko-macos.zip
+            piko-macos.dmg
           if-no-files-found: error
           retention-days: 7
 
@@ -116,23 +124,97 @@ jobs:
             --dart-define=PIKO_BUILD_NUMBER=${{ github.run_number }} `
             --dart-define=PIKO_RELEASE_TAG=alpha-${{ github.run_number }} `
             --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
-      - name: Package app
+      - name: Package portable zip and Inno Setup installer
         shell: pwsh
         run: |
           Remove-Item -Recurse -Force staging -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Path staging/Piko | Out-Null
           Copy-Item -Recurse -Path build/windows/x64/runner/Release/* -Destination staging/Piko/
           Compress-Archive -Path staging/Piko -DestinationPath piko-windows-x64.zip -Force
+
+          $isccCandidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) {
+            throw "Could not locate ISCC.exe after installing Inno Setup."
+          }
+
+          $buildDir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          $outDir = (Get-Location).Path
+          & $iscc `
+            "/DMyAppVersion=0.1.0-alpha.${{ github.run_number }}" `
+            "/DMyAppBuildDir=$buildDir" `
+            "/DMyOutputDir=$outDir" `
+            "packaging\windows\piko.iss"
+          if (-not (Test-Path "piko-windows-x64-setup.exe")) {
+            throw "Expected piko-windows-x64-setup.exe was not produced."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: piko-windows-x64
-          path: piko-windows-x64.zip
+          path: |
+            piko-windows-x64.zip
+            piko-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Build Linux alpha
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev rpm
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build app
+        run: |
+          flutter build linux --release \
+            --build-name=0.1.0 \
+            --build-number=${{ github.run_number }} \
+            --dart-define=PIKO_BUILD_CHANNEL=alpha \
+            --dart-define=PIKO_BUILD_VERSION=0.1.0-alpha.${{ github.run_number }} \
+            --dart-define=PIKO_BUILD_NUMBER=${{ github.run_number }} \
+            --dart-define=PIKO_RELEASE_TAG=alpha-${{ github.run_number }} \
+            --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
+      - name: Package AppImage, deb, rpm, and tar.gz
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          APP_VERSION: 0.1.0-alpha.${{ github.run_number }}
+        run: bash packaging/linux/package_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piko-linux-x64
+          path: |
+            dist-linux/piko-linux-x86_64.AppImage
+            dist-linux/piko-linux-amd64.deb
+            dist-linux/piko-linux-x86_64.rpm
+            dist-linux/piko-linux-x86_64.tar.gz
           if-no-files-found: error
           retention-days: 7
 
   publish:
     name: Publish alpha pre-release
-    needs: [check, quality, macos, windows]
+    needs: [check, quality, macos, windows, linux]
     if: needs.check.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -167,7 +249,13 @@ jobs:
             --title "Piko Alpha · ${DATE} · build ${RUN_NUMBER}" \
             --prerelease \
             --notes-file dist/RELEASE_NOTES.md \
+            dist/piko-macos.dmg \
             dist/piko-macos.zip \
+            dist/piko-windows-x64-setup.exe \
             dist/piko-windows-x64.zip \
+            dist/piko-linux-x86_64.AppImage \
+            dist/piko-linux-amd64.deb \
+            dist/piko-linux-x86_64.rpm \
+            dist/piko-linux-x86_64.tar.gz \
             dist/SHA256SUMS.txt \
             dist/update-manifest.json

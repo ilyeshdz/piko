@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Piko
+Comment=Standalone desktop client for Yapin'
+Exec=/opt/piko/piko %U
+Icon=piko
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+StartupWMClass=dev.piko.piko
