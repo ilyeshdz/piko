@@ -635,6 +635,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               onSendAttachment: controller.sendMessageWithAttachment,
               onSendVoiceMessage: controller.sendVoiceMessage,
               voiceShortcutTrigger: _voiceShortcutTrigger,
+              onLoadStickers: controller.loadComposerStickers,
+              onSearchGifs: controller.searchComposerGifs,
               isFavorite: isFavorite,
               compactMode: settings.compactMode,
               showTypingIndicators: settings.showTypingIndicators,

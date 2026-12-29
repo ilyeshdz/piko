@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/command.dart';
+import '../../../core/models/media_picker.dart';
 import '../../../core/models/message.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
@@ -14,6 +16,7 @@ import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_embeds.dart';
 import 'message_formatters.dart';
+import 'composer_media_picker.dart';
 import 'rich_text_renderer.dart';
 import 'slash_command_menu.dart';
 import 'voice_message_player.dart';
@@ -60,6 +63,8 @@ class ChatPane extends StatefulWidget {
     this.onSendAttachment,
     this.onSendVoiceMessage,
     this.voiceShortcutTrigger,
+    required this.onLoadStickers,
+    required this.onSearchGifs,
   });
 
   final WorkspaceState state;
@@ -82,6 +87,8 @@ class ChatPane extends StatefulWidget {
     void Function(double progress)? onProgress,
   })? onSendVoiceMessage;
   final ValueNotifier<int>? voiceShortcutTrigger;
+  final Future<List<YapinSticker>> Function() onLoadStickers;
+  final Future<List<YapinGif>> Function(String query) onSearchGifs;
   final Future<void> Function(String content, {String? replyToId}) onSendMessage;
   final Future<void> Function(
     String messageId,
@@ -133,6 +140,8 @@ class _ChatPaneState extends State<ChatPane> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
   final GlobalKey _plusButtonKey = GlobalKey();
+  final GlobalKey<ComposerMediaPickerState> _mediaPickerKey =
+      GlobalKey<ComposerMediaPickerState>();
   late final FocusNode _composerFocus;
 
   YapinMessage? _replyingTo;
@@ -153,6 +162,7 @@ class _ChatPaneState extends State<ChatPane> {
   PickedLocalFile? _stagedFile;
   double? _uploadProgress;
   bool _isRecordingVoice = false;
+  bool _mediaPickerOpen = false;
   double _recordingSecs = 0;
   List<double> _recordingBars = const <double>[];
 
@@ -234,6 +244,7 @@ class _ChatPaneState extends State<ChatPane> {
   void initState() {
     super.initState();
     _composerFocus = FocusNode(onKeyEvent: _handleKeyEvent);
+    HardwareKeyboard.instance.addHandler(_handleMediaShortcut);
     _scrollController.addListener(_onScroll);
     _bindMediaStreams();
     widget.voiceShortcutTrigger?.addListener(_onVoiceShortcut);
@@ -451,6 +462,7 @@ class _ChatPaneState extends State<ChatPane> {
   @override
   void dispose() {
     widget.voiceShortcutTrigger?.removeListener(_onVoiceShortcut);
+    HardwareKeyboard.instance.removeHandler(_handleMediaShortcut);
     _dragSub?.cancel();
     _dropSub?.cancel();
     _recSub?.cancel();
@@ -517,16 +529,110 @@ class _ChatPaneState extends State<ChatPane> {
       });
       return KeyEventResult.handled;
     }
-    if (widget.sendOnEnter &&
-        (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
       final shift = HardwareKeyboard.instance.isShiftPressed;
-      if (!shift) {
+      final primary = Platform.isMacOS
+          ? HardwareKeyboard.instance.isMetaPressed
+          : HardwareKeyboard.instance.isControlPressed;
+      if (!shift && (widget.sendOnEnter || primary)) {
         _submit();
         return KeyEventResult.handled;
       }
     }
     return KeyEventResult.ignored;
+  }
+
+  bool _handleMediaShortcut(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (_mediaPickerOpen && event.logicalKey == LogicalKeyboardKey.escape) {
+      Navigator.of(context, rootNavigator: true).maybePop();
+      return true;
+    }
+    if (!_mediaPickerOpen && !_composerFocus.hasFocus) return false;
+    final primary = Platform.isMacOS
+        ? HardwareKeyboard.instance.isMetaPressed
+        : HardwareKeyboard.instance.isControlPressed;
+    if (!primary || HardwareKeyboard.instance.isAltPressed) return false;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final MediaPickerTab? tab = switch (event.logicalKey) {
+      LogicalKeyboardKey.keyE when !shift => MediaPickerTab.emojis,
+      LogicalKeyboardKey.keyG when !shift => MediaPickerTab.gifs,
+      LogicalKeyboardKey.keyS when !shift => MediaPickerTab.stickers,
+      LogicalKeyboardKey.keyF when shift => MediaPickerTab.favorites,
+      _ => null,
+    };
+    if (tab == null) return false;
+    _openMediaPicker(tab);
+    return true;
+  }
+
+  void _openMediaPicker(MediaPickerTab tab) {
+    if (_mediaPickerOpen) {
+      _mediaPickerKey.currentState?.selectTab(tab);
+      return;
+    }
+    setState(() => _mediaPickerOpen = true);
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss media picker',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 100),
+      pageBuilder: (dialogContext, _, _) {
+        final size = MediaQuery.sizeOf(dialogContext);
+        final width = math.min(680.0, math.max(320.0, size.width - 32));
+        final height = math.min(560.0, math.max(280.0, size.height - 96));
+        return Stack(
+          children: <Widget>[
+            Positioned(
+              right: 16,
+              bottom: 80,
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: ComposerMediaPicker(
+                  key: _mediaPickerKey,
+                  userId: widget.state.currentUserId,
+                  initialTab: tab,
+                  emojis: widget.state.emojisById,
+                  stickers: widget.state.stickersById,
+                  onLoadStickers: widget.onLoadStickers,
+                  onSearchGifs: widget.onSearchGifs,
+                  onInsertText: _insertPickerText,
+                  onSendMedia: _sendPickerMedia,
+                  onClose: () => Navigator.of(dialogContext).pop(),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() {
+      if (mounted) setState(() => _mediaPickerOpen = false);
+    });
+  }
+
+  void _insertPickerText(String value) {
+    final current = _composerController.value;
+    final selection = current.selection.isValid
+        ? current.selection
+        : TextSelection.collapsed(offset: current.text.length);
+    final start = selection.start.clamp(0, current.text.length);
+    final end = selection.end.clamp(start, current.text.length);
+    final text = current.text.replaceRange(start, end, value);
+    _composerController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: start + value.length),
+    );
+    _onComposerChanged(text);
+    _composerFocus.requestFocus();
+  }
+
+  void _sendPickerMedia(String content) {
+    widget.onSendMessage(content, replyToId: _replyingTo?.id);
+    _composerController.clear();
+    setState(() => _replyingTo = null);
   }
 
   void _submit() {
@@ -1072,6 +1178,7 @@ class _ChatPaneState extends State<ChatPane> {
                   widget.mediaBridge != null ? _startVoiceRecording : null,
               onCancelVoice: _cancelVoiceRecording,
               onSendVoice: _stopAndSendVoice,
+              onOpenMediaPicker: _openMediaPicker,
             ),
         ],
       ),
@@ -1717,6 +1824,7 @@ class _MessageRowState extends State<_MessageRow> {
                 channels: widget.state.allChannels,
                 roles: serverRoles,
                 emojisById: widget.state.emojisById,
+                stickersById: widget.state.stickersById,
                 baseStyle: TextStyle(
                   color: colors.textMuted,
                   fontSize: 12.5,
@@ -1862,6 +1970,7 @@ class _MessageRowState extends State<_MessageRow> {
                                   channels: widget.state.allChannels,
                                   roles: serverRoles,
                                   emojisById: widget.state.emojisById,
+                                  stickersById: widget.state.stickersById,
                                   baseStyle: baseStyle,
                                   selectable: true,
                                   onUserMentionTap: widget.onUserMentionTap,
@@ -2376,6 +2485,7 @@ class _Composer extends StatelessWidget {
     this.onStartVoice,
     this.onCancelVoice,
     this.onSendVoice,
+    required this.onOpenMediaPicker,
   });
 
   final GlobalKey plusButtonKey;
@@ -2399,6 +2509,7 @@ class _Composer extends StatelessWidget {
   final VoidCallback? onStartVoice;
   final VoidCallback? onCancelVoice;
   final VoidCallback? onSendVoice;
+  final ValueChanged<MediaPickerTab> onOpenMediaPicker;
 
   String _formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';
@@ -2418,7 +2529,7 @@ class _Composer extends StatelessWidget {
         replyingTo != null || editingMessage != null || stagedFile != null;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -2562,7 +2673,7 @@ class _Composer extends StatelessWidget {
             ),
           Container(
             constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: colors.composerBg,
               borderRadius: BorderRadius.vertical(
@@ -2681,7 +2792,7 @@ class _Composer extends StatelessWidget {
                       ),
                       if (onStartVoice != null && editingMessage == null)
                         Padding(
-                          padding: const EdgeInsets.only(left: 2),
+                          padding: const EdgeInsets.only(left: 4),
                           child: PikoIconButton(
                             icon: Icons.mic_none_rounded,
                             tooltip: 'Record voice message',
@@ -2691,21 +2802,53 @@ class _Composer extends StatelessWidget {
                             onPressed: onStartVoice,
                           ),
                         ),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: PikoIconButton(
-                          icon: editingMessage != null
-                              ? Icons.check_rounded
-                              : Icons.send_rounded,
-                          tooltip: editingMessage != null
-                              ? 'Save edit'
-                              : 'Send message',
-                          color: colors.accent,
+                      if (editingMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: PikoIconButton(
+                            icon: Icons.check_rounded,
+                            tooltip: 'Save edit',
+                            color: colors.accent,
+                            size: 32,
+                            iconSize: 18,
+                            onPressed: onSubmit,
+                          ),
+                        )
+                      else ...<Widget>[
+                        const SizedBox(width: 4),
+                        PikoIconButton(
+                          icon: Icons.gif_box_outlined,
+                          tooltip: 'GIFs',
+                          shortcuts: const <String>['⌘', 'G'],
+                          size: 32,
+                          iconSize: 20,
+                          onPressed: () => onOpenMediaPicker(MediaPickerTab.gifs),
+                        ),
+                        PikoIconButton(
+                          icon: Icons.star_outline_rounded,
+                          tooltip: 'Favorites',
+                          shortcuts: const <String>['⌘', '⇧', 'F'],
+                          size: 32,
+                          iconSize: 19,
+                          onPressed: () => onOpenMediaPicker(MediaPickerTab.favorites),
+                        ),
+                        PikoIconButton(
+                          icon: Icons.sticky_note_2_outlined,
+                          tooltip: 'Stickers',
+                          shortcuts: const <String>['⌘', 'S'],
                           size: 32,
                           iconSize: 18,
-                          onPressed: onSubmit,
+                          onPressed: () => onOpenMediaPicker(MediaPickerTab.stickers),
                         ),
-                      ),
+                        PikoIconButton(
+                          icon: Icons.emoji_emotions_outlined,
+                          tooltip: 'Emojis',
+                          shortcuts: const <String>['⌘', 'E'],
+                          size: 32,
+                          iconSize: 19,
+                          onPressed: () => onOpenMediaPicker(MediaPickerTab.emojis),
+                        ),
+                      ],
                     ],
                   ),
           ),

@@ -189,6 +189,26 @@ class YapinHttpClient {
     return const <String, dynamic>{};
   }
 
+  Future<dynamic> webApiGet(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    final response = await _sendWithRefresh(
+      (token) => _dio.get<dynamic>(
+        '$webBaseUrl$path',
+        queryParameters: queryParameters,
+        options: Options(
+          headers: <String, String>{
+            if (token != null && token.isNotEmpty)
+              'Authorization': 'Bearer $token',
+          },
+        ),
+      ),
+      checkMfa: false,
+    );
+    return response.data;
+  }
+
   Future<void> putBinary(
     String url,
     Stream<List<int>> body, {

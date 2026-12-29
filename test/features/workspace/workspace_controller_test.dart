@@ -9,6 +9,7 @@ import 'package:piko/core/models/channel.dart';
 import 'package:piko/core/models/command.dart';
 import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/message.dart';
+import 'package:piko/core/models/media_picker.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
 import 'package:piko/core/platform/native_media_bridge.dart';
@@ -388,6 +389,13 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async =>
       const <YapinEmoji>[];
+
+  @override
+  Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds}) async =>
+      const <YapinSticker>[];
+
+  @override
+  Future<List<YapinGif>> searchGifs(String query) async => const <YapinGif>[];
 
   @override
   Future<YapinInviteCard?> fetchInviteCard(String code) async => null;

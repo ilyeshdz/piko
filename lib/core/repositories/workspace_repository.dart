@@ -9,6 +9,7 @@ import '../models/channel.dart';
 import '../models/command.dart';
 import '../models/emoji.dart';
 import '../models/message.dart';
+import '../models/media_picker.dart';
 import '../models/profile.dart';
 import '../models/server.dart';
 import '../network/yapin_http_client.dart';
@@ -169,6 +170,8 @@ abstract class WorkspaceRepository {
   Future<void> setVanityInvite(String serverId, String code);
   Future<void> deleteServerInvite(String code);
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids);
+  Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds});
+  Future<List<YapinGif>> searchGifs(String query);
   Future<YapinInviteCard?> fetchInviteCard(String code);
   Future<String> joinServerByInvite(String code);
   Future<String?> pressMessageButton(String messageId, String customId);
@@ -1120,6 +1123,62 @@ class LiveYapinRepository implements WorkspaceRepository {
       }
     }
     return out;
+  }
+
+  @override
+  Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds}) async {
+    if (stickerIds != null && stickerIds.isEmpty) {
+      return const <YapinSticker>[];
+    }
+    final idFilter = stickerIds == null
+        ? const <String, dynamic>{}
+        : <String, dynamic>{'id': 'in.(${stickerIds.toSet().join(',')})'};
+    dynamic raw;
+    try {
+      raw = await httpClient.restGet(
+        'stickers',
+        queryParameters: <String, dynamic>{
+          'select': 'id,name,path,animated,server_id',
+          'order': 'name.asc',
+          'limit': '500',
+          ...idFilter,
+        },
+      );
+    } on Object {
+      raw = await httpClient.restGet(
+        'stickers',
+        queryParameters: <String, dynamic>{
+          'select': 'id,name,path,server_id',
+          'order': 'name.asc',
+          'limit': '500',
+          ...idFilter,
+        },
+      );
+    }
+    if (raw is! List) return const <YapinSticker>[];
+    return raw
+        .whereType<Map>()
+        .map((row) => YapinSticker.fromJson(Map<String, dynamic>.from(row)))
+        .where((sticker) => sticker.id.isNotEmpty && sticker.path.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<List<YapinGif>> searchGifs(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const <YapinGif>[];
+    final raw = await httpClient.webApiGet(
+      '/api/gifs',
+      queryParameters: <String, dynamic>{'q': trimmed, 'w': '320'},
+    );
+    if (raw is! Map || raw['results'] is! List) {
+      return const <YapinGif>[];
+    }
+    return (raw['results'] as List)
+        .whereType<Map>()
+        .map((row) => YapinGif.fromJson(Map<String, dynamic>.from(row)))
+        .where((gif) => gif.url.startsWith('https://'))
+        .toList();
   }
 
   @override
@@ -2941,6 +3000,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   @override
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async =>
       const <YapinEmoji>[];
+
+  @override
+  Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds}) async =>
+      const <YapinSticker>[];
+
+  @override
+  Future<List<YapinGif>> searchGifs(String query) async => const <YapinGif>[];
 
   @override
   Future<YapinInviteCard?> fetchInviteCard(String code) async {

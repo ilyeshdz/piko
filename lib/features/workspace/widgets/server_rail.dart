@@ -546,9 +546,6 @@ class _RailTileState extends State<_RailTile> {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final active = widget.selected || _hovered;
-    final pillHeight = widget.selected
-        ? 32.0
-        : (_hovered ? 20.0 : (widget.unreadCount > 0 ? 8.0 : 0.0));
 
     return PikoTooltip(
       label: widget.tooltip,
@@ -563,21 +560,6 @@ class _RailTileState extends State<_RailTile> {
           child: Stack(
             alignment: Alignment.center,
             children: <Widget>[
-              Positioned(
-                left: 0,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: 4,
-                  height: pillHeight,
-                  decoration: BoxDecoration(
-                    color:
-                        widget.selected ? Colors.white : colors.textSecondary,
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(4),
-                    ),
-                  ),
-                ),
-              ),
               GestureDetector(
                 onTap: widget.onTap,
                 onSecondaryTapDown: widget.onSecondaryTapDown,

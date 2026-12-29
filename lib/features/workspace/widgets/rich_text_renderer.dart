@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
 import '../../../core/models/emoji.dart';
+import '../../../core/models/media_picker.dart';
 import '../../../core/models/profile.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
@@ -32,6 +33,11 @@ List<String> extractCustomEmojiIds(String text) {
   return re.allMatches(text).map((m) => m.group(1)!).toSet().toList();
 }
 
+List<String> extractStickerIds(String text) {
+  final re = RegExp(r'<sticker:([0-9a-fA-F-]{36})>', caseSensitive: false);
+  return re.allMatches(text).map((match) => match.group(1)!).toSet().toList();
+}
+
 /// Renders Yapin' Markdown, mention pills (`@user`,
 /// `#channel`, `@role`, `@everyone`, `@here`), custom inline emojis
 /// (`<:name:id>`), code blocks, and clickable URLs.
@@ -43,6 +49,7 @@ class PikoRichText extends StatelessWidget {
     this.channels = const <YapinChannel>[],
     this.roles = const <YapinRole>[],
     this.emojisById = const <String, YapinEmoji>{},
+    this.stickersById = const <String, YapinSticker>{},
     this.baseStyle,
     this.maxLines,
     this.overflow = TextOverflow.clip,
@@ -59,6 +66,7 @@ class PikoRichText extends StatelessWidget {
   final List<YapinChannel> channels;
   final List<YapinRole> roles;
   final Map<String, YapinEmoji> emojisById;
+  final Map<String, YapinSticker> stickersById;
   final TextStyle? baseStyle;
   final int? maxLines;
   final TextOverflow overflow;
@@ -246,7 +254,8 @@ class PikoRichText extends StatelessWidget {
     r'|(\*\*[^*]+\*\*)'
     r'|(~~[^~]+~~)'
     r'|(\*[^*\s][^*]*\*)'
-    r'|(@everyone\b|@here\b)',
+    r'|(@everyone\b|@here\b)'
+    r'|(<sticker:([0-9a-fA-F-]{36})>)',
   );
 
   List<InlineSpan> _parseInlineSpans(
@@ -451,6 +460,30 @@ class PikoRichText extends StatelessWidget {
               label: match.group(18)!,
               color: colors.idle,
             ),
+          ),
+        );
+      } else if (match.group(19) != null) {
+        final sticker = stickersById[match.group(20)!];
+        final url = sticker != null
+            ? YapinMediaUrlBuilder.resolve('stickers', sticker.path)
+            : null;
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: url == null
+                ? Text('[Sticker]', style: effectiveBase)
+                : Image.network(
+                    url,
+                    width: 168,
+                    height: 168,
+                    cacheWidth: 384,
+                    cacheHeight: 384,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => Text(
+                      sticker!.name,
+                      style: effectiveBase,
+                    ),
+                  ),
           ),
         );
       }

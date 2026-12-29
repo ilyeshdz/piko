@@ -11,6 +11,7 @@ import '../../core/models/channel.dart';
 import '../../core/models/command.dart';
 import '../../core/models/emoji.dart';
 import '../../core/models/message.dart';
+import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
 import '../../core/network/yapin_http_client.dart';
@@ -74,6 +75,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   StreamSubscription<RealtimeEvent>? _eventSub;
   StreamSubscription<RealtimeConnectionState>? _connSub;
   Timer? _heartbeatTimer;
+  bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final List<String> _recentChannelIds = <String>[];
   final Set<String> _hydratedMembersServers = <String>{};
@@ -1427,12 +1429,32 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
     final userIds = <String>{...referencedUserIds};
     final emojiIds = <String>{};
+    final stickerIds = <String>{};
     final inviteCodes = <String>{};
     for (final text in texts) {
       if (text.isEmpty) continue;
       userIds.addAll(extractMentionedUserIds(text));
       emojiIds.addAll(extractCustomEmojiIds(text));
+      stickerIds.addAll(extractStickerIds(text));
       inviteCodes.addAll(extractInviteCodes(text));
+    }
+
+    final missingStickers = stickerIds
+        .where((id) => !state.stickersById.containsKey(id))
+        .toList();
+    if (missingStickers.isNotEmpty) {
+      try {
+        final fetched = await repo.fetchStickers(stickerIds: missingStickers);
+        if (gen == _generation && fetched.isNotEmpty) {
+          final stickers = Map<String, YapinSticker>.from(state.stickersById);
+          for (final sticker in fetched) {
+            stickers[sticker.id] = sticker;
+          }
+          state = state.copyWith(stickersById: stickers);
+        }
+      } on Object {
+        // Sticker rows are optional on accounts without sticker access.
+      }
     }
 
     final missingUsers =
@@ -1492,6 +1514,30 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         // Non-fatal hydration.
       }
     }
+  }
+
+  Future<List<YapinSticker>> loadComposerStickers() async {
+    final repo = _repo;
+    if (repo == null) return const <YapinSticker>[];
+    if (_stickersHydrated) return state.stickersById.values.toList();
+    try {
+      final fetched = await repo.fetchStickers();
+      final stickers = Map<String, YapinSticker>.from(state.stickersById);
+      for (final sticker in fetched) {
+        stickers[sticker.id] = sticker;
+      }
+      state = state.copyWith(stickersById: stickers);
+      _stickersHydrated = true;
+      return state.stickersById.values.toList();
+    } on Object {
+      return state.stickersById.values.toList();
+    }
+  }
+
+  Future<List<YapinGif>> searchComposerGifs(String query) async {
+    final repo = _repo;
+    if (repo == null) return const <YapinGif>[];
+    return repo.searchGifs(query);
   }
 
   Future<void> joinServerByInvite(String code) async {
