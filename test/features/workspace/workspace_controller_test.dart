@@ -17,6 +17,7 @@ import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/media_picker.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/platform/native_media_bridge.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
@@ -475,6 +476,8 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<YapinServer> createServer({
     required String name,
     String description = '',
+    YapinServerTemplate template = YapinServerTemplate.blank,
+    String? iconPath,
   }) async =>
       YapinServer(id: 'created-server', name: name, ownerId: currentUserId);
 

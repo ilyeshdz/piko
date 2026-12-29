@@ -605,8 +605,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       void openCreateServerDialog() {
         CreateServerDialog.show(
           context: context,
-          onCreate: (name, description) =>
-              controller.createServer(name: name, description: description),
+          mediaBridge: mediaBridge,
+          onCreate: (name, description, template, iconFile) =>
+              controller.createServer(
+                name: name,
+                description: description,
+                template: template,
+                iconFile: iconFile,
+              ),
+          onJoin: controller.joinServerByInvite,
         );
       }
 

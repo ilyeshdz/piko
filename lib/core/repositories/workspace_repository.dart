@@ -12,6 +12,7 @@ import '../models/message.dart';
 import '../models/media_picker.dart';
 import '../models/profile.dart';
 import '../models/server.dart';
+import '../models/server_template.dart';
 import '../network/yapin_http_client.dart';
 import '../realtime/realtime_models.dart';
 import '../realtime/yapin_realtime_client.dart';
@@ -173,6 +174,8 @@ abstract class WorkspaceRepository {
   Future<YapinServer> createServer({
     required String name,
     String description = '',
+    YapinServerTemplate template = YapinServerTemplate.blank,
+    String? iconPath,
   });
   Future<void> joinPublicServer(String serverId);
   Future<String?> pressMessageButton(String messageId, String customId);
@@ -1282,6 +1285,8 @@ class LiveYapinRepository implements WorkspaceRepository {
   Future<YapinServer> createServer({
     required String name,
     String description = '',
+    YapinServerTemplate template = YapinServerTemplate.blank,
+    String? iconPath,
   }) async {
     final safeName = name.trim();
     if (safeName.isEmpty || safeName.length > 80) {
@@ -1293,15 +1298,61 @@ class LiveYapinRepository implements WorkspaceRepository {
         'name': safeName,
         'description': description.trim(),
         'owner_id': currentUserId,
+        ...?iconPath == null ? null : <String, dynamic>{'icon_path': iconPath},
       },
     );
     if (raw is List && raw.isNotEmpty && raw.first is Map) {
-      return YapinServer.fromJson(Map<String, dynamic>.from(raw.first as Map));
+      final server = YapinServer.fromJson(
+        Map<String, dynamic>.from(raw.first as Map),
+      );
+      await _createServerTemplate(server.id, template);
+      return server;
     }
-    if (raw is Map) return YapinServer.fromJson(Map<String, dynamic>.from(raw));
+    if (raw is Map) {
+      final server = YapinServer.fromJson(Map<String, dynamic>.from(raw));
+      await _createServerTemplate(server.id, template);
+      return server;
+    }
     throw const YapinApiException(
       'The server was created without a response row.',
     );
+  }
+
+  Future<void> _createServerTemplate(
+    String serverId,
+    YapinServerTemplate template,
+  ) async {
+    if (template == YapinServerTemplate.blank) return;
+    final category = await httpClient.restPost(
+      'channel_categories',
+      body: <String, dynamic>{
+        'server_id': serverId,
+        'name': template.categoryName,
+        'position': 0,
+      },
+    );
+    final categoryId =
+        category is List && category.isNotEmpty && category.first is Map
+        ? (category.first as Map)['id']?.toString()
+        : category is Map
+        ? category['id']?.toString()
+        : null;
+    if (categoryId == null || categoryId.isEmpty) {
+      throw const YapinApiException('Could not create the starter category.');
+    }
+    for (var index = 0; index < template.channels.length; index++) {
+      final channel = template.channels[index];
+      await httpClient.restPost(
+        'channels',
+        body: <String, dynamic>{
+          'server_id': serverId,
+          'category_id': categoryId,
+          'name': channel,
+          'kind': template.isVoice(channel) ? 'voice' : 'text',
+          'position': index,
+        },
+      );
+    }
   }
 
   @override
@@ -3509,6 +3560,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   Future<YapinServer> createServer({
     required String name,
     String description = '',
+    YapinServerTemplate template = YapinServerTemplate.blank,
+    String? iconPath,
   }) async {
     final safeName = name.trim();
     if (safeName.isEmpty || safeName.length > 80) {
@@ -3519,11 +3572,12 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       name: safeName,
       ownerId: demoUserId,
       description: description.trim(),
+      iconPath: iconPath,
       memberCount: 1,
       createdAt: DateTime.now().toUtc(),
     );
     _demoDiscoverableServers.add(server);
-    _addDemoServerToWorkspace(server);
+    _addDemoServerToWorkspace(server, template);
     return server;
   }
 
@@ -3538,7 +3592,10 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     _addDemoServerToWorkspace(server);
   }
 
-  void _addDemoServerToWorkspace(YapinServer server) {
+  void _addDemoServerToWorkspace(
+    YapinServer server, [
+    YapinServerTemplate template = YapinServerTemplate.blank,
+  ]) {
     if (_bootstrap.servers.any((existing) => existing.id == server.id)) return;
     final categoryId = 'demo-category-${server.id}';
     final channelId = 'demo-channel-${server.id}';
@@ -3552,7 +3609,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         ChannelCategory(
           id: categoryId,
           serverId: server.id,
-          name: 'General',
+          name: template == YapinServerTemplate.blank
+              ? 'General'
+              : template.categoryName,
           position: 0,
         ),
       ],
@@ -3561,11 +3620,20 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         YapinChannel(
           id: channelId,
           kind: 'text',
-          name: 'general',
+          name: template.channels.first,
           serverId: server.id,
           categoryId: categoryId,
           position: 0,
         ),
+        for (var index = 1; index < template.channels.length; index++)
+          YapinChannel(
+            id: 'demo-channel-${server.id}-$index',
+            kind: template.isVoice(template.channels[index]) ? 'voice' : 'text',
+            name: template.channels[index],
+            serverId: server.id,
+            categoryId: categoryId,
+            position: index,
+          ),
       ],
       dmChannels: _bootstrap.dmChannels,
       membersByServer: members,

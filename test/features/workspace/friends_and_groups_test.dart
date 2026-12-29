@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/features/workspace/widgets/create_group_dialog.dart';
 import 'package:piko/features/workspace/widgets/friends_pane.dart';
@@ -91,11 +92,18 @@ void main() {
     final created = await ctrl.createServer(
       name: 'My new space',
       description: 'A place to hang out.',
+      template: YapinServerTemplate.gaming,
     );
     state = container.read(workspaceControllerProvider);
     expect(created, isTrue);
     expect(state.activeServer?.name, 'My new space');
     expect(state.activeChannel?.name, 'general');
+    expect(
+      state.allChannels
+          .where((channel) => channel.serverId == state.activeServerId)
+          .map((channel) => channel.name),
+      containsAll(<String>['general', 'looking-for-group', 'clips', 'voice']),
+    );
   });
 
   test('DemoWorkspaceRepository and WorkspaceController support friends and group DMs',

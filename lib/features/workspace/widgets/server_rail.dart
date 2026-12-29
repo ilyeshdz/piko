@@ -208,18 +208,21 @@ class ServerRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final items = _buildItems();
-    final unreadDms = dmChannels
-        .where(
-          (c) =>
-              !mutedChannelIds.contains(c.id) &&
-              (unreadByChannel[c.id] ?? 0) > 0,
-        )
-        .toList()
-      ..sort((a, b) {
-        final ta = a.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final tb = b.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return tb.compareTo(ta);
-      });
+    final unreadDms =
+        dmChannels
+            .where(
+              (c) =>
+                  !mutedChannelIds.contains(c.id) &&
+                  (unreadByChannel[c.id] ?? 0) > 0,
+            )
+            .toList()
+          ..sort((a, b) {
+            final ta =
+                a.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final tb =
+                b.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return tb.compareTo(ta);
+          });
     final visibleUnreadDms = unreadDms.take(5).toList();
 
     return Container(
@@ -237,9 +240,7 @@ class ServerRail extends StatelessWidget {
             unreadCount: unreadForDms,
             showBadgeWhenSelected: true,
             onTap: onSelectDms,
-            child: const Center(
-              child: PikoLogo(size: 24, semanticLabel: null),
-            ),
+            child: const Center(child: PikoLogo(size: 24, semanticLabel: null)),
           ),
           for (final dm in visibleUnreadDms) ...<Widget>[
             const SizedBox(height: 8),
@@ -262,61 +263,6 @@ class ServerRail extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 8),
-          _RailTile(
-            tooltip: 'Discover servers',
-            selected: navSection == WorkspaceNavSection.discover,
-            unreadCount: 0,
-            onTap: onSelectDiscover,
-            child: Icon(
-              LucideIcons.compass,
-              size: 21,
-              color: navSection == WorkspaceNavSection.discover
-                  ? Colors.white
-                  : colors.textSecondary,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Divider(height: 1, color: colors.border),
-          ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final item = items[index];
-                if (item.folder != null) {
-                  final folder = item.folder!;
-                  final members = item.folderServers!;
-                  final isOpen = openFolderIds.contains(folder.id);
-                  return _FolderTile(
-                    folder: folder,
-                    servers: members,
-                    isOpen: isOpen,
-                    navSection: navSection,
-                    activeServerId: activeServerId,
-                    unreadForServer: unreadForServer,
-                    onToggle: () => onToggleFolder(folder.id),
-                    onSelectServer: onSelectServer,
-                    onSecondaryTapServer: (server, pos) =>
-                        _openServerMenu(context, server, pos),
-                  );
-                }
-                final server = item.server!;
-                return _buildServerTile(context, server);
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-          _RailTile(
-            tooltip: 'Create a server',
-            selected: false,
-            unreadCount: 0,
-            onTap: onCreateServer,
-            child: Icon(LucideIcons.plus, size: 22, color: colors.textSecondary),
-          ),
           if (isDemo) ...<Widget>[
             const SizedBox(height: 6),
             PikoBadgePill(
@@ -328,6 +274,70 @@ class ServerRail extends StatelessWidget {
               letterSpacing: 0.4,
             ),
           ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Divider(height: 1, color: colors.border),
+          ),
+          Expanded(
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                itemCount: items.length + 2,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  if (index == items.length) {
+                    return _RailTile(
+                      tooltip: 'Discover servers',
+                      selected: navSection == WorkspaceNavSection.discover,
+                      unreadCount: 0,
+                      onTap: onSelectDiscover,
+                      child: Icon(
+                        LucideIcons.compass,
+                        size: 21,
+                        color: navSection == WorkspaceNavSection.discover
+                            ? Colors.white
+                            : colors.textSecondary,
+                      ),
+                    );
+                  }
+                  if (index == items.length + 1) {
+                    return _RailTile(
+                      tooltip: 'Create a server',
+                      selected: false,
+                      unreadCount: 0,
+                      onTap: onCreateServer,
+                      child: Icon(
+                        LucideIcons.plus,
+                        size: 22,
+                        color: colors.textSecondary,
+                      ),
+                    );
+                  }
+                  final item = items[index];
+                  if (item.folder != null) {
+                    final folder = item.folder!;
+                    final members = item.folderServers!;
+                    final isOpen = openFolderIds.contains(folder.id);
+                    return _FolderTile(
+                      folder: folder,
+                      servers: members,
+                      isOpen: isOpen,
+                      navSection: navSection,
+                      activeServerId: activeServerId,
+                      unreadForServer: unreadForServer,
+                      onToggle: () => onToggleFolder(folder.id),
+                      onSelectServer: onSelectServer,
+                      onSecondaryTapServer: (server, pos) =>
+                          _openServerMenu(context, server, pos),
+                    );
+                  }
+                  return _buildServerTile(context, item.server!);
+                },
+              ),
+            ),
+          ),
           const SizedBox(height: 10),
         ],
       ),

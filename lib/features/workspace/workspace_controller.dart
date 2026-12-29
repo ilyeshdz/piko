@@ -14,6 +14,7 @@ import '../../core/models/message.dart';
 import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
+import '../../core/models/server_template.dart';
 import '../../core/network/yapin_http_client.dart';
 import '../../core/platform/native_media_bridge.dart';
 import '../../core/realtime/realtime_models.dart';
@@ -714,13 +715,27 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   Future<bool> createServer({
     required String name,
     String description = '',
+    YapinServerTemplate template = YapinServerTemplate.blank,
+    PickedLocalFile? iconFile,
   }) async {
     final repo = _repo;
     if (repo == null) return false;
     try {
+      String? iconPath;
+      if (iconFile != null) {
+        iconPath = await repo.uploadMediaAsset(
+          bucket: 'icons',
+          localPath: iconFile.path,
+          name: iconFile.name,
+          mime: iconFile.mime,
+        );
+        if (!ref.mounted) return false;
+      }
       final server = await repo.createServer(
         name: name,
         description: description,
+        template: template,
+        iconPath: iconPath,
       );
       if (!ref.mounted) return false;
       await reload();
@@ -2206,24 +2221,29 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     return repo.searchGifs(query);
   }
 
-  Future<void> joinServerByInvite(String code) async {
+  Future<bool> joinServerByInvite(String code) async {
     final repo = _repo;
-    if (repo == null) return;
+    if (repo == null) return false;
+    final trimmed = code.trim();
+    final inviteCode =
+        Uri.tryParse(trimmed)?.pathSegments.lastOrNull ?? trimmed;
     try {
-      final serverId = await repo.joinServerByInvite(code);
-      if (!ref.mounted) return;
-      final existingCard = state.inviteCardsByCode[code];
+      final serverId = await repo.joinServerByInvite(inviteCode);
+      if (!ref.mounted) return false;
+      final existingCard = state.inviteCardsByCode[inviteCode];
       if (existingCard != null) {
         final cards = Map<String, YapinInviteCard>.from(state.inviteCardsByCode)
-          ..[code] = existingCard.copyWith(alreadyMember: true);
+          ..[inviteCode] = existingCard.copyWith(alreadyMember: true);
         state = state.copyWith(inviteCardsByCode: cards);
       }
       await reload();
-      if (!ref.mounted) return;
+      if (!ref.mounted) return false;
       await selectServer(serverId);
+      return ref.mounted;
     } on Object catch (err) {
-      if (!ref.mounted) return;
+      if (!ref.mounted) return false;
       state = state.copyWith(noticeMessage: 'Could not join server: $err');
+      return false;
     }
   }
 
