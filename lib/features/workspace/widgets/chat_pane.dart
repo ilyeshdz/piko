@@ -189,7 +189,10 @@ class _ChatPaneState extends State<ChatPane> {
   bool _showJumpToLatest = false;
   String? _highlightedMessageId;
   Timer? _highlightTimer;
-  final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+  String? _pendingJumpMessageId;
+  final GlobalKey _jumpTargetKey = GlobalKey();
+  Map<String, YapinEmoji>? _cachedEmojiSource;
+  Map<String, String> _cachedEmojiUrls = const <String, String>{};
 
   StreamSubscription<bool>? _dragSub;
   StreamSubscription<List<PickedLocalFile>>? _dropSub;
@@ -257,7 +260,9 @@ class _ChatPaneState extends State<ChatPane> {
         .firstMatch(value.text.substring(0, caret));
     if (match == null) return;
     final start = caret - match.group(0)!.length;
-    final insertion = choice.custom == null ? choice.value : choice.custom!.token;
+    final insertion = choice.custom == null
+        ? choice.value
+        : choice.custom!.token;
     final text = value.text.replaceRange(start, caret, insertion);
     _composerController.value = TextEditingValue(
       text: text,
@@ -477,46 +482,52 @@ class _ChatPaneState extends State<ChatPane> {
     );
   }
 
-  void _jumpToMessage(String messageId) {
-    final targetCtx = _messageKeys[messageId]?.currentContext;
-    if (targetCtx != null) {
-      Scrollable.ensureVisible(
-        targetCtx,
-        alignment: 0.4,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      );
-      _highlightMessage(messageId);
-      return;
-    }
+  Future<void> _jumpToMessage(String messageId) async {
     final list = widget.state.filteredActiveMessages;
     final idx = list.indexWhere((m) => m.id == messageId);
-    if (idx != -1 && _scrollController.hasClients) {
-      final frac = list.length <= 1 ? 0.0 : idx / (list.length - 1);
-      final targetOffset =
-          (_scrollController.position.maxScrollExtent * (1 - frac)).clamp(
-            0.0,
-            _scrollController.position.maxScrollExtent,
-          );
-      _scrollController
-          .animateTo(
-            targetOffset,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-          )
-          .then((_) {
-            if (!mounted) return;
-            final ctxAfter = _messageKeys[messageId]?.currentContext;
-            if (ctxAfter != null && ctxAfter.mounted) {
-              Scrollable.ensureVisible(
-                ctxAfter,
-                alignment: 0.4,
-                duration: const Duration(milliseconds: 140),
-              );
-            }
-            _highlightMessage(messageId);
-          });
+    if (idx == -1) return;
+    if (_pendingJumpMessageId != messageId) {
+      setState(() => _pendingJumpMessageId = messageId);
     }
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    var targetCtx = _jumpTargetKey.currentContext;
+    if (targetCtx == null || !targetCtx.mounted) {
+      if (!_scrollController.hasClients) {
+        _finishJump(messageId);
+        return;
+      }
+      final frac = list.length <= 1 ? 0.0 : idx / (list.length - 1);
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      final targetOffset = (maxExtent * (1 - frac)).clamp(0.0, maxExtent);
+      await _scrollController.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+      if (!mounted) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      targetCtx = _jumpTargetKey.currentContext;
+    }
+    if (targetCtx != null && targetCtx.mounted) {
+      await Scrollable.ensureVisible(
+        targetCtx,
+        alignment: 0.4,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (!mounted) return;
+    _finishJump(messageId);
+  }
+
+  void _finishJump(String messageId) {
+    if (!mounted) return;
+    if (_pendingJumpMessageId != null) {
+      setState(() => _pendingJumpMessageId = null);
+    }
+    _highlightMessage(messageId);
   }
 
   void _highlightMessage(String messageId) {
@@ -541,7 +552,7 @@ class _ChatPaneState extends State<ChatPane> {
       _showJumpToLatest = false;
       _highlightedMessageId = null;
       _highlightTimer?.cancel();
-      _messageKeys.clear();
+      _pendingJumpMessageId = null;
       _composerController.clear();
       _searchController.clear();
     }
@@ -987,12 +998,12 @@ class _ChatPaneState extends State<ChatPane> {
     if (!mounted) return;
     final isJoined = widget.state.servers.any((item) => item.id == serverId);
     final onlineCount =
-        (widget.state.membersByServer[serverId] ?? const <String>[])
-            .where((userId) {
-              final status = widget.state.presenceByUser[userId];
-              return status == 'online' || status == 'idle' || status == 'dnd';
-            })
-            .length;
+        (widget.state.membersByServer[serverId] ?? const <String>[]).where((
+          userId,
+        ) {
+          final status = widget.state.presenceByUser[userId];
+          return status == 'online' || status == 'idle' || status == 'dnd';
+        }).length;
     await showServerInfoPopover(
       context: context,
       server: server,
@@ -1126,10 +1137,14 @@ class _ChatPaneState extends State<ChatPane> {
     final colors = context.pikoColors;
     final state = widget.state;
     final channel = state.activeChannel;
-    _composerController.emojiUrls = <String, String>{
-      for (final emoji in state.emojisById.values)
-        emoji.id: ?YapinMediaUrlBuilder.resolve('emojis', emoji.path),
-    };
+    if (!identical(_cachedEmojiSource, state.emojisById)) {
+      _cachedEmojiSource = state.emojisById;
+      _cachedEmojiUrls = <String, String>{
+        for (final emoji in state.emojisById.values)
+          emoji.id: ?YapinMediaUrlBuilder.resolve('emojis', emoji.path),
+      };
+    }
+    _composerController.emojiUrls = _cachedEmojiUrls;
     final allMessages = state.activeMessages;
     final messages = state.filteredActiveMessages;
     final isLoading =
@@ -1199,8 +1214,8 @@ class _ChatPaneState extends State<ChatPane> {
                               ),
                             )
                           : () {
-                              final dmPartnerId = channel.isDm &&
-                                      channel.kind != 'group'
+                              final dmPartnerId =
+                                  channel.isDm && channel.kind != 'group'
                                   ? channel.memberIds
                                         .where(
                                           (id) => id != state.currentUserId,
@@ -1224,169 +1239,181 @@ class _ChatPaneState extends State<ChatPane> {
                                     : null,
                               );
                             }()
-                    : Stack(
-                        children: <Widget>[
-                          ListView.builder(
-                            controller: _scrollController,
-                            reverse: true,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            itemCount: messages.length + (hasMore ? 1 : 0),
-                            itemBuilder: (context, index) {
-                              if (hasMore && index == messages.length) {
-                                return Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(top: 10),
-                                    child: PikoButton(
-                                      label: isLoading
-                                          ? 'Loading older messages…'
-                                          : 'Load older messages',
-                                      variant: PikoButtonVariant.ghost,
-                                      size: PikoButtonSize.sm,
-                                      onPressed: isLoading
-                                          ? null
-                                          : widget.onLoadOlder,
+                    : SelectionArea(
+                        child: Stack(
+                          children: <Widget>[
+                            ListView.builder(
+                              controller: _scrollController,
+                              addAutomaticKeepAlives: false,
+                              reverse: true,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              itemCount: messages.length + (hasMore ? 1 : 0),
+                              itemBuilder: (context, index) {
+                                if (hasMore && index == messages.length) {
+                                  return Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 10),
+                                      child: PikoButton(
+                                        label: isLoading
+                                            ? 'Loading older messages…'
+                                            : 'Load older messages',
+                                        variant: PikoButtonVariant.ghost,
+                                        size: PikoButtonSize.sm,
+                                        onPressed: isLoading
+                                            ? null
+                                            : widget.onLoadOlder,
+                                      ),
                                     ),
-                                  ),
-                                );
-                              }
+                                  );
+                                }
 
-                              final msgIndex = messages.length - 1 - index;
-                              final message = messages[msgIndex];
-                              final prev = msgIndex > 0
-                                  ? messages[msgIndex - 1]
-                                  : null;
-                              final showDateHeader =
-                                  prev == null ||
-                                  !_sameDay(prev.createdAt, message.createdAt);
-                              final grouped =
-                                  !showDateHeader &&
-                                  prev.authorId == message.authorId &&
-                                  message.replyToId == null &&
-                                  message.createdAt
-                                          .difference(prev.createdAt)
-                                          .inMinutes <
-                                      5;
-                              final isNewDivider =
-                                  showDateHeader &&
-                                  unreadBannerCount > 0 &&
-                                  msgIndex == 0;
+                                final msgIndex = messages.length - 1 - index;
+                                final message = messages[msgIndex];
+                                final prev = msgIndex > 0
+                                    ? messages[msgIndex - 1]
+                                    : null;
+                                final showDateHeader =
+                                    prev == null ||
+                                    !_sameDay(
+                                      prev.createdAt,
+                                      message.createdAt,
+                                    );
+                                final grouped =
+                                    !showDateHeader &&
+                                    prev.authorId == message.authorId &&
+                                    message.replyToId == null &&
+                                    message.createdAt
+                                            .difference(prev.createdAt)
+                                            .inMinutes <
+                                        5;
+                                final isNewDivider =
+                                    showDateHeader &&
+                                    unreadBannerCount > 0 &&
+                                    msgIndex == 0;
 
-                              final replyTarget = message.replyToId != null
-                                  ? allMessages
-                                        .where((m) => m.id == message.replyToId)
-                                        .firstOrNull
-                                  : null;
-                              final msgKey = _messageKeys.putIfAbsent(
-                                message.id,
-                                () => GlobalKey(),
-                              );
+                                final replyTarget = message.replyToId != null
+                                    ? allMessages
+                                          .where(
+                                            (m) => m.id == message.replyToId,
+                                          )
+                                          .firstOrNull
+                                    : null;
+                                final isJumpTarget =
+                                    message.id == _pendingJumpMessageId;
 
-                              return KeyedSubtree(
-                                key: msgKey,
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: <Widget>[
-                                    if (showDateHeader)
-                                      _DateDivider(
-                                        date: message.createdAt,
-                                        isNew: isNewDivider,
-                                      ),
-                                    _MessageRow(
-                                      message: message,
-                                      grouped: grouped,
-                                      compact: widget.compactMode,
-                                      isOwn:
-                                          message.authorId ==
-                                          state.currentUserId,
-                                      isHighlighted:
-                                          _highlightedMessageId == message.id,
-                                      canManageMessages:
-                                          widget.canManageMessages,
-                                      canReact:
-                                          state.activeChannel != null &&
-                                          state.canReactInChannel(
-                                            state.activeChannel!,
-                                          ),
-                                      state: state,
-                                      replyTarget: replyTarget,
-                                      reactions:
-                                          state.reactionsByMessage[message
-                                              .id] ??
-                                          const <YapinReaction>[],
-                                      onAuthorTap: (pos) => widget.onAuthorTap(
-                                        message.authorId,
-                                        pos,
-                                      ),
-                                      onUserMentionTap: widget.onAuthorTap,
-                                      onChannelMentionTap:
-                                          widget.onChannelMentionTap,
-                                      onChannelMentionInfoTap:
-                                          widget.onChannelMentionInfoTap,
-                                      onRoleMentionTap: widget.onRoleMentionTap,
-                                      onOpenServerTag:
-                                          widget.onResolveServerTag == null
-                                          ? null
-                                          : (serverId, tag, anchor) =>
-                                                _openServerTagPopover(
-                                                  serverId,
-                                                  tag,
-                                                  anchor,
-                                                ),
-                                      onLinkTap: widget.onLinkTap,
-                                      onSaveImage: widget.onSaveImage,
-                                      mediaBridge: widget.mediaBridge,
-                                      onPressButton: widget.onPressButton,
-                                      onVotePoll: widget.onVotePoll,
-                                      onDismissEphemeral:
-                                          widget.onDismissEphemeral,
-                                      onJoinInvite: widget.onJoinInvite,
-                                      onReplyPreviewTap: replyTarget == null
-                                          ? null
-                                          : () =>
-                                                _jumpToMessage(replyTarget.id),
-                                      onReply: () => _startReply(message),
-                                      onEdit: () => _startEdit(message),
-                                      onTogglePin: widget.onTogglePin == null
-                                          ? null
-                                          : () => widget.onTogglePin!(
+                                return KeyedSubtree(
+                                  key: isJumpTarget
+                                      ? _jumpTargetKey
+                                      : ValueKey<String>(message.id),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: <Widget>[
+                                      if (showDateHeader)
+                                        _DateDivider(
+                                          date: message.createdAt,
+                                          isNew: isNewDivider,
+                                        ),
+                                      _MessageRow(
+                                        message: message,
+                                        grouped: grouped,
+                                        compact: widget.compactMode,
+                                        isOwn:
+                                            message.authorId ==
+                                            state.currentUserId,
+                                        isHighlighted:
+                                            _highlightedMessageId == message.id,
+                                        canManageMessages:
+                                            widget.canManageMessages,
+                                        canReact:
+                                            state.activeChannel != null &&
+                                            state.canReactInChannel(
+                                              state.activeChannel!,
+                                            ),
+                                        state: state,
+                                        replyTarget: replyTarget,
+                                        reactions:
+                                            state.reactionsByMessage[message
+                                                .id] ??
+                                            const <YapinReaction>[],
+                                        onAuthorTap: (pos) => widget
+                                            .onAuthorTap(message.authorId, pos),
+                                        onUserMentionTap: widget.onAuthorTap,
+                                        onChannelMentionTap:
+                                            widget.onChannelMentionTap,
+                                        onChannelMentionInfoTap:
+                                            widget.onChannelMentionInfoTap,
+                                        onRoleMentionTap:
+                                            widget.onRoleMentionTap,
+                                        onOpenServerTag:
+                                            widget.onResolveServerTag == null
+                                            ? null
+                                            : (serverId, tag, anchor) =>
+                                                  _openServerTagPopover(
+                                                    serverId,
+                                                    tag,
+                                                    anchor,
+                                                  ),
+                                        onLinkTap: widget.onLinkTap,
+                                        onSaveImage: widget.onSaveImage,
+                                        mediaBridge: widget.mediaBridge,
+                                        onPressButton: widget.onPressButton,
+                                        onVotePoll: widget.onVotePoll,
+                                        onDismissEphemeral:
+                                            widget.onDismissEphemeral,
+                                        onJoinInvite: widget.onJoinInvite,
+                                        onReplyPreviewTap: replyTarget == null
+                                            ? null
+                                            : () => _jumpToMessage(
+                                                replyTarget.id,
+                                              ),
+                                        onReply: () => _startReply(message),
+                                        onEdit: () => _startEdit(message),
+                                        onTogglePin: widget.onTogglePin == null
+                                            ? null
+                                            : () => widget.onTogglePin!(
+                                                message.id,
+                                                message.channelId,
+                                              ),
+                                        onDelete: () => widget.onDeleteMessage(
+                                          message.id,
+                                          message.channelId,
+                                        ),
+                                        onRetry: () => widget.onRetryMessage(
+                                          message.id,
+                                          message.channelId,
+                                        ),
+                                        onDiscard: () =>
+                                            widget.onDiscardMessage(
                                               message.id,
                                               message.channelId,
                                             ),
-                                      onDelete: () => widget.onDeleteMessage(
-                                        message.id,
-                                        message.channelId,
+                                        onToggleReaction: (emoji) =>
+                                            widget.onToggleReaction(
+                                              message.id,
+                                              emoji,
+                                            ),
+                                        onOpenReactionPicker: (pos) =>
+                                            _openReactionPicker(
+                                              context,
+                                              message.id,
+                                              pos,
+                                            ),
+                                        developerMode: widget.developerMode,
                                       ),
-                                      onRetry: () => widget.onRetryMessage(
-                                        message.id,
-                                        message.channelId,
-                                      ),
-                                      onDiscard: () => widget.onDiscardMessage(
-                                        message.id,
-                                        message.channelId,
-                                      ),
-                                      onToggleReaction: (emoji) => widget
-                                          .onToggleReaction(message.id, emoji),
-                                      onOpenReactionPicker: (pos) =>
-                                          _openReactionPicker(
-                                            context,
-                                            message.id,
-                                            pos,
-                                          ),
-                                      developerMode: widget.developerMode,
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                          if (_showJumpToLatest)
-                            Positioned(
-                              right: 18,
-                              bottom: 12,
-                              child: _JumpToLatestPill(onTap: _jumpToLatest),
+                                    ],
+                                  ),
+                                );
+                              },
                             ),
-                        ],
+                            if (_showJumpToLatest)
+                              Positioned(
+                                right: 18,
+                                bottom: 12,
+                                child: _JumpToLatestPill(onTap: _jumpToLatest),
+                              ),
+                          ],
+                        ),
                       ),
               ),
               _TypingBar(
@@ -1659,7 +1686,8 @@ class _ChatHeader extends StatelessWidget {
         ? 'Piko'
         : channel.resolveTitle(state.currentUserId, state.profiles);
     final topic = channel?.topic;
-    final isOneToOneDm = channel != null && channel.isDm && channel.kind != 'group';
+    final isOneToOneDm =
+        channel != null && channel.isDm && channel.kind != 'group';
     final dmPartnerId = isOneToOneDm
         ? channel.memberIds.where((id) => id != state.currentUserId).firstOrNull
         : null;
@@ -2362,8 +2390,9 @@ class _MessageRowState extends State<_MessageRow> {
                                   children: <Widget>[
                                     Flexible(
                                       child: GestureDetector(
-                                        onTapDown: (d) =>
-                                            widget.onAuthorTap(d.globalPosition),
+                                        onTapDown: (d) => widget.onAuthorTap(
+                                          d.globalPosition,
+                                        ),
                                         child: MouseRegion(
                                           cursor: SystemMouseCursors.click,
                                           child: PikoStyledName(
@@ -2716,8 +2745,9 @@ class _MessageRowState extends State<_MessageRow> {
                                             7,
                                           ),
                                           onTap: () {
-                                            final box = btnCtx.findRenderObject()
-                                                as RenderBox?;
+                                            final box =
+                                                btnCtx.findRenderObject()
+                                                    as RenderBox?;
                                             final pos = box != null
                                                 ? box.localToGlobal(
                                                     Offset(0, box.size.height),
@@ -2782,8 +2812,8 @@ class _MessageRowState extends State<_MessageRow> {
                             size: 26,
                             iconSize: 15,
                             onPressed: () {
-                              final box = btnCtx.findRenderObject()
-                                  as RenderBox?;
+                              final box =
+                                  btnCtx.findRenderObject() as RenderBox?;
                               final pos = box != null
                                   ? box.localToGlobal(
                                       Offset(0, box.size.height),
@@ -3339,8 +3369,7 @@ class _Composer extends StatelessWidget {
                 border: Border.all(color: colors.border),
               ),
               child: Text(
-                sendRestrictionReason ??
-                    'You do not have permission to send messages in this channel.',
+                sendRestrictionReason ?? 'You do not have permission to send messages in this channel.',
                 style: TextStyle(color: colors.textMuted, fontSize: 12.5),
               ),
             )

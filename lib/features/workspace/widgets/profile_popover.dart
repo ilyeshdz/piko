@@ -107,8 +107,13 @@ class _ProfileBanner extends StatelessWidget {
   }
 }
 
-({Color primary, Color secondary, Color muted}) _profileTextColors(PikoColors colors) =>
-    (primary: colors.textPrimary, secondary: colors.textSecondary, muted: colors.textMuted);
+({Color primary, Color secondary, Color muted}) _profileTextColors(
+  PikoColors colors,
+) => (
+  primary: colors.textPrimary,
+  secondary: colors.textSecondary,
+  muted: colors.textMuted,
+);
 
 /// Draws Yapin's profile theme and effect over the complete profile card.
 class _ProfileCardBackdrop extends StatelessWidget {
@@ -134,7 +139,9 @@ class _ProfileCardBackdrop extends StatelessWidget {
         children: <Widget>[
           if (showEffect && profile.profileEffect?.isNotEmpty == true)
             Positioned.fill(
-              child: IgnorePointer(child: PikoProfileEffect(value: profile.profileEffect)),
+              child: IgnorePointer(
+                child: PikoProfileEffect(value: profile.profileEffect),
+              ),
             ),
           child,
         ],
@@ -448,18 +455,20 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                     ],
                     if (profile.bio.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 8),
-                      PikoRichText(
-                        text: profile.bio,
-                        profiles: widget.profiles,
-                        channels: widget.channels,
-                        roles: const <YapinRole>[],
-                        emojisById: widget.emojisById,
-                        selectable: true,
-                        onLinkTap: widget.onLinkTap,
-                        baseStyle: TextStyle(
-                          color: profileText.primary,
-                          fontSize: 12.5,
-                          height: 1.38,
+                      SelectionArea(
+                        child: PikoRichText(
+                          text: profile.bio,
+                          profiles: widget.profiles,
+                          channels: widget.channels,
+                          roles: const <YapinRole>[],
+                          emojisById: widget.emojisById,
+                          selectable: true,
+                          onLinkTap: widget.onLinkTap,
+                          baseStyle: TextStyle(
+                            color: profileText.primary,
+                            fontSize: 12.5,
+                            height: 1.38,
+                          ),
                         ),
                       ),
                     ],
@@ -861,19 +870,21 @@ class _MemberProfilePopoverState extends State<MemberProfilePopover> {
                         const SizedBox(height: 10),
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxHeight: 110),
-                          child: SingleChildScrollView(
-                            child: PikoRichText(
-                              text: profile.bio,
-                              profiles: widget.profiles,
-                              channels: widget.channels,
-                              roles: const <YapinRole>[],
-                              emojisById: widget.emojisById,
-                              selectable: true,
-                              onLinkTap: widget.onLinkTap,
-                              baseStyle: TextStyle(
-                                color: profileText.primary,
-                                fontSize: 12.5,
-                                height: 1.4,
+                          child: SelectionArea(
+                            child: SingleChildScrollView(
+                              child: PikoRichText(
+                                text: profile.bio,
+                                profiles: widget.profiles,
+                                channels: widget.channels,
+                                roles: const <YapinRole>[],
+                                emojisById: widget.emojisById,
+                                selectable: true,
+                                onLinkTap: widget.onLinkTap,
+                                baseStyle: TextStyle(
+                                  color: profileText.primary,
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                ),
                               ),
                             ),
                           ),
@@ -1383,18 +1394,20 @@ class _FullProfileModalState extends State<FullProfileModal> {
             if (profile.bio.isNotEmpty) ...<Widget>[
               _sectionHeading(colors, 'ABOUT ME'),
               const SizedBox(height: 6),
-              PikoRichText(
-                text: profile.bio,
-                profiles: widget.profiles,
-                channels: widget.channels,
-                roles: const <YapinRole>[],
-                emojisById: widget.emojisById,
-                selectable: true,
-                onLinkTap: widget.onLinkTap,
-                baseStyle: TextStyle(
-                  color: profileText.primary,
-                  fontSize: 13.5,
-                  height: 1.45,
+              SelectionArea(
+                child: PikoRichText(
+                  text: profile.bio,
+                  profiles: widget.profiles,
+                  channels: widget.channels,
+                  roles: const <YapinRole>[],
+                  emojisById: widget.emojisById,
+                  selectable: true,
+                  onLinkTap: widget.onLinkTap,
+                  baseStyle: TextStyle(
+                    color: profileText.primary,
+                    fontSize: 13.5,
+                    height: 1.45,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),

@@ -169,7 +169,9 @@ class _ServerDiscoveryPaneState extends State<ServerDiscoveryPane> {
                         const gap = 16.0;
                         return GridView.builder(
                           addAutomaticKeepAlives: false,
-                          scrollCacheExtent: const ScrollCacheExtent.pixels(260),
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(
+                            260,
+                          ),
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: columns,

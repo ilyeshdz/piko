@@ -245,7 +245,9 @@ class _PikoStyledNameState extends State<PikoStyledName> {
 
     Widget child;
     if (!cosmetics.effectiveCustomNameStyles) {
-      final plainColor = _withOpacity(widget.fallbackColor ?? colors.textPrimary);
+      final plainColor = _withOpacity(
+        widget.fallbackColor ?? colors.textPrimary,
+      );
       child = Text(
         widget.text,
         maxLines: widget.maxLines,
@@ -402,9 +404,7 @@ class _PikoStyledNameState extends State<PikoStyledName> {
   }) {
     final bounds = _measureBounds(context, style);
     final paint = Paint()
-      ..shader = gradient.createShader(
-        shaderRect ?? (Offset.zero & bounds),
-      );
+      ..shader = gradient.createShader(shaderRect ?? (Offset.zero & bounds));
     return _textWithForeground(
       style: style,
       paint: paint,
@@ -474,19 +474,20 @@ class _PikoStyledNameState extends State<PikoStyledName> {
         );
         return _withSheenOverlay(context, base, t, plainStyle, underline);
       case 'xmas':
-        final icyColors = (isLightBg
-                ? const <Color>[
-                    Color(0xFF0E7490),
-                    Color(0xFF0284C7),
-                    Color(0xFF38BDF8),
-                  ]
-                : const <Color>[
-                    Color(0xFFFFFFFF),
-                    Color(0xFFDFF4FF),
-                    Color(0xFF8FD3FF),
-                  ])
-            .map(_withOpacity)
-            .toList();
+        final icyColors =
+            (isLightBg
+                    ? const <Color>[
+                        Color(0xFF0E7490),
+                        Color(0xFF0284C7),
+                        Color(0xFF38BDF8),
+                      ]
+                    : const <Color>[
+                        Color(0xFFFFFFFF),
+                        Color(0xFFDFF4FF),
+                        Color(0xFF8FD3FF),
+                      ])
+                .map(_withOpacity)
+                .toList();
         final base = _gradientText(
           context: context,
           style: plainStyle,
@@ -500,8 +501,10 @@ class _PikoStyledNameState extends State<PikoStyledName> {
         );
         return _withSheenOverlay(context, base, t, plainStyle, underline);
       case 'flow':
-        final c1Flow = c1 ?? _withOpacity(widget.fallbackColor ?? colors.accent);
-        final c2Flow = c2 ?? _withOpacity(Color.lerp(c1Flow, colors.accent, 0.55)!);
+        final c1Flow =
+            c1 ?? _withOpacity(widget.fallbackColor ?? colors.accent);
+        final c2Flow =
+            c2 ?? _withOpacity(Color.lerp(c1Flow, colors.accent, 0.55)!);
         final bounds = _measureBounds(context, style);
         final width = bounds.width <= 0 ? 1.0 : bounds.width;
         return _gradientText(
@@ -513,13 +516,19 @@ class _PikoStyledNameState extends State<PikoStyledName> {
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
-          shaderRect: Rect.fromLTWH(-width * t * 2, 0, width * 2, bounds.height),
+          shaderRect: Rect.fromLTWH(
+            -width * t * 2,
+            0,
+            width * 2,
+            bounds.height,
+          ),
           underline: underline,
           decorationColor: c1Flow,
         );
       case 'glow':
         final pulse = Curves.easeInOut.transform(t);
-        final glowColor = c1 ?? _withOpacity(widget.fallbackColor ?? colors.accent);
+        final glowColor =
+            c1 ?? _withOpacity(widget.fallbackColor ?? colors.accent);
         // Fixed blur radius keeps the shadow rasterization cache stable; only
         // the glow alpha animates.
         final shadows = <Shadow>[

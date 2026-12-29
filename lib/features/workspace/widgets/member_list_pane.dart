@@ -149,10 +149,7 @@ class _MemberListPaneState extends State<MemberListPane> {
         _cachedIsLoading == isLoading;
 
     if (!cacheValid) {
-      final baseIds = <String>{
-        ...rawMemberIds,
-        ..._remoteHitIds,
-      }.toList();
+      final baseIds = <String>{...rawMemberIds, ..._remoteHitIds}.toList();
 
       final remoteSet = _remoteHitIds.isEmpty
           ? const <String>{}
@@ -558,30 +555,36 @@ class _MemberRowState extends State<_MemberRow> {
           onTapDown: widget.onTapDown,
           onSecondaryTapDown: widget.onSecondaryTapDown,
           child: PikoMemberRow(
-            name: widget.name, initials: widget.initials,
-            avatarUrl: widget.avatarUrl, status: widget.status,
-            decoration: widget.decoration, nameStyle: widget.nameStyle,
-            nameBanner: widget.nameBanner, roleColor: widget.roleColor,
-            avatarColor: widget.avatarColor, isBot: widget.isBot,
+            name: widget.name,
+            initials: widget.initials,
+            avatarUrl: widget.avatarUrl,
+            status: widget.status,
+            decoration: widget.decoration,
+            nameStyle: widget.nameStyle,
+            nameBanner: widget.nameBanner,
+            roleColor: widget.roleColor,
+            avatarColor: widget.avatarColor,
+            isBot: widget.isBot,
             hovered: _hovered,
             dimmed: widget.dimmed && !_hovered,
             subtitle: widget.subtitle == null || widget.subtitle!.isEmpty
-                ? null : PikoRichText(
-                  text: widget.subtitle!,
-                  profiles: const <String, YapinProfile>{},
-                  channels: const <YapinChannel>[],
-                  roles: const <YapinRole>[],
-                  emojisById: widget.emojisById,
-                  interactive: false,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  baseStyle: TextStyle(
-                    color: widget.dimmed && !_hovered
-                        ? colors.textMuted.withValues(alpha: 0.52)
-                        : colors.textMuted,
-                    fontSize: 11,
+                ? null
+                : PikoRichText(
+                    text: widget.subtitle!,
+                    profiles: const <String, YapinProfile>{},
+                    channels: const <YapinChannel>[],
+                    roles: const <YapinRole>[],
+                    emojisById: widget.emojisById,
+                    interactive: false,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    baseStyle: TextStyle(
+                      color: widget.dimmed && !_hovered
+                          ? colors.textMuted.withValues(alpha: 0.52)
+                          : colors.textMuted,
+                      fontSize: 11,
+                    ),
                   ),
-                ),
           ),
         ),
       ),

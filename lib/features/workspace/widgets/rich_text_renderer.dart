@@ -220,7 +220,7 @@ class _PikoRichTextState extends State<PikoRichText> {
               borderRadius: BorderRadius.circular(PikoRadii.sm),
               border: Border.all(color: colors.border),
             ),
-            child: SelectableText(
+            child: Text(
               code.trimRight(),
               style: TextStyle(
                 color: colors.textPrimary,
@@ -269,10 +269,14 @@ class _PikoRichTextState extends State<PikoRichText> {
   ) {
     final spans = _parseInlineSpans(context, source, effectiveBase);
     final span = TextSpan(children: spans, style: effectiveBase);
-    if (widget.selectable) {
-      return SelectableText.rich(span, maxLines: widget.maxLines);
-    }
-    return Text.rich(span, maxLines: widget.maxLines, overflow: widget.overflow);
+    // Selection is provided by an ancestor SelectionArea (chat message list,
+    // profile popovers) so every line is a lightweight Text instead of a full
+    // EditableText subtree.
+    return Text.rich(
+      span,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow,
+    );
   }
 
   static final RegExp _tokenRegex = RegExp(
@@ -399,10 +403,7 @@ class _PikoRichTextState extends State<PikoRichText> {
               )
             : Container(
                 margin: const EdgeInsets.symmetric(horizontal: 1),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 4,
-                  vertical: 1,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(
                   color: colors.codePillBg,
                   borderRadius: BorderRadius.circular(4),
