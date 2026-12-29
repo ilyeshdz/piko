@@ -89,7 +89,11 @@ class PikoInput extends StatelessWidget {
       style: TextStyle(
         color: colors.textPrimary,
         fontSize: fontSize ?? (monospace ? 12 : (isDense ? 12.5 : 13.5)),
-        fontFamily: monospace ? 'monospace' : null,
+        fontFamily: monospace ? kPikoMonospaceFamily : null,
+        fontFamilyFallback: monospace ? kPikoMonospaceFallback : null,
+        fontFeatures: monospace
+            ? const <FontFeature>[FontFeature.tabularFigures()]
+            : null,
         height: textHeight,
       ),
       decoration: InputDecoration(

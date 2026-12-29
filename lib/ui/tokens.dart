@@ -314,3 +314,16 @@ extension PikoColorsBuildContext on BuildContext {
   PikoColors get pikoColors =>
       Theme.of(this).extension<PikoColors>() ?? PikoColors.oled;
 }
+
+/// Monospace stack that resolves on macOS, Windows and Linux. The bare
+/// `monospace` family is not installed on macOS and falls back per glyph,
+/// which renders IDs with mismatched digit shapes.
+const String kPikoMonospaceFamily = 'Menlo';
+const List<String> kPikoMonospaceFallback = <String>[
+  'SF Mono',
+  'Consolas',
+  'DejaVu Sans Mono',
+  'Roboto Mono',
+  'Liberation Mono',
+  'Courier New',
+];

@@ -1702,7 +1702,13 @@ class _InfoRow extends StatelessWidget {
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: monospace ? 12 : 13.5,
-                    fontFamily: monospace ? 'monospace' : null,
+                    fontFamily: monospace ? kPikoMonospaceFamily : null,
+                    fontFamilyFallback: monospace
+                        ? kPikoMonospaceFallback
+                        : null,
+                    fontFeatures: monospace
+                        ? const <FontFeature>[FontFeature.tabularFigures()]
+                        : null,
                   ),
                 ),
               ],
