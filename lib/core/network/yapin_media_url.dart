@@ -64,7 +64,15 @@ abstract final class YapinMediaUrlBuilder {
     if (trimmed.isEmpty || trimmed.startsWith('fx:')) return null;
     if (trimmed.startsWith('c:')) {
       final path = trimmed.substring(2).trim();
-      final url = resolve('avatars', path, webBaseUrl: webBaseUrl);
+      final needsCompositedDeco = RegExp(
+        r'-z\.(gif|webp)$',
+        caseSensitive: false,
+      ).hasMatch(path);
+      final url = resolve(
+        'avatars',
+        needsCompositedDeco ? '$path.deco.webp' : path,
+        webBaseUrl: webBaseUrl,
+      );
       if (url == null) return null;
       return (url: url, isSvg: path.toLowerCase().endsWith('.svg'));
     }
@@ -72,8 +80,9 @@ abstract final class YapinMediaUrlBuilder {
     final safe = RegExp(r'^[a-z0-9_-]+$').hasMatch(slug);
     if (!safe) return null;
     final assetPath = '/deco/${still ? 'still/' : ''}$slug.svg';
-    final url =
-        staticDecos.contains(slug) ? '$staticCdnUrl$assetPath' : '$webBaseUrl$assetPath';
+    final url = staticDecos.contains(slug)
+        ? '$staticCdnUrl$assetPath'
+        : '$webBaseUrl$assetPath';
     return (url: url, isSvg: true);
   }
 

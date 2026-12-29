@@ -559,3 +559,21 @@ class YapinProfile {
     };
   }
 }
+
+enum YapinCosmeticKind {
+  decoration('c:', 'not.in.(profile,banner)'),
+  effect('p:', 'eq.profile'),
+  nameplate('c:', 'eq.banner');
+
+  const YapinCosmeticKind(this.prefix, this.directoryFilter);
+
+  final String prefix;
+  final String directoryFilter;
+}
+
+class YapinCommunityCosmetic {
+  const YapinCommunityCosmetic({required this.name, required this.value});
+
+  final String name;
+  final String value;
+}

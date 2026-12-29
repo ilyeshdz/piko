@@ -121,6 +121,36 @@ void main() {
     ]);
   });
 
+  test('community cosmetics query the signed-in directory through the final page', () async {
+    final adapter = _FakeAdapter((options) async {
+      final query = options.uri.queryParameters;
+      expect(options.uri.path, '/rest/v1/community_decos');
+      expect(query['status'], 'eq.approved');
+      expect(query['kind'], 'eq.profile');
+      final offset = int.parse(query['offset']!);
+      return _jsonBody([
+        for (var i = offset; i < (offset == 0 ? 200 : 201); i++)
+          {'id': '$i', 'name': 'Effect $i', 'path': 'artist/r2-$i.gif'},
+      ]);
+    });
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: Dio()..httpClientAdapter = adapter,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+    final entries = await repo.fetchCommunityCosmetics(YapinCosmeticKind.effect);
+    expect(entries, hasLength(201));
+    expect(entries.last.name, 'Effect 200');
+    expect(entries.last.value, 'p:artist/r2-200.gif');
+    expect(adapter.requests, hasLength(2));
+  });
+
   test('updateProfile uses Prefer return=minimal and explicit granted SELECT columns', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.method == 'PATCH' && options.path.endsWith('/profiles')) {

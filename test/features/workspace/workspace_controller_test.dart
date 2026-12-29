@@ -264,6 +264,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }
 
   @override
+  Future<List<YapinCommunityCosmetic>> fetchCommunityCosmetics(
+    YapinCosmeticKind kind,
+  ) async => const [];
+
+  @override
   Future<YapinProfile> updateProfile({
     String? displayName,
     String? pronouns,

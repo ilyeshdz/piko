@@ -105,6 +105,10 @@ abstract class WorkspaceRepository {
 
   Future<List<YapinProfile>> fetchProfiles(List<String> userIds);
 
+  Future<List<YapinCommunityCosmetic>> fetchCommunityCosmetics(
+    YapinCosmeticKind kind,
+  );
+
   Future<YapinProfile> updateProfile({
     String? displayName,
     String? pronouns,
@@ -653,6 +657,39 @@ class LiveYapinRepository implements WorkspaceRepository {
       }
     }
     return outById.values.toList();
+  }
+
+  @override
+  Future<List<YapinCommunityCosmetic>> fetchCommunityCosmetics(
+    YapinCosmeticKind kind,
+  ) async {
+    const pageSize = 200;
+    final byValue = <String, YapinCommunityCosmetic>{};
+    for (var offset = 0;; offset += pageSize) {
+      final rows = await httpClient.restGet(
+        'community_decos',
+        queryParameters: <String, dynamic>{
+          'select': 'id,name,path',
+          'status': 'eq.approved',
+          'kind': kind.directoryFilter,
+          'order': 'created_at.desc,id.asc',
+          'offset': offset,
+          'limit': pageSize,
+        },
+      );
+      if (rows is! List) {
+        throw const FormatException('Unexpected community cosmetics directory.');
+      }
+      for (final row in rows.whereType<Map>()) {
+        final path = row['path'];
+        final name = row['name'];
+        if (path is! String || path.trim().isEmpty || name is! String) continue;
+        final value = '${kind.prefix}$path';
+        byValue[value] = YapinCommunityCosmetic(name: name, value: value);
+      }
+      if (rows.length < pageSize) break;
+    }
+    return List.unmodifiable(byValue.values);
   }
 
   @override
@@ -3153,6 +3190,11 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         .whereType<YapinProfile>()
         .toList();
   }
+
+  @override
+  Future<List<YapinCommunityCosmetic>> fetchCommunityCosmetics(
+    YapinCosmeticKind kind,
+  ) async => const [];
 
   @override
   Future<YapinProfile> updateProfile({
