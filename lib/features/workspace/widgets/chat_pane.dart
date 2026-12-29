@@ -189,8 +189,9 @@ class _ChatPaneState extends State<ChatPane> {
 
   bool get _canSendInActiveChannel {
     final channel = widget.state.activeChannel;
-    if (channel == null || !channel.isTextLike || channel.readOnly)
+    if (channel == null || !channel.isTextLike || channel.readOnly) {
       return false;
+    }
     final serverId = channel.serverId;
     return serverId == null ||
         widget.state.hasPermission(serverId, 'send_messages');
@@ -977,8 +978,7 @@ class _ChatPaneState extends State<ChatPane> {
     final channel = state.activeChannel;
     _composerController.emojiUrls = <String, String>{
       for (final emoji in state.emojisById.values)
-        if (YapinMediaUrlBuilder.resolve('emojis', emoji.path) case final url?)
-          emoji.id: url,
+        emoji.id: ?YapinMediaUrlBuilder.resolve('emojis', emoji.path),
     };
     final allMessages = state.activeMessages;
     final messages = state.filteredActiveMessages;
@@ -2283,7 +2283,8 @@ class _MessageRowState extends State<_MessageRow> {
                                             children: <Widget>[
                                               PikoRichText(
                                                 text: entry.key,
-                                                emojisById: widget.state.emojisById,
+                                                emojisById:
+                                                    widget.state.emojisById,
                                                 baseStyle: TextStyle(
                                                   color: colors.textPrimary,
                                                   fontSize: 15,
@@ -2592,8 +2593,9 @@ class _ComposerTextController extends TextEditingController {
     final children = <InlineSpan>[];
     var cursor = 0;
     for (final match in matches) {
-      if (match.start > cursor)
+      if (match.start > cursor) {
         children.add(TextSpan(text: text.substring(cursor, match.start)));
+      }
       final url = emojiUrls[match.group(2)];
       if (url == null) {
         children.add(TextSpan(text: match.group(0)));
@@ -2617,8 +2619,9 @@ class _ComposerTextController extends TextEditingController {
       }
       cursor = match.end;
     }
-    if (cursor < text.length)
+    if (cursor < text.length) {
       children.add(TextSpan(text: text.substring(cursor)));
+    }
     return TextSpan(style: style, children: children);
   }
 }

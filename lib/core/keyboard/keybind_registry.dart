@@ -33,8 +33,9 @@ class KeybindRegistry {
     final keyboard = HardwareKeyboard.instance;
     final isMac = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
     for (final binding in bindings) {
-      if (categories != null && !categories.contains(binding.category))
+      if (categories != null && !categories.contains(binding.category)) {
         continue;
+      }
       final primaryDown = isMac
           ? keyboard.isMetaPressed
           : keyboard.isControlPressed;

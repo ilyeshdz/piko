@@ -817,8 +817,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               )
               .toList(),
           onChanged: (font) {
-            if (font != null)
+            if (font != null) {
               ref.read(settingsControllerProvider.notifier).setFontFamily(font);
+            }
           },
         ),
         const SizedBox(height: 22),
@@ -943,6 +944,34 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 .read(settingsControllerProvider.notifier)
                 .toggleDeveloperMode(),
           ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'Local cache',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                _cacheStats == null
+                    ? 'Checking cached data…'
+                    : '${_cacheStats!.profileCount} profiles · ${_cacheStats!.emojiCount} emoji · ${_cacheStats!.formattedSize}',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+            ),
+            PikoButton(
+              label: 'Clear cache',
+              size: PikoButtonSize.sm,
+              variant: PikoButtonVariant.secondary,
+              onPressed: _clearCache,
+            ),
+          ],
         ),
       ],
     );

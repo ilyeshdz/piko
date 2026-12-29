@@ -447,7 +447,7 @@ class PikoRichText extends StatelessWidget {
               ),
             ),
           );
-        } else
+        } else {
           spans.add(
             TextSpan(
               text: url,
@@ -461,6 +461,7 @@ class PikoRichText extends StatelessWidget {
                   : null,
             ),
           );
+        }
       } else if (match.group(15) != null) {
         final raw = match.group(15)!;
         spans.add(
