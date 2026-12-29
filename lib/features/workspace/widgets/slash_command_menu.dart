@@ -285,6 +285,8 @@ class _BotMiniAvatar extends StatelessWidget {
           url,
           width: size,
           height: size,
+          cacheWidth: (size * 2).ceil(),
+          cacheHeight: (size * 2).ceil(),
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => _fallback(colors),
         ),

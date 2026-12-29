@@ -1615,7 +1615,14 @@ class _MutualServerRow extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               alignment: Alignment.center,
               child: iconUrl != null
-                  ? Image.network(iconUrl, fit: BoxFit.cover, width: 32, height: 32)
+                  ? Image.network(
+                      iconUrl,
+                      fit: BoxFit.cover,
+                      width: 32,
+                      height: 32,
+                      cacheWidth: 64,
+                      cacheHeight: 64,
+                    )
                   : Text(
                       server.initials,
                       style: TextStyle(
