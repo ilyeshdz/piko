@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/models/profile.dart';
+import 'package:piko/core/models/server.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/features/workspace/widgets/create_group_dialog.dart';
 import 'package:piko/features/workspace/widgets/friends_pane.dart';
+import 'package:piko/features/workspace/widgets/server_discovery_pane.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 import 'package:piko/features/workspace/workspace_state.dart';
 import 'package:piko/ui/piko_ui.dart';
@@ -16,6 +18,47 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  testWidgets('Discover uses category navigation and community cards', (
+    tester,
+  ) async {
+    String? joinedServer;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: ServerDiscoveryPane(
+            servers: const <YapinServer>[
+              YapinServer(
+                id: 'public-1',
+                name: 'Co-op Corner',
+                ownerId: 'owner-1',
+                description: 'Find teammates for relaxed co-op games.',
+                memberCount: 74,
+                discoverable: true,
+              ),
+            ],
+            loading: false,
+            query: '',
+            onQueryChanged: (_) {},
+            onJoin: (id) => joinedServer = id,
+            onRefresh: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Gaming'), findsOneWidget);
+    expect(find.text('Search communities'), findsOneWidget);
+    expect(find.text('Co-op Corner'), findsOneWidget);
+    expect(find.text('Create a server'), findsNothing);
+    await tester.tap(find.text('Gaming'));
+    await tester.pump();
+    expect(find.text('Co-op Corner'), findsOneWidget);
+    await tester.tap(find.text('Join'));
+    expect(joinedServer, 'public-1');
   });
 
   test('Discover searches, joins public demo servers, and creates a server', () async {

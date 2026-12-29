@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
@@ -13,6 +14,7 @@ void main() {
     'ServerRail renders PikoLogo for DM tile and shows clickable unread DM avatars',
     (tester) async {
       String? selectedDmId;
+      var createServerTapped = false;
       await tester.pumpWidget(
         MaterialApp(
           theme: PikoTheme.forPreset(PikoThemePreset.oled),
@@ -63,6 +65,7 @@ void main() {
               onSelectDmChannel: (id) => selectedDmId = id,
               onSelectFavorites: () {},
               onSelectDiscover: () {},
+              onCreateServer: () => createServerTapped = true,
               onSelectServer: (_) {},
               onToggleFolder: (_) {},
               onMarkServerRead: (_) {},
@@ -86,6 +89,9 @@ void main() {
 
       await tester.tap(find.text('AL'));
       expect(selectedDmId, 'dm-1');
+
+      await tester.tap(find.byIcon(LucideIcons.plus));
+      expect(createServerTapped, isTrue);
     },
   );
 }

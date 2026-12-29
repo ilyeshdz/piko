@@ -642,7 +642,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       body = Row(
         children: <Widget>[
           SizedBox(
-            width: 304,
+            width: isDiscoverView ? 64 : 304,
             child: Column(
               children: <Widget>[
                 Expanded(
@@ -672,6 +672,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                               controller.selectChannel(cid),
                           onSelectFavorites: controller.selectFavorites,
                           onSelectDiscover: controller.selectDiscover,
+                          onCreateServer: openCreateServerDialog,
                           onSelectServer: (sid) => controller.selectServer(sid),
                           onToggleFolder: settingsCtrl.toggleFolderOpen,
                           onMarkServerRead: controller.markServerRead,
@@ -703,54 +704,60 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           onLeaveServer: controller.leaveServer,
                         ),
                       ),
-                      Expanded(
-                        child: RepaintBoundary(
-                          child: ChannelSidebar(
-                            state: state,
-                            favoriteChannelIds: settings.favoriteChannelIds,
-                            hideMutedChannels:
-                                state.activeServerId != null &&
-                                settings.hideMutedChannelsServerIds.contains(
-                                  state.activeServerId,
-                                ),
-                            onSelectChannel: (cid) => controller.selectChannel(
-                              cid,
-                              keepFavorites:
-                                  state.navSection ==
-                                  WorkspaceNavSection.favorites,
+                      if (!isDiscoverView)
+                        Expanded(
+                          child: RepaintBoundary(
+                            child: ChannelSidebar(
+                              state: state,
+                              favoriteChannelIds: settings.favoriteChannelIds,
+                              hideMutedChannels:
+                                  state.activeServerId != null &&
+                                  settings.hideMutedChannelsServerIds.contains(
+                                    state.activeServerId,
+                                  ),
+                              onSelectChannel: (cid) =>
+                                  controller.selectChannel(
+                                    cid,
+                                    keepFavorites:
+                                        state.navSection ==
+                                        WorkspaceNavSection.favorites,
+                                  ),
+                              onFilterChanged: controller.setChannelFilter,
+                              onToggleFavorite:
+                                  settingsCtrl.toggleFavoriteChannel,
+                              onToggleChannelMuted:
+                                  controller.toggleChannelMuted,
+                              onMarkChannelRead: controller.markChannelRead,
+                              onMarkServerRead: controller.markServerRead,
+                              onToggleHideMutedChannels:
+                                  settingsCtrl.toggleHideMutedChannels,
+                              onToggleServerMuted:
+                                  controller.toggleServerMuted,
+                              onLeaveServer: controller.leaveServer,
+                              developerMode: settings.developerMode,
+                              showingFriendsView: isFriendsView,
+                              onSelectFriends: controller.selectFriendsView,
+                              onCreateGroup: openCreateGroupDialog,
+                              onOpenSavedNotes: controller.openSavedNotes,
+                              onEditGroup: openGroupSettingsDialog,
+                              onAddGroupMembers: openAddGroupMembersDialog,
+                              onLeaveGroup: (cid) =>
+                                  controller.leaveGroupDm(cid),
                             ),
-                            onFilterChanged: controller.setChannelFilter,
-                            onToggleFavorite:
-                                settingsCtrl.toggleFavoriteChannel,
-                            onToggleChannelMuted: controller.toggleChannelMuted,
-                            onMarkChannelRead: controller.markChannelRead,
-                            onMarkServerRead: controller.markServerRead,
-                            onToggleHideMutedChannels:
-                                settingsCtrl.toggleHideMutedChannels,
-                            onToggleServerMuted: controller.toggleServerMuted,
-                            onLeaveServer: controller.leaveServer,
-                            developerMode: settings.developerMode,
-                            showingFriendsView: isFriendsView,
-                            onSelectFriends: controller.selectFriendsView,
-                            onCreateGroup: openCreateGroupDialog,
-                            onOpenSavedNotes: controller.openSavedNotes,
-                            onEditGroup: openGroupSettingsDialog,
-                            onAddGroupMembers: openAddGroupMembersDialog,
-                            onLeaveGroup: (cid) => controller.leaveGroupDm(cid),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
-                _SharedUserFooterBar(
-                  state: state,
-                  settings: settings,
-                  onTapProfile: openSelfCard,
-                  onToggleMic: settingsCtrl.toggleMicMuted,
-                  onToggleDeafen: settingsCtrl.toggleDeafened,
-                  onOpenSettings: () => _toggleSettings(SettingsTab.profile),
-                ),
+                if (!isDiscoverView)
+                  _SharedUserFooterBar(
+                    state: state,
+                    settings: settings,
+                    onTapProfile: openSelfCard,
+                    onToggleMic: settingsCtrl.toggleMicMuted,
+                    onToggleDeafen: settingsCtrl.toggleDeafened,
+                    onOpenSettings: () => _toggleSettings(SettingsTab.profile),
+                  ),
               ],
             ),
           ),
@@ -763,7 +770,6 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       query: state.discoverQuery,
                       onQueryChanged: controller.setDiscoverQuery,
                       onJoin: controller.joinPublicServerFromTag,
-                      onCreate: openCreateServerDialog,
                       onRefresh: () => controller.loadDiscoverableServers(
                         query: state.discoverQuery,
                       ),
