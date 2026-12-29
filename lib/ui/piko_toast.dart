@@ -34,9 +34,7 @@ void showPikoToast({
     if (identical(_activeToastDismiss, dismiss)) {
       _activeToastDismiss = null;
     }
-    if (entry.mounted) {
-      entry.remove();
-    }
+    entry.remove();
     entry.dispose();
   }
 
@@ -48,8 +46,8 @@ void showPikoToast({
       onDismiss: dismiss,
     ),
   );
-  _activeToastDismiss = dismiss;
   overlay.insert(entry);
+  _activeToastDismiss = dismiss;
 }
 
 class _PikoToastOverlay extends StatefulWidget {

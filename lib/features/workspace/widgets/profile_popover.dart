@@ -173,7 +173,8 @@ class _ProfileCardBackdrop extends StatelessWidget {
     final hasTheme = first != null || second != null;
     final top = first ?? second;
     final bottom = second ?? first;
-    final effectUrl = _effectUrl(profile);
+    final showEffect = PikoCosmeticsScope.of(context).effectiveProfileEffects;
+    final effectUrl = showEffect ? _effectUrl(profile) : null;
 
     return Stack(
       fit: StackFit.passthrough,
@@ -450,6 +451,7 @@ Future<void> showSelfProfilePopover({
   Map<String, YapinEmoji> emojisById = const <String, YapinEmoji>{},
   ValueChanged<String>? onLinkTap,
   VoidCallback? onViewFullProfile,
+  bool developerMode = false,
 }) {
   return showPikoPopover<void>(
     context: context,
@@ -467,6 +469,7 @@ Future<void> showSelfProfilePopover({
               channels: channels,
               emojisById: emojisById,
               onLinkTap: onLinkTap,
+              developerMode: developerMode,
               onChangePresence: onChangePresence,
               onEditProfile: () {
                 Navigator.of(dialogContext).pop();
@@ -510,6 +513,7 @@ class SelfProfilePopover extends StatefulWidget {
     this.emojisById = const <String, YapinEmoji>{},
     this.onLinkTap,
     this.onViewFullProfile,
+    this.developerMode = false,
   });
 
   final YapinProfile profile;
@@ -523,6 +527,7 @@ class SelfProfilePopover extends StatefulWidget {
   final Map<String, YapinEmoji> emojisById;
   final ValueChanged<String>? onLinkTap;
   final VoidCallback? onViewFullProfile;
+  final bool developerMode;
 
   @override
   State<SelfProfilePopover> createState() => _SelfProfilePopoverState();
@@ -721,15 +726,16 @@ class _SelfProfilePopoverState extends State<SelfProfilePopover> {
                             ),
                             onTap: widget.onSignOut,
                           ),
-                          PikoMenuEntry(
-                            label: 'Copy user ID',
-                            leadingWidget: Icon(
-                              LucideIcons.badge,
-                              size: 16,
-                              color: profileText.secondary,
+                          if (widget.developerMode)
+                            PikoMenuEntry(
+                              label: 'Copy user ID',
+                              leadingWidget: Icon(
+                                LucideIcons.badge,
+                                size: 16,
+                                color: profileText.secondary,
+                              ),
+                              onTap: widget.onCopyId,
                             ),
-                            onTap: widget.onCopyId,
-                          ),
                         ],
                       ),
                     ),
@@ -1175,6 +1181,7 @@ Future<void> showFullProfileModal({
   required ValueChanged<String> onOpenDm,
   ValueChanged<String>? onLinkTap,
   List<PikoMenuEntry> extraMenuEntries = const <PikoMenuEntry>[],
+  bool developerMode = false,
 }) {
   return showPikoDialog<void>(
     context: context,
@@ -1207,6 +1214,7 @@ Future<void> showFullProfileModal({
         },
         onLinkTap: onLinkTap,
         extraMenuEntries: extraMenuEntries,
+        developerMode: developerMode,
         onClose: () => Navigator.of(dialogContext).pop(),
       );
     },
@@ -1235,6 +1243,7 @@ class FullProfileModal extends StatefulWidget {
     required this.onClose,
     this.onLinkTap,
     this.extraMenuEntries = const <PikoMenuEntry>[],
+    this.developerMode = false,
   });
 
   final YapinProfile profile;
@@ -1254,6 +1263,7 @@ class FullProfileModal extends StatefulWidget {
   final VoidCallback onClose;
   final ValueChanged<String>? onLinkTap;
   final List<PikoMenuEntry> extraMenuEntries;
+  final bool developerMode;
 
   @override
   State<FullProfileModal> createState() => _FullProfileModalState();
@@ -1307,12 +1317,13 @@ class _FullProfileModalState extends State<FullProfileModal> {
           onTap: () =>
               Clipboard.setData(ClipboardData(text: widget.profile.handle)),
         ),
-        PikoMenuEntry(
-          label: 'Copy user ID',
-          icon: LucideIcons.badge,
-          onTap: () =>
-              Clipboard.setData(ClipboardData(text: widget.profile.id)),
-        ),
+        if (widget.developerMode)
+          PikoMenuEntry(
+            label: 'Copy user ID',
+            icon: LucideIcons.badge,
+            onTap: () =>
+                Clipboard.setData(ClipboardData(text: widget.profile.id)),
+          ),
         if (avatarUrl != null) ...<PikoMenuEntry>[
           const PikoMenuEntry.divider(),
           PikoMenuEntry(

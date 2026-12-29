@@ -2,6 +2,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/network/yapin_media_url.dart';
+import 'piko_cosmetics_scope.dart';
 import 'tokens.dart';
 
 const Map<String, List<Color>> _palettes = <String, List<Color>>{
@@ -39,6 +40,7 @@ class PikoNameplate extends StatefulWidget {
     this.borderRadius = PikoRadii.md,
     this.selected = false,
     this.scrimColor,
+    this.ignoreCosmeticsScope = false,
   });
 
   final String? value;
@@ -48,6 +50,7 @@ class PikoNameplate extends StatefulWidget {
   final double borderRadius;
   final bool selected;
   final Color? scrimColor;
+  final bool ignoreCosmeticsScope;
 
   @override
   State<PikoNameplate> createState() => _PikoNameplateState();
@@ -76,10 +79,13 @@ class _PikoNameplateState extends State<PikoNameplate> {
 
   @override
   Widget build(BuildContext context) {
+    final cosmetics = widget.ignoreCosmeticsScope
+        ? const PikoCosmeticsConfig()
+        : PikoCosmeticsScope.of(context);
     final raw = widget.value?.trim() ?? '';
     final key = raw.toLowerCase();
     final isNone = raw.isEmpty || key == 'none';
-    if (isNone) {
+    if (!cosmetics.effectiveNameplates || isNone) {
       return ConstrainedBox(
         constraints: BoxConstraints(minHeight: widget.minHeight),
         child: Padding(padding: widget.padding, child: widget.child),
@@ -161,7 +167,8 @@ class _PikoNameplateState extends State<PikoNameplate> {
                                 return const SizedBox.shrink();
                               },
                             ),
-                    if (animatedUrl != null && (_hovered || _stillFailed))
+                    if (animatedUrl != null &&
+                        ((_hovered && !cosmetics.reduceMotion) || _stillFailed))
                       Image.network(
                         animatedUrl,
                         fit: BoxFit.cover,

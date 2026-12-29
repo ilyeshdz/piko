@@ -30,6 +30,7 @@ class ChannelSidebar extends StatefulWidget {
     required this.onToggleHideMutedChannels,
     required this.onToggleServerMuted,
     required this.onLeaveServer,
+    this.developerMode = false,
   });
 
   final WorkspaceState state;
@@ -44,6 +45,7 @@ class ChannelSidebar extends StatefulWidget {
   final ValueChanged<String> onToggleHideMutedChannels;
   final ValueChanged<String> onToggleServerMuted;
   final ValueChanged<String> onLeaveServer;
+  final bool developerMode;
 
   @override
   State<ChannelSidebar> createState() => _ChannelSidebarState();
@@ -119,12 +121,13 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
                 ServerSettingsDialog.show(context: context, server: server),
           ),
         ],
-        const PikoMenuEntry.divider(),
-        PikoMenuEntry(
-          label: 'Copy Server ID',
-          icon: LucideIcons.badge,
-          onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
-        ),
+        if (widget.developerMode || !isOwner) const PikoMenuEntry.divider(),
+        if (widget.developerMode)
+          PikoMenuEntry(
+            label: 'Copy Server ID',
+            icon: LucideIcons.badge,
+            onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
+          ),
         if (!isOwner)
           PikoMenuEntry(
             label: 'Leave Server',
@@ -164,12 +167,14 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
           onTap: () => widget.onToggleChannelMuted(channel.id),
         ),
-        const PikoMenuEntry.divider(),
-        PikoMenuEntry(
-          label: 'Copy channel ID',
-          icon: LucideIcons.badge,
-          onTap: () => Clipboard.setData(ClipboardData(text: channel.id)),
-        ),
+        if (widget.developerMode) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Copy channel ID',
+            icon: LucideIcons.badge,
+            onTap: () => Clipboard.setData(ClipboardData(text: channel.id)),
+          ),
+        ],
       ],
     );
   }
@@ -631,7 +636,9 @@ class _ChannelRowState extends State<_ChannelRow> {
         : (widget.muted ? colors.textMuted : colors.textSecondary);
     final rawBanner = widget.nameBanner?.trim() ?? '';
     final hasNameplate =
-        rawBanner.isNotEmpty && rawBanner.toLowerCase() != 'none';
+        PikoCosmeticsScope.of(context).effectiveNameplates &&
+        rawBanner.isNotEmpty &&
+        rawBanner.toLowerCase() != 'none';
     final minHeight = widget.isDmRow || widget.subtitle != null ? 42.0 : 32.0;
 
     final rowBody = Container(

@@ -408,6 +408,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           onLinkTap: (url) =>
               ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
           extraMenuEntries: buildMemberModerationEntries(serverId, userId),
+          developerMode: settings.developerMode,
         );
       }
 
@@ -445,6 +446,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         profiles: state.profiles,
         channels: state.allChannels,
         emojisById: state.emojisById,
+        developerMode: settings.developerMode,
         onLinkTap: (url) =>
             ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
         onViewFullProfile: () {
@@ -468,6 +470,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             onToggleBlock: controller.toggleBlockUser,
             onSelectServer: controller.selectServer,
             onOpenDm: controller.openDmWithUser,
+            developerMode: settings.developerMode,
             onLinkTap: (url) =>
                 ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
           );
@@ -572,6 +575,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           unreadForDms: state.unreadCountForDms,
                           favoriteCount: settings.favoriteChannelIds.length,
                           isDemo: state.isDemo,
+                          developerMode: settings.developerMode,
                           onSelectDms: () => controller.selectServer(null),
                           onSelectDmChannel: (cid) =>
                               controller.selectChannel(cid),
@@ -633,6 +637,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                                 settingsCtrl.toggleHideMutedChannels,
                             onToggleServerMuted: controller.toggleServerMuted,
                             onLeaveServer: controller.leaveServer,
+                            developerMode: settings.developerMode,
                           ),
                         ),
                       ),
@@ -666,6 +671,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               compactMode: settings.compactMode,
               showTypingIndicators: settings.showTypingIndicators,
               sendOnEnter: settings.sendOnEnter,
+              developerMode: settings.developerMode,
               onSendMessage: (content, {replyToId}) =>
                   controller.sendMessage(content, replyToId: replyToId),
               onEditMessage: (messageId, channelId, content) =>
@@ -806,13 +812,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                         const PikoMenuEntry.divider(),
                         ...modEntries,
                       ],
-                      const PikoMenuEntry.divider(),
-                      PikoMenuEntry(
-                        label: 'Copy user ID',
-                        icon: LucideIcons.badge,
-                        onTap: () =>
-                            Clipboard.setData(ClipboardData(text: userId)),
-                      ),
+                      if (settings.developerMode) ...<PikoMenuEntry>[
+                        const PikoMenuEntry.divider(),
+                        PikoMenuEntry(
+                          label: 'Copy user ID',
+                          icon: LucideIcons.badge,
+                          onTap: () =>
+                              Clipboard.setData(ClipboardData(text: userId)),
+                        ),
+                      ],
                     ],
                   );
                 },

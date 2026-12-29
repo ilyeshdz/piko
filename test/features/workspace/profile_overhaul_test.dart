@@ -378,4 +378,184 @@ void main() {
       expect(find.text('Piko HQ'), findsOneWidget);
     },
   );
+
+  test('YapinNameStyle parses animations, normalizes shine, and handles expiry',
+      () {
+    final futureSec =
+        DateTime.now().toUtc().add(const Duration(hours: 2)).millisecondsSinceEpoch ~/
+        1000;
+    final pastSec =
+        DateTime.now().toUtc().subtract(const Duration(hours: 2)).millisecondsSinceEpoch ~/
+        1000;
+
+    final shine = YapinNameStyle.fromJson(const <String, dynamic>{
+      'f': 'display',
+      'c': '#22D3EE',
+      'a': 'shine',
+    });
+    expect(shine.animation, 'shimmer');
+    expect(shine.effectiveAnimation, 'shimmer');
+    expect(shine.toJson()['a'], 'shimmer');
+
+    final activeXmas = YapinNameStyle.fromJson(<String, dynamic>{
+      'a': 'xmas',
+      'u': futureSec,
+    });
+    expect(activeXmas.isAnimationExpired, isFalse);
+    expect(activeXmas.effectiveAnimation, 'xmas');
+
+    final expiredXmas = YapinNameStyle.fromJson(<String, dynamic>{
+      'a': 'xmas',
+      'u': pastSec,
+    });
+    expect(expiredXmas.isAnimationExpired, isTrue);
+    expect(expiredXmas.effectiveAnimation, isNull);
+
+    for (final anim in YapinNameStyle.validAnimations) {
+      final style = YapinNameStyle(animation: anim);
+      expect(style.isEmpty, isFalse);
+      expect(YapinNameStyle.fromJson(style.toJson()), style);
+    }
+
+    expect(
+      const YapinNameStyle(font: 'mono', color: '#22D3EE', color2: '#A855F7')
+          .copyWith(color: null)
+          .color2,
+      isNull,
+    );
+  });
+
+  testWidgets('PikoStyledName animates all effects and disposes cleanly',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(
+          body: Column(
+            children: <Widget>[
+              PikoStyledName(
+                text: 'Shimmer',
+                nameStyle: YapinNameStyle(color: '#22D3EE', animation: 'shimmer'),
+              ),
+              PikoStyledName(
+                text: 'Flow',
+                nameStyle: YapinNameStyle(
+                  color: '#22D3EE',
+                  color2: '#A855F7',
+                  animation: 'flow',
+                ),
+              ),
+              PikoStyledName(
+                text: 'Glow',
+                nameStyle: YapinNameStyle(color: '#34D399', animation: 'glow'),
+              ),
+              PikoStyledName(
+                text: 'Rainbow',
+                nameStyle: YapinNameStyle(animation: 'rainbow'),
+              ),
+              PikoStyledName(
+                text: 'Xmas',
+                nameStyle: YapinNameStyle(animation: 'xmas'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Shimmer'), findsWidgets);
+    expect(find.text('Flow'), findsOneWidget);
+    expect(find.text('Glow'), findsOneWidget);
+    expect(find.text('Rainbow'), findsOneWidget);
+    expect(find.text('Xmas'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PikoCosmeticsScope toggles decorations, effects, and motion',
+      (tester) async {
+    const profileWithEffect = YapinProfile(
+      id: 'u-fx',
+      username: 'nova',
+      displayName: 'Nova',
+      profileEffect: 'staff',
+      avatarDeco: 'crown',
+      nameBanner: 'ocean',
+      nameStyle: YapinNameStyle(
+        font: 'mono',
+        color: '#22D3EE',
+        color2: '#A855F7',
+        animation: 'shimmer',
+      ),
+    );
+
+    await tester.pumpWidget(
+      PikoCosmeticsScope(
+        config: const PikoCosmeticsConfig(disableAllDecorations: true),
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const PikoNameplate(
+                    value: 'ocean',
+                    child: Text('Plain plate'),
+                  ),
+                  MemberProfilePopover(
+                    profile: profileWithEffect,
+                    presenceStatus: 'online',
+                    roles: const <YapinRole>[],
+                    isSelf: false,
+                    onMessage: () {},
+                    onViewFullProfile: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    // Nameplate art, avatar deco SVG, profile effect SVG, and custom gradient
+    // are all suppressed when disableAllDecorations is true.
+    expect(
+      find.descendant(
+        of: find.byType(PikoNameplate),
+        matching: find.byType(ClipRRect),
+      ),
+      findsNothing,
+    );
+    expect(find.byType(SvgPicture), findsNothing);
+    expect(find.byType(ShaderMask), findsNothing);
+
+    // Turning off only text effects (or enabling reduceMotion) keeps static
+    // gradient color/font while stopping looping animation so pumpAndSettle finishes.
+    await tester.pumpWidget(
+      PikoCosmeticsScope(
+        config: const PikoCosmeticsConfig(showNameTextEffects: false),
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(
+            body: PikoStyledName(
+              text: 'Static Nova',
+              nameStyle: YapinNameStyle(
+                font: 'mono',
+                color: '#22D3EE',
+                color2: '#A855F7',
+                animation: 'rainbow',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(find.text('Static Nova'), findsOneWidget);
+  });
 }

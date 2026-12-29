@@ -43,6 +43,7 @@ class ServerRail extends StatelessWidget {
     this.mutedChannelIds = const <String>{},
     this.activeChannelId,
     this.onSelectDmChannel,
+    this.developerMode = false,
   });
 
   final List<YapinServer> servers;
@@ -62,6 +63,7 @@ class ServerRail extends StatelessWidget {
   final Set<String> mutedChannelIds;
   final String? activeChannelId;
   final ValueChanged<String>? onSelectDmChannel;
+  final bool developerMode;
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
   final ValueChanged<String> onSelectServer;
@@ -112,11 +114,12 @@ class ServerRail extends StatelessWidget {
         icon: LucideIcons.rotateCw,
         onTap: onResetServerOrder,
       ),
-      PikoMenuEntry(
-        label: 'Copy server ID',
-        icon: LucideIcons.badge,
-        onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
-      ),
+      if (developerMode)
+        PikoMenuEntry(
+          label: 'Copy server ID',
+          icon: LucideIcons.badge,
+          onTap: () => Clipboard.setData(ClipboardData(text: server.id)),
+        ),
     ];
 
     showPikoPopoverMenu(

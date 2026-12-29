@@ -783,6 +783,112 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 .toggleHighContrast(),
           ),
         ),
+        const SizedBox(height: 16),
+        Divider(color: colors.border),
+        const SizedBox(height: 14),
+        PikoSettingsSection(
+          title: 'Decorative features & motion',
+          description:
+              'Hide cosmetic overlays or pause animated text effects across members, DMs, and profiles.',
+          child: Column(
+            children: <Widget>[
+              PikoSettingTile(
+                title: 'Disable all decorative features',
+                description:
+                    'Turns off nameplates, profile effects, avatar decorations, custom username styles, and text effects.',
+                trailing: PikoSwitch(
+                  value: settings.disableAllDecorations,
+                  onChanged: (_) => ref
+                      .read(settingsControllerProvider.notifier)
+                      .toggleDisableAllDecorations(),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Nameplates',
+                description: 'Show banner artwork behind member and DM rows.',
+                trailing: PikoSwitch(
+                  value:
+                      !settings.disableAllDecorations &&
+                      settings.showNameplates,
+                  onChanged: settings.disableAllDecorations
+                      ? null
+                      : (_) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .toggleShowNameplates(),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Profile effects',
+                description: 'Show animated or seasonal profile card backdrops.',
+                trailing: PikoSwitch(
+                  value:
+                      !settings.disableAllDecorations &&
+                      settings.showProfileEffects,
+                  onChanged: settings.disableAllDecorations
+                      ? null
+                      : (_) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .toggleShowProfileEffects(),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Avatar decorations',
+                description: 'Show frames, hats, and glowing rings on avatars.',
+                trailing: PikoSwitch(
+                  value:
+                      !settings.disableAllDecorations &&
+                      settings.showAvatarDecorations,
+                  onChanged: settings.disableAllDecorations
+                      ? null
+                      : (_) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .toggleShowAvatarDecorations(),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Custom username styles',
+                description: 'Show custom fonts, solid colors, and gradients.',
+                trailing: PikoSwitch(
+                  value:
+                      !settings.disableAllDecorations &&
+                      settings.showCustomNameStyles,
+                  onChanged: settings.disableAllDecorations
+                      ? null
+                      : (_) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .toggleShowCustomNameStyles(),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Username text effects',
+                description:
+                    'Animate shine, flow, glow, rainbow, and seasonal text effects.',
+                trailing: PikoSwitch(
+                  value: settings.cosmeticsConfig.effectiveNameTextEffects,
+                  onChanged:
+                      (settings.disableAllDecorations ||
+                          !settings.showCustomNameStyles ||
+                          settings.reduceMotion)
+                      ? null
+                      : (_) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .toggleShowNameTextEffects(),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Reduce motion',
+                description:
+                    'Pause animated text effects and keep GIF nameplates still on hover.',
+                trailing: PikoSwitch(
+                  value: settings.reduceMotion,
+                  onChanged: (_) => ref
+                      .read(settingsControllerProvider.notifier)
+                      .toggleReduceMotion(),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -800,6 +906,17 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             onChanged: (_) => ref
                 .read(settingsControllerProvider.notifier)
                 .toggleSendOnEnter(),
+          ),
+        ),
+        PikoSettingTile(
+          title: 'Show typing indicators',
+          description:
+              'Show who is currently typing beneath the message timeline.',
+          trailing: PikoSwitch(
+            value: settings.showTypingIndicators,
+            onChanged: (_) => ref
+                .read(settingsControllerProvider.notifier)
+                .toggleTypingIndicators(),
           ),
         ),
       ],

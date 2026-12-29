@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../ui/piko_cosmetics_scope.dart';
 import '../../ui/tokens.dart';
 
 class PikoSettingsState {
@@ -24,6 +25,13 @@ class PikoSettingsState {
     this.useBinaryRealtime = false,
     this.developerMode = false,
     this.highContrast = false,
+    this.disableAllDecorations = false,
+    this.showNameplates = true,
+    this.showProfileEffects = true,
+    this.showAvatarDecorations = true,
+    this.showCustomNameStyles = true,
+    this.showNameTextEffects = true,
+    this.reduceMotion = false,
     this.keybindOverrides = const <String, int>{},
   });
 
@@ -43,7 +51,24 @@ class PikoSettingsState {
   final bool useBinaryRealtime;
   final bool developerMode;
   final bool highContrast;
+  final bool disableAllDecorations;
+  final bool showNameplates;
+  final bool showProfileEffects;
+  final bool showAvatarDecorations;
+  final bool showCustomNameStyles;
+  final bool showNameTextEffects;
+  final bool reduceMotion;
   final Map<String, int> keybindOverrides;
+
+  PikoCosmeticsConfig get cosmeticsConfig => PikoCosmeticsConfig(
+    disableAllDecorations: disableAllDecorations,
+    showNameplates: showNameplates,
+    showProfileEffects: showProfileEffects,
+    showAvatarDecorations: showAvatarDecorations,
+    showCustomNameStyles: showCustomNameStyles,
+    showNameTextEffects: showNameTextEffects,
+    reduceMotion: reduceMotion,
+  );
 
   PikoSettingsState copyWith({
     PikoThemePreset? themePreset,
@@ -62,6 +87,13 @@ class PikoSettingsState {
     bool? useBinaryRealtime,
     bool? developerMode,
     bool? highContrast,
+    bool? disableAllDecorations,
+    bool? showNameplates,
+    bool? showProfileEffects,
+    bool? showAvatarDecorations,
+    bool? showCustomNameStyles,
+    bool? showNameTextEffects,
+    bool? reduceMotion,
     Map<String, int>? keybindOverrides,
   }) {
     return PikoSettingsState(
@@ -82,6 +114,15 @@ class PikoSettingsState {
       useBinaryRealtime: useBinaryRealtime ?? this.useBinaryRealtime,
       developerMode: developerMode ?? this.developerMode,
       highContrast: highContrast ?? this.highContrast,
+      disableAllDecorations:
+          disableAllDecorations ?? this.disableAllDecorations,
+      showNameplates: showNameplates ?? this.showNameplates,
+      showProfileEffects: showProfileEffects ?? this.showProfileEffects,
+      showAvatarDecorations:
+          showAvatarDecorations ?? this.showAvatarDecorations,
+      showCustomNameStyles: showCustomNameStyles ?? this.showCustomNameStyles,
+      showNameTextEffects: showNameTextEffects ?? this.showNameTextEffects,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
       keybindOverrides: keybindOverrides ?? this.keybindOverrides,
     );
   }
@@ -106,6 +147,17 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kBinaryRt = 'piko.settings.useBinaryRealtime';
   static const String _kDevMode = 'piko.settings.developerMode';
   static const String _kHighContrast = 'piko.settings.highContrast';
+  static const String _kDisableAllDecorations =
+      'piko.settings.disableAllDecorations';
+  static const String _kShowNameplates = 'piko.settings.showNameplates';
+  static const String _kShowProfileEffects = 'piko.settings.showProfileEffects';
+  static const String _kShowAvatarDecorations =
+      'piko.settings.showAvatarDecorations';
+  static const String _kShowCustomNameStyles =
+      'piko.settings.showCustomNameStyles';
+  static const String _kShowNameTextEffects =
+      'piko.settings.showNameTextEffects';
+  static const String _kReduceMotion = 'piko.settings.reduceMotion';
   static const String _kKeybinds = 'piko.settings.keybinds';
 
   SharedPreferences? _prefs;
@@ -148,6 +200,21 @@ class SettingsController extends Notifier<PikoSettingsState> {
         useBinaryRealtime: prefs.getBool(_kBinaryRt) ?? state.useBinaryRealtime,
         developerMode: prefs.getBool(_kDevMode) ?? state.developerMode,
         highContrast: prefs.getBool(_kHighContrast) ?? state.highContrast,
+        disableAllDecorations:
+            prefs.getBool(_kDisableAllDecorations) ??
+            state.disableAllDecorations,
+        showNameplates:
+            prefs.getBool(_kShowNameplates) ?? state.showNameplates,
+        showProfileEffects:
+            prefs.getBool(_kShowProfileEffects) ?? state.showProfileEffects,
+        showAvatarDecorations:
+            prefs.getBool(_kShowAvatarDecorations) ??
+            state.showAvatarDecorations,
+        showCustomNameStyles:
+            prefs.getBool(_kShowCustomNameStyles) ?? state.showCustomNameStyles,
+        showNameTextEffects:
+            prefs.getBool(_kShowNameTextEffects) ?? state.showNameTextEffects,
+        reduceMotion: prefs.getBool(_kReduceMotion) ?? state.reduceMotion,
         keybindOverrides: _readKeybindOverrides(prefs.getString(_kKeybinds)),
       );
     } on Object {
@@ -279,6 +346,48 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.highContrast;
     state = state.copyWith(highContrast: next);
     _save((p) => p.setBool(_kHighContrast, next));
+  }
+
+  void toggleDisableAllDecorations() {
+    final next = !state.disableAllDecorations;
+    state = state.copyWith(disableAllDecorations: next);
+    _save((p) => p.setBool(_kDisableAllDecorations, next));
+  }
+
+  void toggleShowNameplates() {
+    final next = !state.showNameplates;
+    state = state.copyWith(showNameplates: next);
+    _save((p) => p.setBool(_kShowNameplates, next));
+  }
+
+  void toggleShowProfileEffects() {
+    final next = !state.showProfileEffects;
+    state = state.copyWith(showProfileEffects: next);
+    _save((p) => p.setBool(_kShowProfileEffects, next));
+  }
+
+  void toggleShowAvatarDecorations() {
+    final next = !state.showAvatarDecorations;
+    state = state.copyWith(showAvatarDecorations: next);
+    _save((p) => p.setBool(_kShowAvatarDecorations, next));
+  }
+
+  void toggleShowCustomNameStyles() {
+    final next = !state.showCustomNameStyles;
+    state = state.copyWith(showCustomNameStyles: next);
+    _save((p) => p.setBool(_kShowCustomNameStyles, next));
+  }
+
+  void toggleShowNameTextEffects() {
+    final next = !state.showNameTextEffects;
+    state = state.copyWith(showNameTextEffects: next);
+    _save((p) => p.setBool(_kShowNameTextEffects, next));
+  }
+
+  void toggleReduceMotion() {
+    final next = !state.reduceMotion;
+    state = state.copyWith(reduceMotion: next);
+    _save((p) => p.setBool(_kReduceMotion, next));
   }
 
   Map<String, int> _readKeybindOverrides(String? encoded) {

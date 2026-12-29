@@ -1,14 +1,19 @@
 import '../utils/text_initials.dart';
 
-/// Typography and color styling stored in `profiles.name_style`.
+const Object _styleSentinel = Object();
+
+/// Typography, color, and animation styling stored in `profiles.name_style`.
 ///
 /// Valid keys in the backend constraint: `f` (font enum), `c` (`#RRGGBB`),
-/// and optional `c2` (`#RRGGBB`, requires `c`).
+/// optional `c2` (`#RRGGBB`, requires `c`), optional `a` (animation enum), and
+/// optional `u` (Unix expiry timestamp in seconds or milliseconds).
 class YapinNameStyle {
   const YapinNameStyle({
     this.font,
     this.color,
     this.color2,
+    this.animation,
+    this.animationUntil,
   });
 
   static const Set<String> validFonts = <String>{
@@ -21,15 +26,65 @@ class YapinNameStyle {
     'comic',
   };
 
+  static const Set<String> validAnimations = <String>{
+    'shimmer',
+    'flow',
+    'glow',
+    'rainbow',
+    'xmas',
+  };
+
   static final RegExp _hex6 = RegExp(r'^#[0-9a-fA-F]{6}$');
 
   final String? font;
   final String? color;
   final String? color2;
+  final String? animation;
+  final int? animationUntil;
 
   bool get hasGradient => color != null && color2 != null;
 
-  bool get isEmpty => font == null && color == null && color2 == null;
+  bool get isAnimationExpired {
+    final until = animationUntil;
+    if (until == null) return false;
+    final expiryMs = until > 100000000000 ? until : until * 1000;
+    return DateTime.now().toUtc().millisecondsSinceEpoch > expiryMs;
+  }
+
+  String? get effectiveAnimation {
+    final anim = animation;
+    if (anim == null || !validAnimations.contains(anim) || isAnimationExpired) {
+      return null;
+    }
+    return anim;
+  }
+
+  bool get isEmpty =>
+      font == null && color == null && color2 == null && animation == null;
+
+  YapinNameStyle copyWith({
+    Object? font = _styleSentinel,
+    Object? color = _styleSentinel,
+    Object? color2 = _styleSentinel,
+    Object? animation = _styleSentinel,
+    Object? animationUntil = _styleSentinel,
+  }) {
+    final nextColor =
+        identical(color, _styleSentinel) ? this.color : color as String?;
+    final rawColor2 =
+        identical(color2, _styleSentinel) ? this.color2 : color2 as String?;
+    return YapinNameStyle(
+      font: identical(font, _styleSentinel) ? this.font : font as String?,
+      color: nextColor,
+      color2: nextColor != null ? rawColor2 : null,
+      animation: identical(animation, _styleSentinel)
+          ? this.animation
+          : animation as String?,
+      animationUntil: identical(animationUntil, _styleSentinel)
+          ? this.animationUntil
+          : animationUntil as int?,
+    );
+  }
 
   factory YapinNameStyle.fromJson(Map<String, dynamic> json) {
     final rawFont = json['f']?.toString().trim().toLowerCase();
@@ -39,7 +94,21 @@ class YapinNameStyle {
     final rawC2 = json['c2']?.toString().trim();
     final color2 =
         color != null && rawC2 != null && _hex6.hasMatch(rawC2) ? rawC2 : null;
-    return YapinNameStyle(font: font, color: color, color2: color2);
+    final rawAnim = json['a']?.toString().trim().toLowerCase();
+    final normalizedAnim = rawAnim == 'shine' ? 'shimmer' : rawAnim;
+    final animation =
+        normalizedAnim != null && validAnimations.contains(normalizedAnim)
+            ? normalizedAnim
+            : null;
+    final rawUntil = json['u'];
+    final animationUntil = rawUntil is num ? rawUntil.toInt() : null;
+    return YapinNameStyle(
+      font: font,
+      color: color,
+      color2: color2,
+      animation: animation,
+      animationUntil: animationUntil,
+    );
   }
 
   Map<String, dynamic> toJson() {
@@ -47,8 +116,24 @@ class YapinNameStyle {
       if (font != null) 'f': font,
       if (color != null) 'c': color,
       if (color != null && color2 != null) 'c2': color2,
+      if (animation != null) 'a': animation,
+      if (animationUntil != null) 'u': animationUntil,
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    return other is YapinNameStyle &&
+        other.font == font &&
+        other.color == color &&
+        other.color2 == color2 &&
+        other.animation == animation &&
+        other.animationUntil == animationUntil;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(font, color, color2, animation, animationUntil);
 }
 
 /// External link entry stored in `profiles.links`.

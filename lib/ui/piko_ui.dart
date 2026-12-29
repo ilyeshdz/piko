@@ -3,6 +3,7 @@ export 'piko_badge.dart';
 export 'piko_banner.dart';
 export 'piko_button.dart';
 export 'piko_color_swatch.dart';
+export 'piko_cosmetics_scope.dart';
 export 'piko_dialog.dart';
 export 'piko_dropdown.dart';
 export 'piko_icon_button.dart';

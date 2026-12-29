@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/network/yapin_media_url.dart';
+import 'piko_cosmetics_scope.dart';
 import 'tokens.dart';
 
 /// Circular desktop avatar with initials fallback, optional resized network
@@ -19,6 +20,7 @@ class PikoAvatar extends StatelessWidget {
     this.cutoutColor,
     this.showRing = false,
     this.decoration,
+    this.ignoreCosmeticsScope = false,
   });
 
   final String initials;
@@ -34,6 +36,7 @@ class PikoAvatar extends StatelessWidget {
   /// - `fx:<effect>` (`glow`, `rainbow`, `fire`, `ice`, `gold`, `sparkle`, `galaxy`, `neon`, `hearts`, `toxic`)
   /// - built-in SVG asset slug (`flames`, `crown`, `halo`, `horns`, `cat`, `wings`, `headphones`, `laurel`, `snow`, `hearts`, `stars`, `lightning`)
   final String? decoration;
+  final bool ignoreCosmeticsScope;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +81,10 @@ class PikoAvatar extends StatelessWidget {
       ),
     );
 
-    final deco = decoration?.trim();
+    final showDeco =
+        ignoreCosmeticsScope ||
+        PikoCosmeticsScope.of(context).effectiveAvatarDecorations;
+    final deco = showDeco ? decoration?.trim() : null;
     Widget? decoOverlay;
     if (deco != null && deco.isNotEmpty) {
       if (deco.startsWith('fx:')) {

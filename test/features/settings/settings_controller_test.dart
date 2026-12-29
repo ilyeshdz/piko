@@ -107,4 +107,49 @@ void main() {
     expect(restored.favoriteChannelIds, <String>{'ch-1'});
     expect(restored.compactMode, isTrue);
   });
+
+  test('SettingsController manages and persists decorative and motion flags',
+      () async {
+    final c1 = ProviderContainer();
+    final ctrl = c1.read(settingsControllerProvider.notifier);
+
+    var state = c1.read(settingsControllerProvider);
+    expect(state.disableAllDecorations, isFalse);
+    expect(state.showNameplates, isTrue);
+    expect(state.showProfileEffects, isTrue);
+    expect(state.showAvatarDecorations, isTrue);
+    expect(state.showCustomNameStyles, isTrue);
+    expect(state.showNameTextEffects, isTrue);
+    expect(state.reduceMotion, isFalse);
+    expect(state.cosmeticsConfig.effectiveNameTextEffects, isTrue);
+
+    ctrl.toggleDisableAllDecorations();
+    state = c1.read(settingsControllerProvider);
+    expect(state.cosmeticsConfig.effectiveNameplates, isFalse);
+    expect(state.cosmeticsConfig.effectiveProfileEffects, isFalse);
+    expect(state.cosmeticsConfig.effectiveAvatarDecorations, isFalse);
+    expect(state.cosmeticsConfig.effectiveCustomNameStyles, isFalse);
+    expect(state.cosmeticsConfig.effectiveNameTextEffects, isFalse);
+
+    ctrl.toggleDisableAllDecorations();
+    ctrl.toggleShowNameplates();
+    ctrl.toggleShowProfileEffects();
+    ctrl.toggleShowAvatarDecorations();
+    ctrl.toggleShowNameTextEffects();
+    ctrl.toggleReduceMotion();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    c1.dispose();
+
+    final c2 = ProviderContainer();
+    addTearDown(c2.dispose);
+    c2.read(settingsControllerProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final restored = c2.read(settingsControllerProvider);
+    expect(restored.showNameplates, isFalse);
+    expect(restored.showProfileEffects, isFalse);
+    expect(restored.showAvatarDecorations, isFalse);
+    expect(restored.showNameTextEffects, isFalse);
+    expect(restored.reduceMotion, isTrue);
+    expect(restored.cosmeticsConfig.effectiveNameTextEffects, isFalse);
+  });
 }

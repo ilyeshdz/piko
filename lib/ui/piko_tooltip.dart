@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
@@ -66,9 +67,22 @@ class PikoTooltip extends StatefulWidget {
 
 class _PikoTooltipState extends State<PikoTooltip> {
   OverlayEntry? _entry;
+  bool _hovered = false;
+
+  void _scheduleShow() {
+    _hovered = true;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _hovered) _show();
+      });
+      return;
+    }
+    _show();
+  }
 
   void _show() {
-    if (_entry != null || !mounted || widget.label.isEmpty) return;
+    if (_entry != null || !mounted || !_hovered || widget.label.isEmpty) return;
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     final renderObject = context.findRenderObject();
     if (overlay == null || renderObject is! RenderBox || !renderObject.hasSize) {
@@ -128,12 +142,11 @@ class _PikoTooltipState extends State<PikoTooltip> {
   }
 
   void _hide() {
+    _hovered = false;
     final entry = _entry;
     _entry = null;
     if (entry != null) {
-      if (entry.mounted) {
-        entry.remove();
-      }
+      entry.remove();
       entry.dispose();
     }
   }
@@ -155,7 +168,7 @@ class _PikoTooltipState extends State<PikoTooltip> {
     return Listener(
       onPointerDown: (_) => _hide(),
       child: MouseRegion(
-        onEnter: (_) => _show(),
+        onEnter: (_) => _scheduleShow(),
         onExit: (_) => _hide(),
         child: widget.child,
       ),

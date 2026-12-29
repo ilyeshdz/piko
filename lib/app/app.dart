@@ -7,6 +7,7 @@ import '../features/settings/settings_controller.dart';
 import '../features/startup/alpha_notice_gate.dart';
 import '../features/workspace/widgets/workspace_shell.dart';
 import '../features/workspace/widgets/message_formatters.dart';
+import '../ui/piko_ui.dart';
 import 'theme.dart';
 
 class PikoApp extends ConsumerWidget {
@@ -18,18 +19,22 @@ class PikoApp extends ConsumerWidget {
     final auth = ref.watch(authControllerProvider);
     final preset = settings.themePreset;
 
-    return MaterialApp(
-      title: 'Piko',
-      debugShowCheckedModeBanner: false,
-      theme: PikoTheme.customized(
-        preset,
-        primaryColor:
-            parseHexColor(settings.primaryColorHex) ?? const Color(0xFF4E5CF6),
-        fontFamily: settings.fontFamily,
-        highContrast: settings.highContrast,
-      ),
-      home: AlphaNoticeGate(
-        child: auth.isSignedIn ? const WorkspaceShell() : const LoginScreen(),
+    return PikoCosmeticsScope(
+      config: settings.cosmeticsConfig,
+      child: MaterialApp(
+        title: 'Piko',
+        debugShowCheckedModeBanner: false,
+        theme: PikoTheme.customized(
+          preset,
+          primaryColor:
+              parseHexColor(settings.primaryColorHex) ??
+              const Color(0xFF4E5CF6),
+          fontFamily: settings.fontFamily,
+          highContrast: settings.highContrast,
+        ),
+        home: AlphaNoticeGate(
+          child: auth.isSignedIn ? const WorkspaceShell() : const LoginScreen(),
+        ),
       ),
     );
   }

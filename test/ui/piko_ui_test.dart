@@ -490,4 +490,72 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+      'PikoTooltip rapid enter/exit without frame does not corrupt MouseTracker',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        const PikoTooltip(
+          label: 'Quick tip',
+          child: SizedBox(width: 40, height: 40, child: Icon(LucideIcons.info)),
+        ),
+      ),
+    );
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+
+    final center = tester.getCenter(find.byIcon(LucideIcons.info));
+    await gesture.moveTo(center);
+    await gesture.moveTo(const Offset(5, 5));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Quick tip'), findsNothing);
+
+    await gesture.moveTo(center);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Quick tip'), findsOneWidget);
+
+    await gesture.moveTo(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick tip'), findsNothing);
+  });
+
+  testWidgets('showPikoToast replaces synchronously before first frame cleanly',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        Builder(
+          builder: (context) => PikoButton(
+            label: 'Spam toasts',
+            onPressed: () {
+              showPikoToast(
+                context: context,
+                message: 'First toast',
+                duration: const Duration(seconds: 5),
+              );
+              showPikoToast(
+                context: context,
+                message: 'Second toast',
+                duration: const Duration(seconds: 5),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Spam toasts'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('First toast'), findsNothing);
+    expect(find.text('Second toast'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(find.text('Second toast'), findsNothing);
+  });
 }

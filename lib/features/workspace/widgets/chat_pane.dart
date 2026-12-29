@@ -73,6 +73,7 @@ class ChatPane extends StatefulWidget {
     this.onSendAttachment,
     this.onSendVoiceMessage,
     this.voiceShortcutTrigger,
+    this.developerMode = false,
     required this.onLoadStickers,
     required this.onSearchGifs,
   });
@@ -84,6 +85,7 @@ class ChatPane extends StatefulWidget {
   final bool showTypingIndicators;
   final bool sendOnEnter;
   final bool canManageMessages;
+  final bool developerMode;
   final FocusNode? searchFocusNode;
   final NativeMediaBridge? mediaBridge;
   final Future<void> Function(
@@ -1376,6 +1378,7 @@ class _ChatPaneState extends State<ChatPane> {
                                             message.id,
                                             pos,
                                           ),
+                                      developerMode: widget.developerMode,
                                     ),
                                   ],
                                 ),
@@ -2022,6 +2025,7 @@ class _MessageRow extends StatefulWidget {
     required this.onDiscard,
     required this.onToggleReaction,
     required this.onOpenReactionPicker,
+    this.developerMode = false,
   });
 
   final YapinMessage message;
@@ -2063,6 +2067,7 @@ class _MessageRow extends StatefulWidget {
   final VoidCallback onDiscard;
   final ValueChanged<String> onToggleReaction;
   final ValueChanged<Offset> onOpenReactionPicker;
+  final bool developerMode;
 
   @override
   State<_MessageRow> createState() => _MessageRowState();
@@ -2120,11 +2125,12 @@ class _MessageRowState extends State<_MessageRow> {
             icon: LucideIcons.copy,
             onTap: () => Clipboard.setData(ClipboardData(text: msg.content)),
           ),
-        PikoMenuEntry(
-          label: 'Copy message ID',
-          icon: LucideIcons.tag,
-          onTap: () => Clipboard.setData(ClipboardData(text: msg.id)),
-        ),
+        if (widget.developerMode)
+          PikoMenuEntry(
+            label: 'Copy message ID',
+            icon: LucideIcons.tag,
+            onTap: () => Clipboard.setData(ClipboardData(text: msg.id)),
+          ),
         if (canDelete) ...<PikoMenuEntry>[
           const PikoMenuEntry.divider(),
           PikoMenuEntry(

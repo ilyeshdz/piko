@@ -413,7 +413,9 @@ class _MemberRowState extends State<_MemberRow> {
     final colors = context.pikoColors;
     final rawBanner = widget.nameBanner?.trim() ?? '';
     final hasNameplate =
-        rawBanner.isNotEmpty && rawBanner.toLowerCase() != 'none';
+        PikoCosmeticsScope.of(context).effectiveNameplates &&
+        rawBanner.isNotEmpty &&
+        rawBanner.toLowerCase() != 'none';
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1.5),
