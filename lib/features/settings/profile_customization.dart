@@ -329,12 +329,16 @@ extension _ProfileCustomization on _SettingsModalState {
       ),
       valid: (colors) => _validHex(colors.first) && _validHex(colors.second),
       controls: (colors, select, _) => [
-        _ProfileColorField(
+        PikoColorField(
+          swatches: _accentSwatches,
+          allowDefault: true,
           label: 'Primary color',
           value: colors.first,
           onChanged: (value) => select((first: value, second: colors.second)),
         ),
-        _ProfileColorField(
+        PikoColorField(
+          swatches: _accentSwatches,
+          allowDefault: true,
           label: 'Gradient color',
           value: colors.second,
           onChanged: (value) => select((first: colors.first, second: value)),
@@ -405,7 +409,9 @@ extension _ProfileCustomization on _SettingsModalState {
               ),
           ],
         ),
-        _ProfileColorField(
+        PikoColorField(
+          swatches: _accentSwatches,
+          allowDefault: true,
           label: 'Name color',
           value: style.color ?? '',
           onChanged: (value) => select(
@@ -416,7 +422,9 @@ extension _ProfileCustomization on _SettingsModalState {
           ),
         ),
         if (style.color != null)
-          _ProfileColorField(
+          PikoColorField(
+            swatches: _accentSwatches,
+            allowDefault: true,
             label: 'Gradient color',
             value: style.color2 ?? '',
             onChanged: (value) =>
@@ -789,60 +797,4 @@ class _ProfileMemberSample extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ProfileColorField extends StatefulWidget {
-  const _ProfileColorField({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-  final String label;
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  State<_ProfileColorField> createState() => _ProfileColorFieldState();
-}
-
-class _ProfileColorFieldState extends State<_ProfileColorField> {
-  late final _controller = TextEditingController(text: widget.value);
-
-  @override
-  void didUpdateWidget(covariant _ProfileColorField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_controller.text != widget.value) _controller.text = widget.value;
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      PikoInput(
-        label: widget.label,
-        controller: _controller,
-        hintText: 'Default',
-        onChanged: widget.onChanged,
-        monospace: true,
-      ),
-      const SizedBox(height: 6),
-      PikoColorSwatchPicker(
-        swatches: _accentSwatches,
-        selectedHex: widget.value,
-        swatchSize: 24,
-        onSelected: widget.onChanged,
-      ),
-      if (!_validHex(widget.value))
-        Text(
-          'Enter a color like #4E5CF6.',
-          style: TextStyle(color: context.pikoColors.danger),
-        ),
-    ],
-  );
 }

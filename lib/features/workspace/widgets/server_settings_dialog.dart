@@ -685,44 +685,15 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                   onChanged: (_) => setState(() => _roleNotice = null),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  'ROLE COLOR',
-                  style: TextStyle(
-                    color: colors.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    PikoColorSwatchPicker(
-                      swatches: _roleColorSwatches,
-                      selectedHex: _roleColorController.text,
-                      swatchSize: 22,
-                      spacing: 6,
-                      onSelected: (hex) {
-                        _roleColorController.text = hex;
-                        setState(
-                          () => _draftRole = (_draftRole ?? activeRole)
-                              .copyWith(color: hex),
-                        );
-                      },
-                    ),
-                    SizedBox(
-                      width: 110,
-                      child: PikoInput(
-                        controller: _roleColorController,
-                        isDense: true,
-                        hintText: '#4E5CF6',
-                        onChanged: (_) => setState(() => _roleNotice = null),
-                      ),
-                    ),
-                  ],
+                PikoColorField(
+                  label: 'Role color',
+                  value: _roleColorController.text,
+                  swatches: _roleColorSwatches,
+                  onChanged: (hex) => setState(() {
+                    _roleColorController.text = hex;
+                    _draftRole = (_draftRole ?? activeRole).copyWith(color: hex);
+                    _roleNotice = null;
+                  }),
                 ),
                 const SizedBox(height: 8),
                 PikoSettingTile(

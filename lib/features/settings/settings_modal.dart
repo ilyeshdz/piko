@@ -83,7 +83,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   late final TextEditingController _bioController;
   late final TextEditingController _accentHexController;
   late final TextEditingController _accentHex2Controller;
-  late final TextEditingController _primaryColorController;
   final FocusNode _keybindCaptureFocus = FocusNode();
   bool _saving = false;
   String? _capturingKeybind;
@@ -120,9 +119,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _profileEffectDraft = profile?.profileEffect ?? '';
     _nameBannerDraft = profile?.nameBanner ?? '';
     _nameStyleDraft = profile?.nameStyle ?? const YapinNameStyle();
-    _primaryColorController = TextEditingController(
-      text: ref.read(settingsControllerProvider).primaryColorHex,
-    );
     _refreshCacheStats();
   }
 
@@ -148,7 +144,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _bioController.dispose();
     _accentHexController.dispose();
     _accentHex2Controller.dispose();
-    _primaryColorController.dispose();
     _keybindCaptureFocus.dispose();
     super.dispose();
   }
@@ -650,66 +645,11 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ),
         ),
         const SizedBox(height: 18),
-        Text(
-          'Primary color',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 8),
-        PikoColorSwatchPicker(
+        PikoColorField(
+          label: 'Primary color',
+          value: settings.primaryColorHex,
           swatches: _accentSwatches,
-          selectedHex: settings.primaryColorHex,
-          swatchSize: 30,
-          spacing: 9,
-          onSelected: (hex) {
-            _primaryColorController.text = hex;
-            ref.read(settingsControllerProvider.notifier).setPrimaryColor(hex);
-          },
-        ),
-        const SizedBox(height: 12),
-        PikoSettingsField(
-          label: 'Custom primary color',
-          description: 'Enter a hex color such as #4E5CF6.',
-          child: PikoInput(
-            controller: _primaryColorController,
-            hintText: '#4E5CF6',
-            monospace: true,
-            prefix: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Container(
-                width: 16,
-                height: 16,
-                decoration: BoxDecoration(
-                  color:
-                      parseHexColor(_primaryColorController.text) ??
-                      colors.accent,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: colors.borderStrong),
-                ),
-              ),
-            ),
-            suffix: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: parseHexColor(_primaryColorController.text) == null
-                  ? Icon(
-                      LucideIcons.circleAlert,
-                      size: 16,
-                      color: colors.danger,
-                    )
-                  : Icon(LucideIcons.check, size: 16, color: colors.online),
-            ),
-            onChanged: (value) {
-              setState(() {});
-              if (parseHexColor(value) != null) {
-                ref
-                    .read(settingsControllerProvider.notifier)
-                    .setPrimaryColor(value);
-              }
-            },
-          ),
+          onChanged: ref.read(settingsControllerProvider.notifier).setPrimaryColor,
         ),
         const SizedBox(height: 12),
         PikoSettingsField(
