@@ -9,6 +9,7 @@ import 'package:piko/features/workspace/widgets/invite_server_dialog.dart';
 import 'package:piko/features/workspace/widgets/server_settings_dialog.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 import 'package:piko/features/workspace/workspace_state.dart';
+import 'package:piko/ui/piko_ui.dart';
 
 class _StubWorkspaceController extends WorkspaceController {
   _StubWorkspaceController(this._initial);
@@ -18,8 +19,22 @@ class _StubWorkspaceController extends WorkspaceController {
   String? sentInviteText;
   String? lastVanity;
   String? createdRoleName;
+  YapinRole? updatedRole;
+  String? deletedRoleId;
   bool failNextUnban = false;
   bool failNextDeleteInvite = false;
+
+  @override
+  Future<String?> updateRole(YapinRole role) async {
+    updatedRole = role;
+    return null;
+  }
+
+  @override
+  Future<String?> deleteRole(String serverId, String roleId) async {
+    deletedRoleId = roleId;
+    return null;
+  }
 
   @override
   WorkspaceState build() => _initial;
@@ -209,6 +224,76 @@ void main() {
     await tester.tap(find.text('Audit Log'));
     await tester.pumpAndSettle();
     expect(find.text('ROLE_UPDATE'), findsOneWidget);
+  });
+
+  testWidgets('role permission draft updates, resets and saves', (
+    tester,
+  ) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: const Scaffold(body: ServerSettingsDialog(server: ownerServer)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Roles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Moderator'));
+    await tester.pumpAndSettle();
+
+    final tile = find.ancestor(
+      of: find.text('Administrator'),
+      matching: find.byType(PikoSettingTile),
+    );
+    final toggle = find.descendant(of: tile, matching: find.byType(PikoSwitch));
+    expect(tester.widget<PikoSwitch>(toggle).value, isFalse);
+    tester.widget<PikoSwitch>(toggle).onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<PikoSwitch>(toggle).value, isTrue);
+    await tester.ensureVisible(find.text('Reset'));
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PikoSwitch>(toggle).value, isFalse);
+
+    tester.widget<PikoSwitch>(toggle).onChanged!(true);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(stub.updatedRole?.perms['administrator'], isTrue);
+    expect(tester.widget<PikoSwitch>(toggle).value, isTrue);
+  });
+
+  testWidgets('role deletion requires confirmation', (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+      child: MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(body: ServerSettingsDialog(server: ownerServer)),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Roles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Moderator'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete role'));
+    await tester.tap(find.text('Delete role'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete role?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(stub.deletedRoleId, isNull);
+    await tester.tap(find.text('Delete role'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete role').last);
+    await tester.pumpAndSettle();
+    expect(stub.deletedRoleId, 'r-mod');
   });
 
   testWidgets('InviteServerDialog lists DM contacts, sends invite, and shows vanity badge',

@@ -366,6 +366,27 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   Future<void> _deleteSelectedRole() async {
     final role = _draftRole;
     if (role == null) return;
+    final confirmed = await showPikoDialog<bool>(
+      context: context,
+      barrierLabel: 'Confirm role deletion',
+      builder: (dialogContext) => PikoDialog(
+        title: 'Delete role?',
+        content: Text('Delete "${role.name}"? Members will lose this role.'),
+        actions: <Widget>[
+          PikoButton(
+            label: 'Cancel',
+            variant: PikoButtonVariant.secondary,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          PikoButton(
+            label: 'Delete role',
+            variant: PikoButtonVariant.danger,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
     final err = await ref
         .read(workspaceControllerProvider.notifier)
         .deleteRole(widget.server.id, role.id);
@@ -640,7 +661,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
               _draftRole);
     final activePerms = isEveryone
         ? _draftEveryonePerms
-        : (activeRole?.perms ?? const <String, dynamic>{});
+        : (_draftRole?.perms ?? activeRole?.perms ?? const <String, dynamic>{});
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
