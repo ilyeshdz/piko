@@ -26,6 +26,7 @@ enum SettingsTab {
   privacy('Privacy', LucideIcons.eye),
   appearance('Appearance', LucideIcons.brush),
   chat('Chat', LucideIcons.messageCircle),
+  accessibility('Accessibility', LucideIcons.accessibility),
   keybinds('Keybinds', LucideIcons.keyboard),
   updates('Updates', LucideIcons.refreshCw),
   advanced('Advanced', LucideIcons.slidersHorizontal);
@@ -280,6 +281,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         <SettingsTab>[
               SettingsTab.appearance,
               SettingsTab.chat,
+              SettingsTab.accessibility,
               SettingsTab.keybinds,
               SettingsTab.updates,
               SettingsTab.advanced,
@@ -388,7 +390,10 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                     child: Text(
-                      ref.watch(updateControllerProvider).currentBuild.displayVersion,
+                      ref
+                          .watch(updateControllerProvider)
+                          .currentBuild
+                          .displayVersion,
                       style: TextStyle(
                         color: colors.textMuted,
                         fontSize: 11,
@@ -487,6 +492,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.privacy => _buildPrivacyTab(context),
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
+      SettingsTab.accessibility => _buildAccessibilityTab(context),
       SettingsTab.keybinds => _buildKeybindsTab(context),
       SettingsTab.updates => _buildUpdatesTab(context),
       SettingsTab.advanced => _buildAdvancedTab(context),
@@ -632,6 +638,68 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     );
   }
 
+  Widget _buildAccessibilityTab(BuildContext context) {
+    final settings = ref.watch(settingsControllerProvider);
+    final controller = ref.read(settingsControllerProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PikoSettingsField(
+          label: 'App zoom level',
+          child: PikoDropdown<int>(
+            value: settings.appZoom,
+            items: [
+              for (var value = 50; value <= 200; value += 10) value,
+              if (settings.appZoom % 10 != 0) settings.appZoom,
+            ],
+            labelBuilder: (value) => '$value%',
+            onChanged: controller.setAppZoom,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Use Ctrl/Cmd + + or − to zoom; Ctrl/Cmd + 0 resets.',
+          style: TextStyle(color: context.pikoColors.textSecondary),
+        ),
+        const SizedBox(height: 20),
+        PikoSettingsField(
+          label: 'Chat font size',
+          child: PikoDropdown<int>(
+            value: settings.chatFontSize,
+            items: [for (var value = 12; value <= 24; value++) value],
+            labelBuilder: (value) => '$value px',
+            onChanged: controller.setChatFontSize,
+          ),
+        ),
+        const SizedBox(height: 16),
+        PikoSettingTile(
+          title: 'Compact message mode',
+          description: 'Reduce spacing between messages.',
+          trailing: PikoSwitch(
+            value: settings.compactMode,
+            onChanged: (_) => controller.toggleCompactMode(),
+          ),
+        ),
+        PikoSettingTile(
+          title: 'Higher text contrast',
+          description: 'Use stronger text colors across the app.',
+          trailing: PikoSwitch(
+            value: settings.highContrast,
+            onChanged: (_) => controller.toggleHighContrast(),
+          ),
+        ),
+        PikoSettingTile(
+          title: 'Reduce motion',
+          description: 'Reduce animated effects.',
+          trailing: PikoSwitch(
+            value: settings.reduceMotion,
+            onChanged: (_) => controller.toggleReduceMotion(),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildAppearanceTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final colors = context.pikoColors;
@@ -663,7 +731,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           label: 'Primary color',
           value: settings.primaryColorHex,
           swatches: _accentSwatches,
-          onChanged: ref.read(settingsControllerProvider.notifier).setPrimaryColor,
+          onChanged: ref
+              .read(settingsControllerProvider.notifier)
+              .setPrimaryColor,
         ),
         const SizedBox(height: 12),
         PikoSettingsField(
@@ -876,6 +946,30 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             label: 'Open settings',
             category: 'Application',
             fallback: LogicalKeyboardKey.comma,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'zoomIn',
+            label: 'Zoom in',
+            category: 'Application',
+            fallback: LogicalKeyboardKey.equal,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'zoomOut',
+            label: 'Zoom out',
+            category: 'Application',
+            fallback: LogicalKeyboardKey.minus,
+            shift: false,
+            alt: false,
+          ),
+          (
+            id: 'zoomReset',
+            label: 'Reset zoom',
+            category: 'Application',
+            fallback: LogicalKeyboardKey.digit0,
             shift: false,
             alt: false,
           ),
@@ -1210,8 +1304,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         const SizedBox(height: 18),
         PikoSettingTile(
           title: 'Automatic updates on launch',
-          description:
-              'Check for newer alpha builds and download them automatically whenever Piko opens.',
+          description: 'Check for newer alpha builds and download them automatically whenever Piko opens.',
           trailing: PikoSwitch(
             value: settings.autoUpdateOnLaunch,
             onChanged: (_) => ref

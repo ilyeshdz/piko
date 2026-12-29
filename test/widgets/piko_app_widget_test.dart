@@ -108,6 +108,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Zoom shortcuts work before login and reset to the default size.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsControllerProvider).appZoom, 110);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsControllerProvider).appZoom, 100);
+
       // Login screen + integrated titlebar
       expect(find.text('Piko'), findsWidgets);
       expect(find.text("Sign in to Yapin'"), findsNWidgets(2));

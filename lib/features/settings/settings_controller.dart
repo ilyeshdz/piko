@@ -12,6 +12,8 @@ class PikoSettingsState {
     this.themePreset = PikoThemePreset.oled,
     this.primaryColorHex = PikoColors.defaultAccentHex,
     this.fontFamily = 'Default',
+    this.appZoom = 100,
+    this.chatFontSize = 14,
     this.compactMode = false,
     this.showTypingIndicators = true,
     this.sendOnEnter = true,
@@ -39,6 +41,8 @@ class PikoSettingsState {
   final PikoThemePreset themePreset;
   final String primaryColorHex;
   final String fontFamily;
+  final int appZoom;
+  final int chatFontSize;
   final bool compactMode;
   final bool showTypingIndicators;
   final bool sendOnEnter;
@@ -76,6 +80,8 @@ class PikoSettingsState {
     PikoThemePreset? themePreset,
     String? primaryColorHex,
     String? fontFamily,
+    int? appZoom,
+    int? chatFontSize,
     bool? compactMode,
     bool? showTypingIndicators,
     bool? sendOnEnter,
@@ -103,6 +109,8 @@ class PikoSettingsState {
       themePreset: themePreset ?? this.themePreset,
       primaryColorHex: primaryColorHex ?? this.primaryColorHex,
       fontFamily: fontFamily ?? this.fontFamily,
+      appZoom: appZoom ?? this.appZoom,
+      chatFontSize: chatFontSize ?? this.chatFontSize,
       compactMode: compactMode ?? this.compactMode,
       showTypingIndicators: showTypingIndicators ?? this.showTypingIndicators,
       sendOnEnter: sendOnEnter ?? this.sendOnEnter,
@@ -141,6 +149,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kTheme = 'piko.settings.theme';
   static const String _kPrimaryColor = 'piko.settings.primaryColor';
   static const String _kFontFamily = 'piko.settings.fontFamily';
+  static const String _kAppZoom = 'piko.settings.appZoom';
+  static const String _kChatFontSize = 'piko.settings.chatFontSize';
   static const String _kCompact = 'piko.settings.compact';
   static const String _kTyping = 'piko.settings.typing';
   static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
@@ -162,8 +172,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kShowNameTextEffects =
       'piko.settings.showNameTextEffects';
   static const String _kReduceMotion = 'piko.settings.reduceMotion';
-  static const String _kAutoUpdateOnLaunch =
-      'piko.settings.autoUpdateOnLaunch';
+  static const String _kAutoUpdateOnLaunch = 'piko.settings.autoUpdateOnLaunch';
   static const String _kKeybinds = 'piko.settings.keybinds';
 
   SharedPreferences? _prefs;
@@ -190,6 +199,9 @@ class SettingsController extends Notifier<PikoSettingsState> {
         primaryColorHex:
             prefs.getString(_kPrimaryColor) ?? state.primaryColorHex,
         fontFamily: prefs.getString(_kFontFamily) ?? state.fontFamily,
+        appZoom: (prefs.getInt(_kAppZoom) ?? state.appZoom).clamp(50, 200),
+        chatFontSize: (prefs.getInt(_kChatFontSize) ?? state.chatFontSize)
+            .clamp(12, 24),
         compactMode: prefs.getBool(_kCompact) ?? state.compactMode,
         showTypingIndicators:
             prefs.getBool(_kTyping) ?? state.showTypingIndicators,
@@ -209,8 +221,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
         disableAllDecorations:
             prefs.getBool(_kDisableAllDecorations) ??
             state.disableAllDecorations,
-        showNameplates:
-            prefs.getBool(_kShowNameplates) ?? state.showNameplates,
+        showNameplates: prefs.getBool(_kShowNameplates) ?? state.showNameplates,
         showProfileEffects:
             prefs.getBool(_kShowProfileEffects) ?? state.showProfileEffects,
         showAvatarDecorations:
@@ -259,6 +270,18 @@ class SettingsController extends Notifier<PikoSettingsState> {
   void setFontFamily(String family) {
     state = state.copyWith(fontFamily: family);
     _save((p) => p.setString(_kFontFamily, family));
+  }
+
+  void setAppZoom(int value) {
+    final next = value.clamp(50, 200);
+    state = state.copyWith(appZoom: next);
+    _save((p) => p.setInt(_kAppZoom, next));
+  }
+
+  void setChatFontSize(int value) {
+    final next = value.clamp(12, 24);
+    state = state.copyWith(chatFontSize: next);
+    _save((p) => p.setInt(_kChatFontSize, next));
   }
 
   void cycleTheme() {

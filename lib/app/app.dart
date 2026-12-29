@@ -1,3 +1,7 @@
+import 'package:flutter/services.dart';
+
+import '../core/keyboard/keybind_registry.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,12 +29,66 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleZoomKey);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleZoomKey);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  bool _handleZoomKey(KeyEvent event) {
+    if (!mounted) return false;
+    final controller = ref.read(settingsControllerProvider.notifier);
+    void change(int delta) => controller.setAppZoom(
+      ref.read(settingsControllerProvider).appZoom + delta,
+    );
+    final overrides = ref.read(settingsControllerProvider).keybindOverrides;
+    List<LogicalKeyboardKey> keys(
+      String id,
+      List<LogicalKeyboardKey> defaults,
+    ) {
+      final override = overrides[id];
+      final key = override == null
+          ? null
+          : LogicalKeyboardKey.findKeyByKeyId(override);
+      return key == null ? defaults : [key];
+    }
+
+    final registry = KeybindRegistry([
+      for (final key in keys('zoomIn', [
+        LogicalKeyboardKey.equal,
+        LogicalKeyboardKey.add,
+        LogicalKeyboardKey.numpadAdd,
+      ]))
+        for (final shift in [false, true])
+          PikoKeybind(
+            category: KeybindCategory.application,
+            key: key,
+            primary: true,
+            shift: shift,
+            action: () => change(10),
+          ),
+      for (final key in keys('zoomOut', [
+        LogicalKeyboardKey.minus,
+        LogicalKeyboardKey.numpadSubtract,
+      ]))
+        PikoKeybind(
+          category: KeybindCategory.application,
+          key: key,
+          primary: true,
+          action: () => change(-10),
+        ),
+      PikoKeybind(
+        category: KeybindCategory.application,
+        key: keys('zoomReset', [LogicalKeyboardKey.digit0]).first,
+        primary: true,
+        action: () => controller.setAppZoom(100),
+      ),
+    ]);
+    return registry.handle(event);
   }
 
   @override
@@ -64,6 +122,32 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
           fontFamily: settings.fontFamily,
           highContrast: settings.highContrast,
         ),
+        builder: (context, child) {
+          final zoom = settings.appZoom / 100;
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final size = Size(
+                constraints.maxWidth / zoom,
+                constraints.maxHeight / zoom,
+              );
+              return Transform.scale(
+                scale: zoom,
+                alignment: Alignment.topLeft,
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minWidth: size.width,
+                  maxWidth: size.width,
+                  minHeight: size.height,
+                  maxHeight: size.height,
+                  child: MediaQuery(
+                    data: MediaQuery.of(context).copyWith(size: size),
+                    child: child!,
+                  ),
+                ),
+              );
+            },
+          );
+        },
         home: TickerMode(
           enabled: !_paused,
           child: PikoUpdateGate(

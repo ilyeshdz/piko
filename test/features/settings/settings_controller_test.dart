@@ -11,8 +11,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  test('SettingsController manages theme, chat, favorites, folders, audio, and advanced flags',
-      () {
+  test('SettingsController manages theme, chat, favorites, folders, audio, and advanced flags', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
@@ -37,11 +36,20 @@ void main() {
 
     // Theme preset & cycle
     ctrl.setThemePreset(PikoThemePreset.obsidian);
-    expect(container.read(settingsControllerProvider).themePreset, PikoThemePreset.obsidian);
+    expect(
+      container.read(settingsControllerProvider).themePreset,
+      PikoThemePreset.obsidian,
+    );
     ctrl.cycleTheme();
-    expect(container.read(settingsControllerProvider).themePreset, PikoThemePreset.light);
+    expect(
+      container.read(settingsControllerProvider).themePreset,
+      PikoThemePreset.light,
+    );
     ctrl.cycleTheme();
-    expect(container.read(settingsControllerProvider).themePreset, PikoThemePreset.oled);
+    expect(
+      container.read(settingsControllerProvider).themePreset,
+      PikoThemePreset.oled,
+    );
 
     // Toggles
     ctrl.toggleCompactMode();
@@ -75,82 +83,120 @@ void main() {
 
     // Favorites, hide muted, and folder state toggles
     ctrl.toggleFavoriteChannel('c1');
-    expect(container.read(settingsControllerProvider).favoriteChannelIds, <String>{'c1'});
+    expect(
+      container.read(settingsControllerProvider).favoriteChannelIds,
+      <String>{'c1'},
+    );
     ctrl.toggleFavoriteChannel('c1');
-    expect(container.read(settingsControllerProvider).favoriteChannelIds, isEmpty);
+    expect(
+      container.read(settingsControllerProvider).favoriteChannelIds,
+      isEmpty,
+    );
 
     ctrl.toggleHideMutedChannels('s1');
-    expect(container.read(settingsControllerProvider).hideMutedChannelsServerIds, <String>{'s1'});
+    expect(
+      container.read(settingsControllerProvider).hideMutedChannelsServerIds,
+      <String>{'s1'},
+    );
     ctrl.toggleHideMutedChannels('s1');
-    expect(container.read(settingsControllerProvider).hideMutedChannelsServerIds, isEmpty);
+    expect(
+      container.read(settingsControllerProvider).hideMutedChannelsServerIds,
+      isEmpty,
+    );
 
     ctrl.toggleFolderOpen('f1');
-    expect(container.read(settingsControllerProvider).openFolderIds, <String>{'f1'});
+    expect(container.read(settingsControllerProvider).openFolderIds, <String>{
+      'f1',
+    });
     ctrl.toggleFolderOpen('f1');
     expect(container.read(settingsControllerProvider).openFolderIds, isEmpty);
   });
 
-  test('SettingsController persists settings across container rebuilds', () async {
-    final c1 = ProviderContainer();
-    final ctrl1 = c1.read(settingsControllerProvider.notifier);
-    ctrl1.setThemePreset(PikoThemePreset.obsidian);
-    ctrl1.toggleFavoriteChannel('ch-1');
-    ctrl1.toggleCompactMode();
+  test(
+    'SettingsController persists settings across container rebuilds',
+    () async {
+      final c1 = ProviderContainer();
+      final ctrl1 = c1.read(settingsControllerProvider.notifier);
+      ctrl1.setThemePreset(PikoThemePreset.obsidian);
+      ctrl1.toggleFavoriteChannel('ch-1');
+      ctrl1.toggleCompactMode();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      c1.dispose();
+
+      final c2 = ProviderContainer();
+      addTearDown(c2.dispose);
+      c2.read(settingsControllerProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final restored = c2.read(settingsControllerProvider);
+      expect(restored.themePreset, PikoThemePreset.obsidian);
+      expect(restored.favoriteChannelIds, <String>{'ch-1'});
+      expect(restored.compactMode, isTrue);
+    },
+  );
+
+  test(
+    'SettingsController manages and persists decorative and motion flags',
+    () async {
+      final c1 = ProviderContainer();
+      final ctrl = c1.read(settingsControllerProvider.notifier);
+
+      var state = c1.read(settingsControllerProvider);
+      expect(state.disableAllDecorations, isFalse);
+      expect(state.showNameplates, isTrue);
+      expect(state.showProfileEffects, isTrue);
+      expect(state.showAvatarDecorations, isTrue);
+      expect(state.showCustomNameStyles, isTrue);
+      expect(state.showNameTextEffects, isTrue);
+      expect(state.reduceMotion, isFalse);
+      expect(state.cosmeticsConfig.effectiveNameTextEffects, isTrue);
+
+      ctrl.toggleDisableAllDecorations();
+      state = c1.read(settingsControllerProvider);
+      expect(state.cosmeticsConfig.effectiveNameplates, isFalse);
+      expect(state.cosmeticsConfig.effectiveProfileEffects, isFalse);
+      expect(state.cosmeticsConfig.effectiveAvatarDecorations, isFalse);
+      expect(state.cosmeticsConfig.effectiveCustomNameStyles, isFalse);
+      expect(state.cosmeticsConfig.effectiveNameTextEffects, isFalse);
+
+      ctrl.toggleDisableAllDecorations();
+      ctrl.toggleShowNameplates();
+      ctrl.toggleShowProfileEffects();
+      ctrl.toggleShowAvatarDecorations();
+      ctrl.toggleShowNameTextEffects();
+      ctrl.toggleReduceMotion();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      c1.dispose();
+
+      final c2 = ProviderContainer();
+      addTearDown(c2.dispose);
+      c2.read(settingsControllerProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final restored = c2.read(settingsControllerProvider);
+      expect(restored.showNameplates, isFalse);
+      expect(restored.showProfileEffects, isFalse);
+      expect(restored.showAvatarDecorations, isFalse);
+      expect(restored.showNameTextEffects, isFalse);
+      expect(restored.reduceMotion, isTrue);
+      expect(restored.cosmeticsConfig.effectiveNameTextEffects, isFalse);
+    },
+  );
+  test('zoom and chat font size are bounded and persist', () async {
+    final first = ProviderContainer();
+    final controller = first.read(settingsControllerProvider.notifier);
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    c1.dispose();
-
-    final c2 = ProviderContainer();
-    addTearDown(c2.dispose);
-    c2.read(settingsControllerProvider);
+    controller.setAppZoom(250);
+    controller.setChatFontSize(8);
+    expect(first.read(settingsControllerProvider).appZoom, 200);
+    expect(first.read(settingsControllerProvider).chatFontSize, 12);
+    controller.setAppZoom(120);
+    controller.setChatFontSize(18);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    first.dispose();
+    final second = ProviderContainer();
+    addTearDown(second.dispose);
+    second.read(settingsControllerProvider);
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    final restored = c2.read(settingsControllerProvider);
-    expect(restored.themePreset, PikoThemePreset.obsidian);
-    expect(restored.favoriteChannelIds, <String>{'ch-1'});
-    expect(restored.compactMode, isTrue);
-  });
-
-  test('SettingsController manages and persists decorative and motion flags',
-      () async {
-    final c1 = ProviderContainer();
-    final ctrl = c1.read(settingsControllerProvider.notifier);
-
-    var state = c1.read(settingsControllerProvider);
-    expect(state.disableAllDecorations, isFalse);
-    expect(state.showNameplates, isTrue);
-    expect(state.showProfileEffects, isTrue);
-    expect(state.showAvatarDecorations, isTrue);
-    expect(state.showCustomNameStyles, isTrue);
-    expect(state.showNameTextEffects, isTrue);
-    expect(state.reduceMotion, isFalse);
-    expect(state.cosmeticsConfig.effectiveNameTextEffects, isTrue);
-
-    ctrl.toggleDisableAllDecorations();
-    state = c1.read(settingsControllerProvider);
-    expect(state.cosmeticsConfig.effectiveNameplates, isFalse);
-    expect(state.cosmeticsConfig.effectiveProfileEffects, isFalse);
-    expect(state.cosmeticsConfig.effectiveAvatarDecorations, isFalse);
-    expect(state.cosmeticsConfig.effectiveCustomNameStyles, isFalse);
-    expect(state.cosmeticsConfig.effectiveNameTextEffects, isFalse);
-
-    ctrl.toggleDisableAllDecorations();
-    ctrl.toggleShowNameplates();
-    ctrl.toggleShowProfileEffects();
-    ctrl.toggleShowAvatarDecorations();
-    ctrl.toggleShowNameTextEffects();
-    ctrl.toggleReduceMotion();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    c1.dispose();
-
-    final c2 = ProviderContainer();
-    addTearDown(c2.dispose);
-    c2.read(settingsControllerProvider);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    final restored = c2.read(settingsControllerProvider);
-    expect(restored.showNameplates, isFalse);
-    expect(restored.showProfileEffects, isFalse);
-    expect(restored.showAvatarDecorations, isFalse);
-    expect(restored.showNameTextEffects, isFalse);
-    expect(restored.reduceMotion, isTrue);
-    expect(restored.cosmeticsConfig.effectiveNameTextEffects, isFalse);
+    expect(second.read(settingsControllerProvider).appZoom, 120);
+    expect(second.read(settingsControllerProvider).chatFontSize, 18);
   });
 }

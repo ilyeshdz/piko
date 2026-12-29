@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,6 +21,7 @@ import '../../../core/platform/native_media_bridge.dart';
 import '../../../core/utils/text_initials.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
+import '../../settings/settings_controller.dart';
 import 'message_embeds.dart';
 import 'message_formatters.dart';
 import 'composer_media_picker.dart';
@@ -1314,92 +1316,119 @@ class _ChatPaneState extends State<ChatPane> {
                                           date: message.createdAt,
                                           isNew: isNewDivider,
                                         ),
-                                      _MessageRow(
-                                        message: message,
-                                        grouped: grouped,
-                                        compact: widget.compactMode,
-                                        isOwn:
-                                            message.authorId ==
-                                            state.currentUserId,
-                                        isHighlighted:
-                                            _highlightedMessageId == message.id,
-                                        canManageMessages:
-                                            widget.canManageMessages,
-                                        canReact:
-                                            state.activeChannel != null &&
-                                            state.canReactInChannel(
-                                              state.activeChannel!,
+                                      Consumer(
+                                        builder: (context, ref, _) => MediaQuery(
+                                          data: MediaQuery.of(context).copyWith(
+                                            textScaler: TextScaler.linear(
+                                              MediaQuery.textScalerOf(context)
+                                                      .scale(14) /
+                                                  14 *
+                                                  ref
+                                                      .watch(
+                                                        settingsControllerProvider,
+                                                      )
+                                                      .chatFontSize /
+                                                  14,
                                             ),
-                                        state: state,
-                                        replyTarget: replyTarget,
-                                        reactions:
-                                            state.reactionsByMessage[message
-                                                .id] ??
-                                            const <YapinReaction>[],
-                                        onAuthorTap: (pos) => widget
-                                            .onAuthorTap(message.authorId, pos),
-                                        onUserMentionTap: widget.onAuthorTap,
-                                        onChannelMentionTap:
-                                            widget.onChannelMentionTap,
-                                        onChannelMentionInfoTap:
-                                            widget.onChannelMentionInfoTap,
-                                        onRoleMentionTap:
-                                            widget.onRoleMentionTap,
-                                        onOpenServerTag:
-                                            widget.onResolveServerTag == null
-                                            ? null
-                                            : (serverId, tag, anchor) =>
-                                                  _openServerTagPopover(
-                                                    serverId,
-                                                    tag,
-                                                    anchor,
-                                                  ),
-                                        onLinkTap: widget.onLinkTap,
-                                        onSaveImage: widget.onSaveImage,
-                                        mediaBridge: widget.mediaBridge,
-                                        onPressButton: widget.onPressButton,
-                                        onVotePoll: widget.onVotePoll,
-                                        onDismissEphemeral:
-                                            widget.onDismissEphemeral,
-                                        onJoinInvite: widget.onJoinInvite,
-                                        onReplyPreviewTap: replyTarget == null
-                                            ? null
-                                            : () => _jumpToMessage(
-                                                replyTarget.id,
-                                              ),
-                                        onReply: () => _startReply(message),
-                                        onEdit: () => _startEdit(message),
-                                        onTogglePin: widget.onTogglePin == null
-                                            ? null
-                                            : () => widget.onTogglePin!(
+                                          ),
+                                          child: _MessageRow(
+                                            message: message,
+                                            grouped: grouped,
+                                            compact: widget.compactMode,
+                                            isOwn:
+                                                message.authorId ==
+                                                state.currentUserId,
+                                            isHighlighted:
+                                                _highlightedMessageId ==
                                                 message.id,
-                                                message.channelId,
-                                              ),
-                                        onDelete: () => widget.onDeleteMessage(
-                                          message.id,
-                                          message.channelId,
+                                            canManageMessages:
+                                                widget.canManageMessages,
+                                            canReact:
+                                                state.activeChannel != null &&
+                                                state.canReactInChannel(
+                                                  state.activeChannel!,
+                                                ),
+                                            state: state,
+                                            replyTarget: replyTarget,
+                                            reactions:
+                                                state.reactionsByMessage[message
+                                                    .id] ??
+                                                const <YapinReaction>[],
+                                            onAuthorTap: (pos) =>
+                                                widget.onAuthorTap(
+                                                  message.authorId,
+                                                  pos,
+                                                ),
+                                            onUserMentionTap:
+                                                widget.onAuthorTap,
+                                            onChannelMentionTap:
+                                                widget.onChannelMentionTap,
+                                            onChannelMentionInfoTap:
+                                                widget.onChannelMentionInfoTap,
+                                            onRoleMentionTap:
+                                                widget.onRoleMentionTap,
+                                            onOpenServerTag:
+                                                widget.onResolveServerTag ==
+                                                    null
+                                                ? null
+                                                : (serverId, tag, anchor) =>
+                                                      _openServerTagPopover(
+                                                        serverId,
+                                                        tag,
+                                                        anchor,
+                                                      ),
+                                            onLinkTap: widget.onLinkTap,
+                                            onSaveImage: widget.onSaveImage,
+                                            mediaBridge: widget.mediaBridge,
+                                            onPressButton: widget.onPressButton,
+                                            onVotePoll: widget.onVotePoll,
+                                            onDismissEphemeral:
+                                                widget.onDismissEphemeral,
+                                            onJoinInvite: widget.onJoinInvite,
+                                            onReplyPreviewTap:
+                                                replyTarget == null
+                                                ? null
+                                                : () => _jumpToMessage(
+                                                    replyTarget.id,
+                                                  ),
+                                            onReply: () => _startReply(message),
+                                            onEdit: () => _startEdit(message),
+                                            onTogglePin:
+                                                widget.onTogglePin == null
+                                                ? null
+                                                : () => widget.onTogglePin!(
+                                                    message.id,
+                                                    message.channelId,
+                                                  ),
+                                            onDelete: () =>
+                                                widget.onDeleteMessage(
+                                                  message.id,
+                                                  message.channelId,
+                                                ),
+                                            onRetry: () =>
+                                                widget.onRetryMessage(
+                                                  message.id,
+                                                  message.channelId,
+                                                ),
+                                            onDiscard: () =>
+                                                widget.onDiscardMessage(
+                                                  message.id,
+                                                  message.channelId,
+                                                ),
+                                            onToggleReaction: (emoji) =>
+                                                widget.onToggleReaction(
+                                                  message.id,
+                                                  emoji,
+                                                ),
+                                            onOpenReactionPicker: (pos) =>
+                                                _openReactionPicker(
+                                                  context,
+                                                  message.id,
+                                                  pos,
+                                                ),
+                                            developerMode: widget.developerMode,
+                                          ),
                                         ),
-                                        onRetry: () => widget.onRetryMessage(
-                                          message.id,
-                                          message.channelId,
-                                        ),
-                                        onDiscard: () =>
-                                            widget.onDiscardMessage(
-                                              message.id,
-                                              message.channelId,
-                                            ),
-                                        onToggleReaction: (emoji) =>
-                                            widget.onToggleReaction(
-                                              message.id,
-                                              emoji,
-                                            ),
-                                        onOpenReactionPicker: (pos) =>
-                                            _openReactionPicker(
-                                              context,
-                                              message.id,
-                                              pos,
-                                            ),
-                                        developerMode: widget.developerMode,
                                       ),
                                     ],
                                   ),
