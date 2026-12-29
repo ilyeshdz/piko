@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -364,6 +366,13 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Senior'), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(find.text('View role'), findsOneWidget);
+    expect(find.text('Copy role ID'), findsOneWidget);
+    expect(find.text('Delete role'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Senior'));
     await tester.pumpAndSettle();
     expect(find.text('You can only manage roles below your highest role.'), findsOneWidget);
@@ -419,6 +428,98 @@ void main() {
     tester.widget<PikoDropdown<String>>(filter).onChanged!('');
     await tester.pumpAndSettle();
     expect(find.text('Me'), findsOneWidget);
+  });
+
+  testWidgets('role list and settings scroll independently with fixed actions', (tester) async {
+    final roles = List.generate(35, (i) => YapinRole(
+      id: 'role-$i', serverId: 's-1', name: 'Role $i', position: i,
+    ));
+    final state = makeState(ownerId: 'u-me').copyWith(rolesByServer: {'s-1': roles});
+    final stub = _StubWorkspaceController(state);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+      child: MaterialApp(theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(body: ServerSettingsDialog(server: ownerServer))),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Roles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Role 34'));
+    await tester.pumpAndSettle();
+    final adminTile = find.ancestor(of: find.text('Administrator'), matching: find.byType(PikoSettingTile));
+    final adminToggle = find.descendant(of: adminTile, matching: find.byType(PikoSwitch));
+    tester.widget<PikoSwitch>(adminToggle).onChanged!(true);
+    await tester.pumpAndSettle();
+    final list = find.byKey(const ValueKey<String>('role-list-scroll'));
+    final detail = find.byKey(const ValueKey<String>('role-detail-scroll'));
+    ScrollableState scrollState(Finder parent) => tester.state<ScrollableState>(
+      find.descendant(of: parent, matching: find.byType(Scrollable)).first,
+    );
+    await tester.drag(detail, const Offset(0, -350));
+    await tester.pumpAndSettle();
+    final detailOffset = scrollState(detail).position.pixels;
+    expect(detailOffset, greaterThan(0));
+    expect(find.text('Delete role'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Reset'), findsOneWidget);
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(scrollState(list).position.pixels, greaterThan(0));
+    expect(scrollState(detail).position.pixels, detailOffset);
+    expect(find.text('Delete role'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Reset'), findsOneWidget);
+  });
+
+  testWidgets('role editor fits a narrow window in each theme', (tester) async {
+    tester.view.physicalSize = const Size(600, 650);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final preset in PikoThemePreset.values) {
+      final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+      await tester.pumpWidget(ProviderScope(
+        key: ValueKey(preset),
+        overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+        child: MaterialApp(theme: PikoTheme.forPreset(preset),
+          home: const Scaffold(body: ServerSettingsDialog(server: ownerServer))),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Roles'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Moderator'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Delete role'), findsOneWidget);
+    }
+  });
+
+  testWidgets('role context menu deletes its target only after confirmation', (tester) async {
+    final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+      child: MaterialApp(theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(body: ServerSettingsDialog(server: ownerServer))),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Roles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Moderator'), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy role ID'), findsOneWidget);
+    await tester.tap(find.text('Delete role'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete role?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(stub.deletedRoleId, isNull);
+    await tester.tap(find.text('Moderator'), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete role'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete role').last);
+    await tester.pumpAndSettle();
+    expect(stub.deletedRoleId, 'r-mod');
   });
 
   testWidgets('InviteServerDialog lists DM contacts, sends invite, and shows vanity badge',
