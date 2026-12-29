@@ -712,14 +712,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     });
   }
 
-  Future<bool> createServer({
+  Future<String?> createServer({
     required String name,
     String description = '',
     YapinServerTemplate template = YapinServerTemplate.blank,
     PickedLocalFile? iconFile,
   }) async {
     final repo = _repo;
-    if (repo == null) return false;
+    if (repo == null) return 'You are not connected to a workspace.';
     try {
       String? iconPath;
       if (iconFile != null) {
@@ -729,7 +729,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           name: iconFile.name,
           mime: iconFile.mime,
         );
-        if (!ref.mounted) return false;
+        if (!ref.mounted) {
+          return 'The workspace closed before upload completed.';
+        }
       }
       final server = await repo.createServer(
         name: name,
@@ -737,17 +739,23 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         template: template,
         iconPath: iconPath,
       );
-      if (!ref.mounted) return false;
+      if (!ref.mounted) {
+        return 'The workspace closed before the server was created.';
+      }
       await reload();
-      if (!ref.mounted) return false;
+      if (!ref.mounted) {
+        return 'The workspace closed before the server was selected.';
+      }
       await selectServer(server.id);
-      if (!ref.mounted) return false;
+      if (!ref.mounted) {
+        return 'The workspace closed before the server was selected.';
+      }
       state = state.copyWith(noticeMessage: 'Server created.');
-      return true;
+      return null;
     } on Object catch (err) {
-      if (!ref.mounted) return false;
-      state = state.copyWith(noticeMessage: 'Could not create server: $err');
-      return false;
+      final message = 'Could not create server: $err';
+      if (ref.mounted) state = state.copyWith(noticeMessage: message);
+      return message;
     }
   }
 

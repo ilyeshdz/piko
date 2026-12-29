@@ -95,7 +95,7 @@ void main() {
       template: YapinServerTemplate.gaming,
     );
     state = container.read(workspaceControllerProvider);
-    expect(created, isTrue);
+    expect(created, isNull);
     expect(state.activeServer?.name, 'My new space');
     expect(state.activeChannel?.name, 'general');
     expect(

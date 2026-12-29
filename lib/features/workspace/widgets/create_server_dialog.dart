@@ -15,7 +15,7 @@ class CreateServerDialog extends StatefulWidget {
     this.mediaBridge,
   });
 
-  final Future<bool> Function(
+  final Future<String?> Function(
     String name,
     String description,
     YapinServerTemplate template,
@@ -27,7 +27,7 @@ class CreateServerDialog extends StatefulWidget {
 
   static Future<void> show({
     required BuildContext context,
-    required Future<bool> Function(
+    required Future<String?> Function(
       String name,
       String description,
       YapinServerTemplate template,
@@ -93,17 +93,17 @@ class _CreateServerDialogState extends State<CreateServerDialog> {
       _error = null;
     });
     try {
-      final created = await widget.onCreate(
+      final error = await widget.onCreate(
         name,
         _descriptionController.text.trim(),
         _template,
         _iconFile,
       );
       if (!mounted) return;
-      if (created) {
+      if (error == null) {
         Navigator.of(context).pop();
       } else {
-        setState(() => _error = 'The server could not be created. Try again.');
+        setState(() => _error = error);
       }
     } on Object catch (error) {
       if (mounted) {

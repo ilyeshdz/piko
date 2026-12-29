@@ -649,7 +649,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       body = Row(
         children: <Widget>[
           SizedBox(
-            width: isDiscoverView ? 64 : 304,
+            width: 304,
             child: Column(
               children: <Widget>[
                 Expanded(
@@ -711,8 +711,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           onLeaveServer: controller.leaveServer,
                         ),
                       ),
-                      if (!isDiscoverView)
-                        Expanded(
+                      Expanded(
                           child: RepaintBoundary(
                             child: ChannelSidebar(
                               state: state,
@@ -756,8 +755,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                     ],
                   ),
                 ),
-                if (!isDiscoverView)
-                  _SharedUserFooterBar(
+                _SharedUserFooterBar(
                     state: state,
                     settings: settings,
                     onTapProfile: openSelfCard,
