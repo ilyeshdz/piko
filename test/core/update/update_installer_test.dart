@@ -79,6 +79,12 @@ void main() {
       expect(winScript, contains('.piko-manifest.txt'));
       expect(winScript, contains(r'$backupDir'));
       expect(winScript, contains('Start-Process -FilePath'));
+
+      final linuxScript = DesktopUpdateInstaller.buildLinuxAppImageApplyScript();
+      expect(linuxScript, contains(r'TARGET="$2"'));
+      expect(linuxScript, contains(r'mv "$BACKUP" "$TARGET"'));
+      expect(linuxScript, contains(r'chmod 755 "$TARGET"'));
+      expect(linuxScript, contains(r'"$TARGET" >/dev/null 2>&1 &'));
     });
   });
 
@@ -166,10 +172,23 @@ void main() {
       final linux = DesktopUpdateInstaller(
         platformOverride: PikoUpdatePlatform.linux,
         resolvedExecutableOverride: '/opt/piko/piko',
+        environmentOverride: const <String, String>{},
       );
       expect(
         await linux.checkEligibility(buildInfo: releaseBuild),
         UpdateInstallEligibility.unsupportedPlatform,
+      );
+
+      final linuxAppImage = DesktopUpdateInstaller(
+        platformOverride: PikoUpdatePlatform.linux,
+        resolvedExecutableOverride: '/tmp/.mount_Piko/usr/bin/piko',
+        environmentOverride: <String, String>{
+          'APPIMAGE': '${tempDir.path}/Piko.AppImage',
+        },
+      );
+      expect(
+        await linuxAppImage.checkEligibility(buildInfo: releaseBuild),
+        UpdateInstallEligibility.supported,
       );
     });
 
@@ -220,6 +239,31 @@ void main() {
         platform: PikoUpdatePlatform.windowsX64,
       );
       expect(winStaged, endsWith('extracted/Piko'));
+
+      final linuxCommands = <(String, List<String>)>[];
+      final linuxInstaller = DesktopUpdateInstaller(
+        platformOverride: PikoUpdatePlatform.linux,
+        updatesRootOverride: tempDir,
+        runProcessOverride: (exe, args, {environment}) async {
+          linuxCommands.add((exe, args));
+          return ProcessResult(0, 0, '', '');
+        },
+      );
+      final linuxStaging = await linuxInstaller.createStagingDirectory(
+        'alpha-6-linux',
+      );
+      final appImageFile = File(
+        '${linuxStaging.path}/piko-linux-x86_64.AppImage',
+      );
+      await appImageFile.writeAsString('appimage-bytes');
+      final linuxStaged = await linuxInstaller.extractAndValidate(
+        archivePath: appImageFile.path,
+        stagingDir: linuxStaging,
+        platform: PikoUpdatePlatform.linux,
+      );
+      expect(linuxStaged, appImageFile.path);
+      expect(linuxCommands.single.$1, '/bin/chmod');
+      expect(linuxCommands.single.$2, <String>['755', appImageFile.path]);
     });
 
     test('launches detached macOS and Windows apply scripts safely', () async {
@@ -297,6 +341,45 @@ void main() {
       expect(started.single.$1, 'powershell.exe');
       expect(started.single.$3?['PIKO_PARENT_PID'], '99');
       expect(started.single.$3?['PIKO_EXE_NAME'], 'piko.exe');
+
+      started.clear();
+      exitedWith = null;
+      final linuxInstaller = DesktopUpdateInstaller(
+        platformOverride: PikoUpdatePlatform.linux,
+        resolvedExecutableOverride: '/tmp/.mount_Piko/usr/bin/piko',
+        environmentOverride: <String, String>{
+          'APPIMAGE': '${tempDir.path}/Piko.AppImage',
+        },
+        updatesRootOverride: tempDir,
+        currentPidOverride: 777,
+        runProcessOverride: (_, _, {environment}) async =>
+            ProcessResult(0, 0, '', ''),
+        startDetachedOverride: (exe, args, {environment}) async {
+          started.add((exe, args, environment));
+        },
+        exitOverride: (code) => exitedWith = code,
+      );
+      final linuxStaging = await linuxInstaller.createStagingDirectory('alpha-8');
+      await linuxInstaller.launchInstallerAndExit(
+        staged: StagedUpdate(
+          release: const PikoUpdateRelease(
+            channel: 'alpha',
+            tag: 'alpha-8',
+            version: '0.1.0-alpha.8',
+            buildNumber: 8,
+          ),
+          archivePath: '${linuxStaging.path}/piko-linux-x86_64.AppImage',
+          stagedAppPath: '${linuxStaging.path}/piko-linux-x86_64.AppImage',
+          stagingDir: linuxStaging.path,
+          verifiedSha256: 'c' * 64,
+        ),
+        requestNativeQuit: () async => false,
+      );
+      expect(exitedWith, 0);
+      expect(started.single.$1, '/bin/sh');
+      expect(started.single.$2[1], '777');
+      expect(started.single.$2[2], '${tempDir.path}/Piko.AppImage');
+      expect(File(started.single.$2[0]).existsSync(), isTrue);
     });
 
     test('cleans up stale staging directories while preserving keepTag', () async {

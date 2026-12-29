@@ -114,6 +114,49 @@ not-a-valid-line
       expect(release.assetFor(PikoUpdatePlatform.linux), isNull);
     });
 
+    test('resolves linux-appimage assets from manifest and GitHub releases', () {
+      final hash = '2' * 64;
+      final manifestRelease = PikoUpdateRelease.fromManifestJson(<String, dynamic>{
+        'channel': 'alpha',
+        'tag': 'alpha-10',
+        'version': '0.1.0-alpha.10',
+        'buildNumber': 10,
+        'platforms': <String, dynamic>{
+          'linux-appimage': <String, dynamic>{
+            'fileName': 'piko-linux-x86_64.AppImage',
+            'url':
+                'https://github.com/ilyeshdz/piko/releases/download/alpha-10/piko-linux-x86_64.AppImage',
+            'sha256': hash,
+            'sizeBytes': 4096,
+          },
+        },
+      });
+      expect(
+        manifestRelease?.assetFor(PikoUpdatePlatform.linux)?.fileName,
+        'piko-linux-x86_64.AppImage',
+      );
+
+      final ghRelease = PikoUpdateRelease.fromGitHubReleaseJson(
+        <String, dynamic>{
+          'tag_name': 'alpha-10',
+          'assets': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'name': 'piko-linux-x86_64.AppImage',
+              'browser_download_url':
+                  'https://github.com/ilyeshdz/piko/releases/download/alpha-10/piko-linux-x86_64.AppImage',
+              'size': 4096,
+              'digest': 'sha256:$hash',
+            },
+          ],
+        },
+      );
+      expect(
+        ghRelease?.assetFor(PikoUpdatePlatform.linux)?.fileName,
+        'piko-linux-x86_64.AppImage',
+      );
+      expect(ghRelease?.assetFor(PikoUpdatePlatform.linux)?.sha256, hash);
+    });
+
     test('parses GitHub release JSON preferring piko-macos.zip and extracting notes', () {
       final digestHash = 'c' * 64;
       final sumHash = 'd' * 64;

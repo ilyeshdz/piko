@@ -48,6 +48,7 @@ class DesktopUpdateInstaller implements UpdateInstaller {
     this._platformOverride,
     this._resolvedExecutableOverride,
     this._updatesRootOverride,
+    this._environmentOverride,
     ProcessRunner? runProcessOverride,
     DetachedProcessStarter? startDetachedOverride,
     void Function(int code)? exitOverride,
@@ -60,6 +61,7 @@ class DesktopUpdateInstaller implements UpdateInstaller {
   final PikoUpdatePlatform? _platformOverride;
   final String? _resolvedExecutableOverride;
   final Directory? _updatesRootOverride;
+  final Map<String, String>? _environmentOverride;
   final ProcessRunner _runProcess;
   final DetachedProcessStarter _startDetached;
   final void Function(int code) _exit;
@@ -70,6 +72,9 @@ class DesktopUpdateInstaller implements UpdateInstaller {
 
   String get _executablePath =>
       _resolvedExecutableOverride ?? Platform.resolvedExecutable;
+
+  Map<String, String> get _environment =>
+      _environmentOverride ?? Platform.environment;
 
   static Future<ProcessResult> _defaultRunProcess(
     String executable,
@@ -185,6 +190,49 @@ fi
 /usr/bin/open -n "\$TARGET"
 rm -rf "\$BACKUP" 2>/dev/null || true
 rm -rf "\$STAGING_DIR" 2>/dev/null || true
+''';
+
+  /// POSIX installer script for Linux AppImages invoked with positional args:
+  /// `$1` PID, `$2` target AppImage path, `$3` staged AppImage, `$4` staging dir.
+  @visibleForTesting
+  static String buildLinuxAppImageApplyScript() => r'''
+#!/bin/sh
+set -eu
+PID="$1"
+TARGET="$2"
+STAGED="$3"
+STAGING_DIR="$4"
+BACKUP="${TARGET}.piko-backup"
+
+i=0
+while [ "$i" -lt 60 ]; do
+  if ! kill -0 "$PID" 2>/dev/null; then
+    break
+  fi
+  sleep 0.5
+  i=$((i + 1))
+done
+
+if kill -0 "$PID" 2>/dev/null; then
+  exit 1
+fi
+
+rm -f "$BACKUP"
+if [ -e "$TARGET" ]; then
+  mv "$TARGET" "$BACKUP"
+fi
+
+if ! mv "$STAGED" "$TARGET"; then
+  if [ -e "$BACKUP" ] && [ ! -e "$TARGET" ]; then
+    mv "$BACKUP" "$TARGET"
+  fi
+  exit 1
+fi
+
+chmod 755 "$TARGET"
+"$TARGET" >/dev/null 2>&1 &
+rm -f "$BACKUP" 2>/dev/null || true
+rm -rf "$STAGING_DIR" 2>/dev/null || true
 ''';
 
   /// PowerShell installer script reading all paths from environment variables.
@@ -355,6 +403,18 @@ try {
             : UpdateInstallEligibility.notWritable;
 
       case PikoUpdatePlatform.linux:
+        final appImage = _environment['APPIMAGE']?.trim();
+        if (appImage == null || appImage.isEmpty) {
+          return UpdateInstallEligibility.unsupportedPlatform;
+        }
+        final parent = _parentDirectoryPath(appImage);
+        if (parent == null) {
+          return UpdateInstallEligibility.unsupportedPlatform;
+        }
+        return await _isDirectoryWritable(Directory(parent))
+            ? UpdateInstallEligibility.supported
+            : UpdateInstallEligibility.notWritable;
+
       case PikoUpdatePlatform.unsupported:
         return UpdateInstallEligibility.unsupportedPlatform;
     }
@@ -463,6 +523,25 @@ try {
         return candidateDir;
 
       case PikoUpdatePlatform.linux:
+        final appImageFile = File(archivePath);
+        if (!await appImageFile.exists() || await appImageFile.length() <= 0) {
+          throw const UpdateException(
+            'Downloaded Linux AppImage is incomplete.',
+            code: 'invalid_bundle',
+          );
+        }
+        final result = await _runProcess('/bin/chmod', <String>[
+          '755',
+          archivePath,
+        ]);
+        if (result.exitCode != 0) {
+          throw const UpdateException(
+            'Could not mark the Linux AppImage as executable.',
+            code: 'chmod_failed',
+          );
+        }
+        return archivePath;
+
       case PikoUpdatePlatform.unsupported:
         throw const UpdateException(
           'In-place installation is not supported on this platform.',
@@ -537,6 +616,32 @@ try {
         _exit(0);
 
       case PikoUpdatePlatform.linux:
+        final targetAppImage = _environment['APPIMAGE']?.trim();
+        if (targetAppImage == null || targetAppImage.isEmpty) {
+          throw const UpdateException(
+            'Could not locate the running Linux AppImage.',
+            code: 'invalid_install_path',
+          );
+        }
+        final scriptPath = '${staged.stagingDir}${sep}apply_update.sh';
+        final scriptFile = File(scriptPath);
+        await scriptFile.writeAsString(
+          buildLinuxAppImageApplyScript(),
+          flush: true,
+        );
+        await _runProcess('/bin/chmod', <String>['700', scriptPath]);
+        await _startDetached('/bin/sh', <String>[
+          scriptPath,
+          '$_currentPid',
+          targetAppImage,
+          staged.stagedAppPath,
+          staged.stagingDir,
+        ]);
+        final quitHandled = await requestNativeQuit();
+        if (!quitHandled) {
+          _exit(0);
+        }
+
       case PikoUpdatePlatform.unsupported:
         throw const UpdateException(
           'In-place installation is not supported on this platform.',

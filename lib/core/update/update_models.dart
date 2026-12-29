@@ -58,7 +58,7 @@ enum UpdateInstallEligibility {
     UpdateInstallEligibility.notWritable =>
       'Piko does not have write permission to its install folder. Download the update manually.',
     UpdateInstallEligibility.unsupportedPlatform =>
-      'In-place auto-updates are available on macOS and Windows builds.',
+      'In-place auto-updates are available on macOS, Windows, and Linux AppImage builds.',
   };
 }
 
@@ -142,6 +142,9 @@ class PikoUpdateRelease {
       return platforms['macos-universal'] ??
           platforms['macos-arm64'] ??
           platforms['macos-intel'];
+    }
+    if (platform == PikoUpdatePlatform.linux) {
+      return platforms['linux-appimage'] ?? platforms['linux'];
     }
     return null;
   }
@@ -300,6 +303,9 @@ class PikoUpdateRelease {
           key = 'macos';
         } else if (lower == 'piko-windows-x64.zip') {
           key = 'windows-x64';
+        } else if (lower.startsWith('piko-linux') &&
+            lower.endsWith('.appimage')) {
+          key = 'linux-appimage';
         }
         if (key == null) continue;
 
