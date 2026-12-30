@@ -873,20 +873,16 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
             ),
           ),
           Divider(height: 1, color: colors.border),
-          if (_hoveredEntry != null && _tab != MediaPickerTab.gifs)
-            Container(
-              height: 30,
-              alignment: Alignment.centerLeft,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              color: colors.sidebarBg,
-              child: Text(
-                _hoveredEntry!.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: colors.textSecondary, fontSize: 12),
-              ),
-            ),
           Expanded(child: _buildBody(colors, query)),
+          if (_tab != MediaPickerTab.gifs) ...[
+            Divider(height: 1, color: colors.border),
+            _PickerDetailsFooter(
+              entry: _hoveredEntry,
+              tab: _tab,
+              emojis: _emojiList,
+              servers: widget.servers,
+            ),
+          ],
         ],
       ),
     );
@@ -1129,9 +1125,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
-              onHover: (hovered) {
-                if (hovered) setState(() => _hoveredEntry = entry);
-              },
+              onHover: (hovered) =>
+                  setState(() => _hoveredEntry = hovered ? entry : null),
             );
           },
         );
@@ -1168,9 +1163,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
-              onHover: (hovered) {
-                if (hovered) setState(() => _hoveredEntry = entry);
-              },
+              onHover: (hovered) =>
+                  setState(() => _hoveredEntry = hovered ? entry : null),
             );
           },
         );
@@ -1239,9 +1233,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
-              onHover: (hovered) {
-                if (hovered) setState(() => _hoveredEntry = entry);
-              },
+              onHover: (hovered) =>
+                  setState(() => _hoveredEntry = hovered ? entry : null),
             );
           },
         );
@@ -1291,6 +1284,91 @@ class _PickerEntry {
     imageUrl: json['image_url'] is String ? json['image_url'] as String : null,
     serverId: json['server_id'] is String ? json['server_id'] as String : null,
   );
+}
+
+class _PickerDetailsFooter extends StatelessWidget {
+  const _PickerDetailsFooter({
+    required this.entry,
+    required this.tab,
+    required this.emojis,
+    required this.servers,
+  });
+
+  final _PickerEntry? entry;
+  final MediaPickerTab tab;
+  final List<YapinEmoji> emojis;
+  final List<YapinServer> servers;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final current = entry;
+    final server = current?.serverId == null
+        ? null
+        : servers.where((item) => item.id == current!.serverId).firstOrNull;
+    Widget icon = Icon(
+      tab == MediaPickerTab.stickers ? LucideIcons.sticker : LucideIcons.smile,
+      size: 23,
+      color: colors.textMuted,
+    );
+    if (current != null && current.isEmoji) {
+      icon = current.type == 'emoji'
+          ? PikoFluentEmoji(value: current.value, size: 26)
+          : PikoEmojiDisplay(value: current.value, emojis: emojis, size: 26);
+    } else if (current?.imageUrl case final url?) {
+      icon = PikoMediaImage(
+        url: url,
+        width: 30,
+        height: 30,
+        cacheWidth: 96,
+        cacheHeight: 96,
+        fit: BoxFit.contain,
+        errorWidget: Icon(LucideIcons.sticker, color: colors.textMuted),
+      );
+    }
+    final title =
+        current?.label ??
+        switch (tab) {
+          MediaPickerTab.stickers => 'Choose a sticker',
+          MediaPickerTab.favorites => 'Choose a favorite',
+          _ => 'Choose an emoji',
+        };
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      color: colors.sidebarBg,
+      child: Row(
+        children: <Widget>[
+          SizedBox(width: 34, child: Center(child: icon)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  server?.name ?? (current == null ? 'Hover to preview' : ' '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colors.textMuted, fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _UsageRecord {
