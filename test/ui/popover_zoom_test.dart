@@ -160,6 +160,47 @@ void main() {
       },
     );
   }
+  testWidgets('server tag preview opens beside its anchor', (tester) async {
+    await tester.pumpWidget(
+      zoomApp(
+        1,
+        Stack(
+          children: [
+            Positioned(
+              left: 140,
+              top: 180,
+              child: Builder(
+                builder: (context) => GestureDetector(
+                  onTapDown: (details) => showServerInfoPopover(
+                    context: context,
+                    server: null,
+                    fallbackTag: 'YPP',
+                    anchor: details.globalPosition,
+                    isJoined: false,
+                    onlineCount: 0,
+                    onOpenServer: null,
+                    onJoinServer: null,
+                  ),
+                  child: const SizedBox(
+                    width: 40,
+                    height: 24,
+                    child: Text('YPP'),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final anchor = tester.getCenter(find.text('YPP'));
+    await tester.tapAt(anchor);
+    await tester.pumpAndSettle();
+
+    final preview = tester.getRect(find.byType(PikoPopoverSurface));
+    expect(preview.top, greaterThan(anchor.dy));
+    expect(preview.top, lessThan(anchor.dy + 80));
+  });
   testWidgets('menu stays inside a small zoomed viewport and can scroll', (
     tester,
   ) async {

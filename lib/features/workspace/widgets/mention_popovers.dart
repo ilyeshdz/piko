@@ -269,14 +269,14 @@ Future<void> showServerInfoPopover({
     builder: (dialogContext) {
       final localAnchor = pikoPopoverLocalPosition(dialogContext, anchor);
       final size = MediaQuery.of(dialogContext).size;
-      final maxWidth = math.max(280.0, size.width - 32.0);
-      final width = math.min(430.0, maxWidth);
-      final maxHeight = math.max(240.0, size.height - 32.0);
-      final height = math.min(760.0, maxHeight);
-      final maxLeft = math.max(16.0, size.width - width - 16.0);
-      final maxTop = math.max(16.0, size.height - height - 16.0);
-      final left = (localAnchor.dx - width * 0.25).clamp(16.0, maxLeft);
-      final top = (localAnchor.dy + 10).clamp(16.0, maxTop);
+      final width = math.min(430.0, math.max(0.0, size.width - 32.0));
+      final placement = pikoPopoverRect(
+        anchor: Rect.fromLTWH(localAnchor.dx, localAnchor.dy, 1, 1),
+        viewport: size,
+        desired: Size(width, math.min(360.0, math.max(0.0, size.height - 32))),
+        margin: 16,
+        gap: 10,
+      );
       final colors = dialogContext.pikoColors;
       final current = server;
       final iconUrl = current == null
@@ -290,13 +290,15 @@ Future<void> showServerInfoPopover({
       return Stack(
         children: <Widget>[
           Positioned(
-            left: left,
-            top: top,
+            left: placement.left,
+            top: placement.top,
             child: PikoPopoverSurface(
-              width: width,
+              width: placement.width,
               padding: const EdgeInsets.all(18),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: height - 36),
+                constraints: BoxConstraints(
+                  maxHeight: math.max(0.0, placement.height - 36),
+                ),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
