@@ -270,13 +270,31 @@ Future<void> showServerInfoPopover({
       final localAnchor = pikoPopoverLocalPosition(dialogContext, anchor);
       final size = MediaQuery.of(dialogContext).size;
       final width = math.min(430.0, math.max(0.0, size.width - 32.0));
-      final placement = pikoPopoverRect(
+      const margin = 16.0;
+      const gap = 10.0;
+      final desiredHeight = math.min(240.0, math.max(0.0, size.height - 32));
+      final sideTop = (localAnchor.dy - desiredHeight / 2)
+          .clamp(margin, math.max(margin, size.height - desiredHeight - margin))
+          .toDouble();
+      final hasRoomOnRight =
+          localAnchor.dx + gap + width <= size.width - margin;
+      final hasRoomOnLeft = localAnchor.dx - gap - width >= margin;
+      final fallback = pikoPopoverRect(
         anchor: Rect.fromLTWH(localAnchor.dx, localAnchor.dy, 1, 1),
         viewport: size,
         desired: Size(width, math.min(360.0, math.max(0.0, size.height - 32))),
-        margin: 16,
-        gap: 10,
+        margin: margin,
+        gap: gap,
       );
+      final left = hasRoomOnRight
+          ? localAnchor.dx + gap
+          : hasRoomOnLeft
+          ? localAnchor.dx - gap - width
+          : fallback.left;
+      final top = hasRoomOnRight || hasRoomOnLeft ? sideTop : fallback.top;
+      final height = hasRoomOnRight || hasRoomOnLeft
+          ? desiredHeight
+          : fallback.height;
       final colors = dialogContext.pikoColors;
       final current = server;
       final iconUrl = current == null
@@ -290,14 +308,14 @@ Future<void> showServerInfoPopover({
       return Stack(
         children: <Widget>[
           Positioned(
-            left: placement.left,
-            top: placement.top,
+            left: left,
+            top: top,
             child: PikoPopoverSurface(
-              width: placement.width,
+              width: width,
               padding: const EdgeInsets.all(18),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: math.max(0.0, placement.height - 36),
+                  maxHeight: math.max(0.0, height - 36),
                 ),
                 child: SingleChildScrollView(
                   child: Column(

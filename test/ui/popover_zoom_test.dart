@@ -160,7 +160,9 @@ void main() {
       },
     );
   }
-  testWidgets('server tag preview opens beside its anchor', (tester) async {
+  testWidgets('server tag preview opens to the right of its anchor', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       zoomApp(
         1,
@@ -198,8 +200,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final preview = tester.getRect(find.byType(PikoPopoverSurface));
-    expect(preview.top, greaterThan(anchor.dy));
-    expect(preview.top, lessThan(anchor.dy + 80));
+    expect(preview.left, greaterThan(anchor.dx));
+    expect(preview.top, lessThan(anchor.dy));
+    expect(preview.bottom, greaterThan(anchor.dy));
   });
   testWidgets('menu stays inside a small zoomed viewport and can scroll', (
     tester,
