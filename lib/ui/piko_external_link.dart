@@ -119,7 +119,6 @@ Future<bool> confirmPikoExternalLink({
   required String url,
   required Set<String> trustedDomains,
   required ValueChanged<String> onTrustDomain,
-  String sourceName = 'Piko',
 }) async {
   final uri = Uri.tryParse(url);
   if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
@@ -134,7 +133,7 @@ Future<bool> confirmPikoExternalLink({
     barrierLabel: 'Review external link',
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setDialogState) => PikoDialog(
-        title: 'Leaving $sourceName',
+        title: 'Leaving Piko',
         subtitle: 'This link is taking you to the following website.',
         content: Column(
           mainAxisSize: MainAxisSize.min,

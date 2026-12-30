@@ -66,7 +66,7 @@ class ChannelSidebar extends StatefulWidget {
   final ValueChanged<YapinChannel>? onEditGroup;
   final ValueChanged<YapinChannel>? onAddGroupMembers;
   final ValueChanged<String>? onLeaveGroup;
-  final void Function(String url, String sourceName)? onOpenExternalLink;
+  final ValueChanged<String>? onOpenExternalLink;
 
   @override
   State<ChannelSidebar> createState() => _ChannelSidebarState();
@@ -250,9 +250,7 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         ),
         ServerLinksBar(
           links: server.links,
-          onOpenLink: widget.onOpenExternalLink == null
-              ? null
-              : (url) => widget.onOpenExternalLink!(url, server.name),
+          onOpenLink: widget.onOpenExternalLink,
         ),
         Expanded(child: _buildServerChannels(context, server.id)),
       ],

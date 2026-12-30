@@ -67,11 +67,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     super.dispose();
   }
 
-  Future<void> _openExternalLink(
-    BuildContext context,
-    String url, {
-    String sourceName = 'Piko',
-  }) async {
+  Future<void> _openExternalLink(BuildContext context, String url) async {
     final settings = ref.read(settingsControllerProvider);
     final approved = await confirmPikoExternalLink(
       context: context,
@@ -80,7 +76,6 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       onTrustDomain: ref
           .read(settingsControllerProvider.notifier)
           .trustLinkDomain,
-      sourceName: sourceName,
     );
     if (!approved || !context.mounted) return;
     await ref.read(nativeBrowserBridgeProvider).openExternalUrl(url);
@@ -792,12 +787,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                                 settingsCtrl.toggleHideMutedChannels,
                             onToggleServerMuted: controller.toggleServerMuted,
                             onLeaveServer: controller.leaveServer,
-                            onOpenExternalLink: (url, sourceName) =>
-                                _openExternalLink(
-                                  context,
-                                  url,
-                                  sourceName: sourceName,
-                                ),
+                            onOpenExternalLink: (url) =>
+                                _openExternalLink(context, url),
                             developerMode: settings.developerMode,
                             showingFriendsView: isFriendsView,
                             onSelectExploreSection:
