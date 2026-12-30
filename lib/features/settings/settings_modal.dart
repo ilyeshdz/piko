@@ -579,12 +579,50 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                                           _activeTab == tab &&
                                           sections.isNotEmpty,
                                     ),
-                                    if (_activeTab == tab &&
-                                        sections.isNotEmpty)
-                                      _SettingsSectionTree(
-                                        targets: sections,
-                                        selectedId: _activeSectionId,
-                                        onTap: _jumpToSettingsSection,
+                                    if (_activeTab == tab)
+                                      AnimatedSize(
+                                        duration: const Duration(
+                                          milliseconds: 280,
+                                        ),
+                                        alignment: Alignment.topCenter,
+                                        curve: Curves.easeInOutCubic,
+                                        child: AnimatedSwitcher(
+                                          duration: const Duration(
+                                            milliseconds: 220,
+                                          ),
+                                          switchInCurve: Curves.easeOutCubic,
+                                          switchOutCurve: Curves.easeInCubic,
+                                          transitionBuilder:
+                                              (child, animation) =>
+                                                  SizeTransition(
+                                                    sizeFactor: animation,
+                                                    alignment:
+                                                        Alignment.topCenter,
+                                                    child: FadeTransition(
+                                                      opacity: animation,
+                                                      child: child,
+                                                    ),
+                                                  ),
+                                          child: sections.isEmpty
+                                              ? const SizedBox.shrink(
+                                                  key: ValueKey<String>(
+                                                    'no-settings-sections',
+                                                  ),
+                                                )
+                                              : _SettingsSectionTree(
+                                                  key: ValueKey<String>(
+                                                    sections
+                                                        .map(
+                                                          (target) =>
+                                                              '${target.id}:${target.title}',
+                                                        )
+                                                        .join('|'),
+                                                  ),
+                                                  targets: sections,
+                                                  selectedId: _activeSectionId,
+                                                  onTap: _jumpToSettingsSection,
+                                                ),
+                                        ),
                                       ),
                                   ],
                                 ],
@@ -723,7 +761,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         PikoSettingsSection(
-          title: 'Theme',
+          title: 'Base theme',
           description: 'Choose the palette that custom themes build on.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -983,6 +1021,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                     : PikoButton(
                         label: 'Reset data',
                         icon: LucideIcons.rotateCcw,
+                        size: PikoButtonSize.sm,
                         variant: PikoButtonVariant.danger,
                         onPressed: () =>
                             setState(() => _confirmThemeReset = true),
@@ -1946,6 +1985,7 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
 
 class _SettingsSectionTree extends StatelessWidget {
   const _SettingsSectionTree({
+    super.key,
     required this.targets,
     required this.selectedId,
     required this.onTap,

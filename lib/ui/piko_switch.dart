@@ -181,9 +181,28 @@ class PikoSettingsSectionRegistry extends ChangeNotifier {
   bool _disposed = false;
 
   List<PikoSettingsSectionTarget> get targets {
+    final ordered = _sections.values.toList(growable: false);
+    final order = <BuildContext, int>{
+      for (var index = 0; index < ordered.length; index++)
+        ordered[index].$2: index,
+    };
+    ordered.sort((first, second) {
+      final firstTop = _verticalPosition(first.$2);
+      final secondTop = _verticalPosition(second.$2);
+      if (firstTop == null) {
+        return secondTop == null
+            ? order[first.$2]!.compareTo(order[second.$2]!)
+            : 1;
+      }
+      if (secondTop == null) return -1;
+      final positionOrder = firstTop.compareTo(secondTop);
+      return positionOrder != 0
+          ? positionOrder
+          : order[first.$2]!.compareTo(order[second.$2]!);
+    });
     final occurrences = <String, int>{};
     return <PikoSettingsSectionTarget>[
-      for (final (title, context) in _sections.values)
+      for (final (title, context) in ordered)
         () {
           final base = title
               .toLowerCase()
@@ -199,6 +218,16 @@ class PikoSettingsSectionRegistry extends ChangeNotifier {
           );
         }(),
     ];
+  }
+
+  double? _verticalPosition(BuildContext context) {
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox ||
+        !renderObject.attached ||
+        !renderObject.hasSize) {
+      return null;
+    }
+    return renderObject.localToGlobal(Offset.zero).dy;
   }
 
   void register(Object token, String title, BuildContext context) {

@@ -233,10 +233,23 @@ void main() {
       // The settings tree is generated from the currently rendered sections.
       await tester.tap(find.text('Themes').first);
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Theme'), findsOneWidget);
+      expect(find.bySemanticsLabel('Base theme'), findsOneWidget);
       expect(find.bySemanticsLabel('Your themes'), findsOneWidget);
       expect(find.bySemanticsLabel('Colors and fonts'), findsOneWidget);
       expect(find.bySemanticsLabel('Share and back up'), findsOneWidget);
+      final baseTop = tester.getTopLeft(find.text('Base theme').first).dy;
+      final yourThemesTop = tester
+          .getTopLeft(find.text('Your themes').first)
+          .dy;
+      final editorTop = tester
+          .getTopLeft(find.text('Colors and fonts').first)
+          .dy;
+      final backupTop = tester
+          .getTopLeft(find.text('Share and back up').first)
+          .dy;
+      expect(baseTop, lessThan(yourThemesTop));
+      expect(yourThemesTop, lessThan(editorTop));
+      expect(editorTop, lessThan(backupTop));
       await tester.tap(find.bySemanticsLabel('Colors and fonts'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Edit your profile'));
@@ -330,7 +343,7 @@ void main() {
       await tester.tap(find.text('Themes'));
       await tester.pumpAndSettle();
       expect(find.text('Your themes'), findsNWidgets(2));
-      expect(find.text('Theme'), findsWidgets);
+      expect(find.text('Base theme'), findsNWidgets(2));
       expect(find.text('Colors and fonts'), findsNWidgets(2));
       expect(find.text('Typography'), findsOneWidget);
       expect(find.text('Surfaces'), findsOneWidget);
