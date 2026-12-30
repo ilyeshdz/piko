@@ -1,24 +1,23 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/server.dart';
 import '../../../ui/piko_ui.dart';
-import '../../auth/auth_controller.dart';
 
 /// Compact list of the server's configured links, shown above the channel
 /// list. Each link is one row; tapping the row opens the link in the
 /// external browser.
-class ServerLinksBar extends ConsumerWidget {
-  const ServerLinksBar({super.key, required this.links});
+class ServerLinksBar extends StatelessWidget {
+  const ServerLinksBar({super.key, required this.links, this.onOpenLink});
 
   final List<ServerLink> links;
+  final ValueChanged<String>? onOpenLink;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     if (links.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -26,9 +25,9 @@ class ServerLinksBar extends ConsumerWidget {
           for (var i = 0; i < links.length; i++)
             _ServerLinkRow(
               label: _labelFor(links[i]),
-              onTap: () => ref
-                  .read(nativeBrowserBridgeProvider)
-                  .openExternalUrl(links[i].url),
+              onTap: onOpenLink == null
+                  ? null
+                  : () => onOpenLink!(links[i].url),
             ),
         ],
       ),
@@ -46,7 +45,7 @@ class _ServerLinkRow extends StatefulWidget {
   const _ServerLinkRow({required this.label, required this.onTap});
 
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   State<_ServerLinkRow> createState() => _ServerLinkRowState();
@@ -60,23 +59,24 @@ class _ServerLinkRowState extends State<_ServerLinkRow> {
     final colors = context.pikoColors;
     final bg = _hovered ? colors.hoverBg : Colors.transparent;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Semantics(
         button: true,
         label: 'Open ${widget.label} in your browser',
         child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: widget.onTap == null
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
-            child: Container(
+            child: AnimatedContainer(
+              duration: PikoMotion.fast,
+              curve: PikoMotion.curve,
               constraints: const BoxConstraints(minHeight: 32),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 4,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
                 color: bg,
                 borderRadius: BorderRadius.circular(PikoRadii.sm),
@@ -86,18 +86,24 @@ class _ServerLinkRowState extends State<_ServerLinkRow> {
                   Icon(
                     LucideIcons.externalLink,
                     size: 16,
-                    color: colors.textMuted,
+                    color: _hovered ? colors.textPrimary : colors.textSecondary,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: AnimatedDefaultTextStyle(
+                      duration: PikoMotion.fast,
+                      curve: PikoMotion.curve,
                       style: TextStyle(
-                        color: colors.textPrimary,
+                        color: _hovered
+                            ? colors.textPrimary
+                            : colors.textSecondary,
                         fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),

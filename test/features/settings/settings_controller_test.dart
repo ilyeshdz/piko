@@ -114,6 +114,38 @@ void main() {
     expect(container.read(settingsControllerProvider).openFolderIds, isEmpty);
   });
 
+  test('trusted link domains persist normalized exact hosts', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final controller = container.read(settingsControllerProvider.notifier);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    controller.trustLinkDomain('Example.COM');
+    controller.trustLinkDomain('example.com');
+    expect(
+      container.read(settingsControllerProvider).trustedLinkDomains,
+      <String>{'example.com'},
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final restored = ProviderContainer();
+    addTearDown(restored.dispose);
+    restored.read(settingsControllerProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(
+      restored.read(settingsControllerProvider).trustedLinkDomains,
+      <String>{'example.com'},
+    );
+
+    restored
+        .read(settingsControllerProvider.notifier)
+        .untrustLinkDomain('example.com');
+    expect(
+      restored.read(settingsControllerProvider).trustedLinkDomains,
+      isEmpty,
+    );
+  });
+
   test(
     'SettingsController persists settings across container rebuilds',
     () async {

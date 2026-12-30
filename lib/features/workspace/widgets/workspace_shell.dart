@@ -30,7 +30,6 @@ import 'mention_popovers.dart';
 import 'message_formatters.dart';
 import 'profile_popover.dart';
 import 'quick_switcher_dialog.dart';
-import 'rich_text_renderer.dart';
 import 'server_rail.dart';
 import 'server_discovery_pane.dart';
 import 'create_server_dialog.dart';
@@ -66,6 +65,25 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     _searchFocusNode.dispose();
     _voiceShortcutTrigger.dispose();
     super.dispose();
+  }
+
+  Future<void> _openExternalLink(
+    BuildContext context,
+    String url, {
+    String sourceName = 'Piko',
+  }) async {
+    final settings = ref.read(settingsControllerProvider);
+    final approved = await confirmPikoExternalLink(
+      context: context,
+      url: url,
+      trustedDomains: settings.trustedLinkDomains,
+      onTrustDomain: ref
+          .read(settingsControllerProvider.notifier)
+          .trustLinkDomain,
+      sourceName: sourceName,
+    );
+    if (!approved || !context.mounted) return;
+    await ref.read(nativeBrowserBridgeProvider).openExternalUrl(url);
   }
 
   bool _handleKeyEvent(KeyEvent event) {
@@ -438,8 +456,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           onToggleBlock: controller.toggleBlockUser,
           onSelectServer: controller.selectServer,
           onOpenDm: controller.openDmWithUser,
-          onLinkTap: (url) =>
-              ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+          onLinkTap: (url) => _openExternalLink(context, url),
           extraMenuEntries: extraEntries,
           developerMode: settings.developerMode,
         );
@@ -455,8 +472,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         profiles: state.profiles,
         channels: state.allChannels,
         emojisById: state.emojisById,
-        onLinkTap: (url) =>
-            ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+        onLinkTap: (url) => _openExternalLink(context, url),
         onViewFullProfile: () => openFullProfile(userId),
         onMessage: () {
           if (isSelf) {
@@ -480,8 +496,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         channels: state.allChannels,
         emojisById: state.emojisById,
         developerMode: settings.developerMode,
-        onLinkTap: (url) =>
-            ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+        onLinkTap: (url) => _openExternalLink(context, url),
         onViewFullProfile: () {
           final selfId = state.currentUserId;
           final roles = state.activeServerId != null
@@ -504,8 +519,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             onSelectServer: controller.selectServer,
             onOpenDm: controller.openDmWithUser,
             developerMode: settings.developerMode,
-            onLinkTap: (url) =>
-                ref.read(nativeBrowserBridgeProvider).openExternalUrl(url),
+            onLinkTap: (url) => _openExternalLink(context, url),
           );
         },
         onChangePresence: (st) {
@@ -778,6 +792,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                                 settingsCtrl.toggleHideMutedChannels,
                             onToggleServerMuted: controller.toggleServerMuted,
                             onLeaveServer: controller.leaveServer,
+                            onOpenExternalLink: (url, sourceName) =>
+                                _openExternalLink(
+                                  context,
+                                  url,
+                                  sourceName: sourceName,
+                                ),
                             developerMode: settings.developerMode,
                             showingFriendsView: isFriendsView,
                             onSelectExploreSection:
@@ -982,9 +1002,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           onTapMember: openMemberCard,
                         );
                       },
-                      onLinkTap: (url) => ref
-                          .read(nativeBrowserBridgeProvider)
-                          .openExternalUrl(url),
+                      onLinkTap: (url) => _openExternalLink(context, url),
                       onPressButton: controller.pressMessageButton,
                       onVotePoll: controller.votePoll,
                       onCreatePoll: controller.createPoll,

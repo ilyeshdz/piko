@@ -198,15 +198,17 @@ void main() {
     'links bar renders one row per link and opens the link when a row is tapped',
     (tester) async {
       final bridge = _FakeBrowserBridge(<String>[]);
+      final openedUrls = <String>[];
       final stub = _Stub(state());
       await tester.pumpWidget(
         _host(
           stub,
-          const ServerLinksBar(
-            links: <ServerLink>[
+          ServerLinksBar(
+            links: const <ServerLink>[
               ServerLink(label: 'Docs', url: 'https://docs.piko.app'),
               ServerLink(label: '', url: 'https://www.example.com/x'),
             ],
+            onOpenLink: openedUrls.add,
           ),
           browserBridge: bridge,
         ),
@@ -218,7 +220,8 @@ void main() {
       expect(find.byType(GestureDetector), findsNWidgets(2));
       await tester.tap(find.text('Docs'));
       await tester.pump();
-      expect(bridge.openedUrls, <String>['https://docs.piko.app']);
+      expect(openedUrls, <String>['https://docs.piko.app']);
+      expect(bridge.openedUrls, isEmpty);
     },
   );
 }

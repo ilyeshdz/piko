@@ -1867,6 +1867,23 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         update.eligibility.canInstallInPlace &&
         update.latestRelease?.assetFor(update.platform) != null;
 
+    Future<void> openReleasePage() async {
+      final target = update.latestRelease?.releaseUrl.trim().isNotEmpty == true
+          ? update.latestRelease!.releaseUrl.trim()
+          : 'https://github.com/ilyeshdz/piko/releases';
+      final currentSettings = ref.read(settingsControllerProvider);
+      final approved = await confirmPikoExternalLink(
+        context: context,
+        url: target,
+        trustedDomains: currentSettings.trustedLinkDomains,
+        onTrustDomain: ref
+            .read(settingsControllerProvider.notifier)
+            .trustLinkDomain,
+      );
+      if (!approved || !context.mounted) return;
+      await ref.read(nativeBrowserBridgeProvider).openExternalUrl(target);
+    }
+
     final statusText = switch (update.phase) {
       UpdatePhase.idle => 'Not checked yet this session',
       UpdatePhase.checking => 'Checking for updates…',
@@ -1965,12 +1982,12 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               PikoButton(
                 label: 'Open download',
                 variant: PikoButtonVariant.secondary,
-                onPressed: updateCtrl.openReleasePage,
+                onPressed: openReleasePage,
               ),
             PikoButton(
               label: 'Releases',
               variant: PikoButtonVariant.ghost,
-              onPressed: updateCtrl.openReleasePage,
+              onPressed: openReleasePage,
             ),
           ],
         ),
@@ -2076,6 +2093,34 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               onPressed: _clearCache,
             ),
           ],
+        ),
+        const SizedBox(height: 18),
+        PikoSettingsSection(
+          title: 'Trusted link domains',
+          description: 'Trusted domains open directly in your browser. Other sites ask before opening.',
+          child: settings.trustedLinkDomains.isEmpty
+              ? Text(
+                  'No domains are trusted yet.',
+                  style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+                )
+              : Column(
+                  children: <Widget>[
+                    for (final domain
+                        in (settings.trustedLinkDomains.toList()..sort()))
+                      PikoSettingTile(
+                        title: domain,
+                        compact: true,
+                        trailing: PikoButton(
+                          label: 'Remove',
+                          size: PikoButtonSize.sm,
+                          variant: PikoButtonVariant.ghost,
+                          onPressed: () => ref
+                              .read(settingsControllerProvider.notifier)
+                              .untrustLinkDomain(domain),
+                        ),
+                      ),
+                  ],
+                ),
         ),
       ],
     );

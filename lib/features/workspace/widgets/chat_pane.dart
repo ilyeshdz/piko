@@ -1143,6 +1143,7 @@ class _ChatPaneState extends State<ChatPane> {
                           superReaction: superReaction,
                         ),
                         onSendMedia: (_) {},
+                        onOpenExternalLink: widget.onLinkTap,
                         onClose: () => Navigator.of(dialogContext).pop(),
                       ),
                     ),
@@ -2572,7 +2573,7 @@ class _MessageRowState extends State<_MessageRow> {
     showPikoPopoverMenu(
       context: context,
       position: pos,
-      width: 214,
+      width: 244,
       entries: <PikoMenuEntry>[
         if (widget.canReact)
           PikoMenuEntry(
@@ -2582,7 +2583,20 @@ class _MessageRowState extends State<_MessageRow> {
             submenuEntries: <PikoMenuEntry>[
               for (final emoji in widget.quickReactionEmojis)
                 PikoMenuEntry(
-                  label: emoji,
+                  label: _quickReactionEmojiName(
+                    emoji,
+                    widget.state.emojisById.values,
+                  ),
+                  leadingWidget: RegExp(r'^<a?:[^:]+:[^>]+>$').hasMatch(emoji)
+                      ? PikoEmojiDisplay(
+                          value: emoji,
+                          emojis: widget.state.emojisById.values.toList(
+                            growable: false,
+                          ),
+                          emojiById: widget.state.emojisById,
+                          size: 20,
+                        )
+                      : null,
                   onTap: () => widget.onToggleReaction(emoji),
                 ),
             ],

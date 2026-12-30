@@ -12,7 +12,6 @@ import '../../core/update/build_info.dart';
 import '../../core/update/update_installer.dart';
 import '../../core/update/update_models.dart';
 import '../../core/update/update_repository.dart';
-import '../auth/auth_controller.dart';
 import '../settings/settings_controller.dart';
 
 enum UpdatePhase {
@@ -548,15 +547,6 @@ class UpdateController extends Notifier<UpdateState> {
     } on Object {
       // Ignore cleanup errors.
     }
-  }
-
-  Future<void> openReleasePage([String? url]) async {
-    final target = (url != null && url.trim().isNotEmpty)
-        ? url.trim()
-        : (state.latestRelease?.releaseUrl.isNotEmpty == true
-              ? state.latestRelease!.releaseUrl
-              : releasesPageUrl);
-    await ref.read(nativeBrowserBridgeProvider).openExternalUrl(target);
   }
 
   PikoUpdateRelease? _decodeRelease(String? raw) {

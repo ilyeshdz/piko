@@ -12,7 +12,6 @@ import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
-import 'rich_text_renderer.dart';
 
 class MemberListPane extends StatefulWidget {
   const MemberListPane({

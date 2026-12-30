@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
-import 'package:piko/features/workspace/widgets/rich_text_renderer.dart';
 import 'package:piko/ui/piko_ui.dart';
 
 Widget _wrap(Widget child) {

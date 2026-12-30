@@ -28,6 +28,7 @@ class PikoSettingsState {
     this.deafened = false,
     this.presenceStatus = 'online',
     this.favoriteChannelIds = const <String>{},
+    this.trustedLinkDomains = const <String>{},
     this.hideMutedChannelsServerIds = const <String>{},
     this.openFolderIds = const <String>{},
     this.useHetznerProxy = true,
@@ -62,6 +63,7 @@ class PikoSettingsState {
   final bool deafened;
   final String presenceStatus;
   final Set<String> favoriteChannelIds;
+  final Set<String> trustedLinkDomains;
   final Set<String> hideMutedChannelsServerIds;
   final Set<String> openFolderIds;
   final bool useHetznerProxy;
@@ -106,6 +108,7 @@ class PikoSettingsState {
     bool? deafened,
     String? presenceStatus,
     Set<String>? favoriteChannelIds,
+    Set<String>? trustedLinkDomains,
     Set<String>? hideMutedChannelsServerIds,
     Set<String>? openFolderIds,
     bool? useHetznerProxy,
@@ -140,6 +143,7 @@ class PikoSettingsState {
       deafened: deafened ?? this.deafened,
       presenceStatus: presenceStatus ?? this.presenceStatus,
       favoriteChannelIds: favoriteChannelIds ?? this.favoriteChannelIds,
+      trustedLinkDomains: trustedLinkDomains ?? this.trustedLinkDomains,
       hideMutedChannelsServerIds:
           hideMutedChannelsServerIds ?? this.hideMutedChannelsServerIds,
       openFolderIds: openFolderIds ?? this.openFolderIds,
@@ -184,6 +188,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kTyping = 'piko.settings.typing';
   static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
   static const String _kFavorites = 'piko.settings.favorites';
+  static const String _kTrustedLinkDomains = 'piko.settings.trustedLinkDomains';
   static const String _kHideMutedServers = 'piko.settings.hideMutedServers';
   static const String _kOpenFolders = 'piko.settings.openFolders';
   static const String _kHetzner = 'piko.settings.useHetznerProxy';
@@ -205,6 +210,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kKeybinds = 'piko.settings.keybinds';
 
   SharedPreferences? _prefs;
+  bool _trustedLinkDomainsEdited = false;
 
   @override
   PikoSettingsState build() {
@@ -251,6 +257,14 @@ class SettingsController extends Notifier<PikoSettingsState> {
         favoriteChannelIds:
             prefs.getStringList(_kFavorites)?.toSet() ??
             state.favoriteChannelIds,
+        trustedLinkDomains: _trustedLinkDomainsEdited
+            ? state.trustedLinkDomains
+            : (prefs
+                      .getStringList(_kTrustedLinkDomains)
+                      ?.map((domain) => domain.toLowerCase().trim())
+                      .where((domain) => domain.isNotEmpty)
+                      .toSet() ??
+                  state.trustedLinkDomains),
         hideMutedChannelsServerIds:
             prefs.getStringList(_kHideMutedServers)?.toSet() ??
             state.hideMutedChannelsServerIds,
@@ -518,6 +532,24 @@ class SettingsController extends Notifier<PikoSettingsState> {
     }
     state = state.copyWith(favoriteChannelIds: next);
     _save((p) => p.setStringList(_kFavorites, next.toList()));
+  }
+
+  void trustLinkDomain(String domain) {
+    final normalized = domain.trim().toLowerCase();
+    if (normalized.isEmpty || state.trustedLinkDomains.contains(normalized)) {
+      return;
+    }
+    final next = <String>{...state.trustedLinkDomains, normalized};
+    _trustedLinkDomainsEdited = true;
+    state = state.copyWith(trustedLinkDomains: next);
+    _save((prefs) => prefs.setStringList(_kTrustedLinkDomains, next.toList()));
+  }
+
+  void untrustLinkDomain(String domain) {
+    final next = Set<String>.from(state.trustedLinkDomains)..remove(domain);
+    _trustedLinkDomainsEdited = true;
+    state = state.copyWith(trustedLinkDomains: next);
+    _save((prefs) => prefs.setStringList(_kTrustedLinkDomains, next.toList()));
   }
 
   void toggleHideMutedChannels(String serverId) {

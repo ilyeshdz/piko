@@ -11,6 +11,7 @@ import 'package:piko/core/models/server.dart';
 import 'package:piko/core/utils/text_initials.dart';
 import 'package:piko/features/workspace/widgets/message_embeds.dart';
 import 'package:piko/features/workspace/widgets/rich_text_renderer.dart';
+import 'package:piko/ui/piko_ui.dart';
 
 void main() {
   test('YapinMessage parses webhook, embeds, and component buttons', () {
@@ -180,7 +181,13 @@ void main() {
                       color: '#10B981',
                     ),
                   ],
-                  emojisById: const <String, YapinEmoji>{},
+                  emojisById: const <String, YapinEmoji>{
+                    eid: YapinEmoji(
+                      id: eid,
+                      name: 'cat',
+                      path: 'emoji/cat.png',
+                    ),
+                  },
                   onUserMentionTap: (id, _) => tappedUser = id,
                   onChannelMentionTap: (id) => tappedChannel = id,
                   onChannelMentionInfoTap: (id, _) => tappedChannelInfo = id,
@@ -252,7 +259,8 @@ void main() {
       isTrue,
     );
     expect(find.text('@Staff'), findsOneWidget);
-    expect(find.text(':cat:'), findsOneWidget);
+    expect(find.byType(PikoMediaImage), findsOneWidget);
+    expect(find.text('<:cat:$eid>'), findsNothing);
     expect(find.text('Join Server'), findsOneWidget);
     expect(find.text('12 Online'), findsOneWidget);
 

@@ -7,6 +7,7 @@ import '../../../core/network/yapin_media_url.dart';
 import '../../../core/platform/native_media_bridge.dart';
 import '../../../ui/piko_ui.dart';
 import '../../auth/auth_controller.dart';
+import '../../settings/settings_controller.dart';
 import '../workspace_controller.dart';
 
 /// Overview page of the server settings: icon, banner, name, verification
@@ -22,6 +23,21 @@ class ServerProfilePanel extends ConsumerStatefulWidget {
 
 class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
   late final TextEditingController _nameController;
+
+  Future<void> _openExternalLink(String url) async {
+    final settings = ref.read(settingsControllerProvider);
+    final approved = await confirmPikoExternalLink(
+      context: context,
+      url: url,
+      trustedDomains: settings.trustedLinkDomains,
+      onTrustDomain: ref
+          .read(settingsControllerProvider.notifier)
+          .trustLinkDomain,
+    );
+    if (!approved || !mounted) return;
+    await ref.read(nativeBrowserBridgeProvider).openExternalUrl(url);
+  }
+
   late int _verificationLevel;
   late bool _joinApply;
   bool _saving = false;
@@ -161,15 +177,9 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
           iconUrl: iconUrl,
           bannerUrl: bannerUrl,
           memberCount: server.memberCount,
-          onIconTap: iconUrl != null
-              ? () => ref
-                    .read(nativeBrowserBridgeProvider)
-                    .openExternalUrl(iconUrl)
-              : null,
+          onIconTap: iconUrl != null ? () => _openExternalLink(iconUrl) : null,
           onBannerTap: bannerUrl != null
-              ? () => ref
-                    .read(nativeBrowserBridgeProvider)
-                    .openExternalUrl(bannerUrl)
+              ? () => _openExternalLink(bannerUrl)
               : null,
         ),
         const SizedBox(height: 20),

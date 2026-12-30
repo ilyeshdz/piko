@@ -4,10 +4,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/auth_controller.dart';
 import '../../core/platform/window_bridge.dart';
 import '../../core/update/update_models.dart';
 import '../../ui/piko_ui.dart';
+import '../settings/settings_controller.dart';
 import 'update_controller.dart';
+
+Future<void> _openExternalLink(
+  BuildContext context,
+  WidgetRef ref,
+  String? url,
+) async {
+  if (url == null || url.trim().isEmpty) return;
+  final settings = ref.read(settingsControllerProvider);
+  final approved = await confirmPikoExternalLink(
+    context: context,
+    url: url,
+    trustedDomains: settings.trustedLinkDomains,
+    onTrustDomain: ref
+        .read(settingsControllerProvider.notifier)
+        .trustLinkDomain,
+  );
+  if (!approved || !context.mounted) return;
+  await ref.read(nativeBrowserBridgeProvider).openExternalUrl(url);
+}
 
 /// Runs launch update checks, handles native "Check for Updates…" menu calls,
 /// and displays the one-time "What's new" dialog after restarting into an update.
@@ -288,7 +309,12 @@ class PikoUpdateBar extends ConsumerWidget {
               PikoButton(
                 label: 'Download',
                 size: PikoButtonSize.sm,
-                onPressed: controller.openReleasePage,
+                onPressed: () => _openExternalLink(
+                  context,
+                  ref,
+                  state.latestRelease?.releaseUrl ??
+                      'https://github.com/ilyeshdz/piko/releases',
+                ),
               ),
             const SizedBox(width: 4),
             PikoIconButton(
@@ -350,7 +376,11 @@ class UpdateDetailsDialog extends ConsumerWidget {
       PikoButton(
         label: 'View on GitHub',
         variant: PikoButtonVariant.ghost,
-        onPressed: () => controller.openReleasePage(release?.releaseUrl),
+        onPressed: () => _openExternalLink(
+          context,
+          ref,
+          release?.releaseUrl ?? 'https://github.com/ilyeshdz/piko/releases',
+        ),
       ),
       if (state.phase == UpdatePhase.readyToInstall)
         PikoButton(
@@ -377,7 +407,11 @@ class UpdateDetailsDialog extends ConsumerWidget {
       else
         PikoButton(
           label: 'Open download',
-          onPressed: () => controller.openReleasePage(release?.releaseUrl),
+          onPressed: () => _openExternalLink(
+            context,
+            ref,
+            release?.releaseUrl ?? 'https://github.com/ilyeshdz/piko/releases',
+          ),
         ),
     ];
 
@@ -494,9 +528,7 @@ class WhatsNewDialog extends ConsumerWidget {
         PikoButton(
           label: 'Release notes',
           variant: PikoButtonVariant.ghost,
-          onPressed: () => ref
-              .read(updateControllerProvider.notifier)
-              .openReleasePage(release.releaseUrl),
+          onPressed: () => _openExternalLink(context, ref, release.releaseUrl),
         ),
         PikoButton(
           label: 'Got it',

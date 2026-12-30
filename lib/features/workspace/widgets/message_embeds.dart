@@ -10,7 +10,6 @@ import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
 import 'message_formatters.dart';
-import 'rich_text_renderer.dart';
 
 /// Rich embed card with colored
 /// left accent bar, inline field grid, thumbnail, full image, and footer.

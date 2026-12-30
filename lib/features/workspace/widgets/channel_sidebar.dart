@@ -12,7 +12,6 @@ import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 import 'invite_server_dialog.dart';
 import 'message_formatters.dart';
-import 'rich_text_renderer.dart';
 import 'server_menu_actions.dart';
 import 'server_nickname_dialog.dart';
 import 'server_events_dialog.dart';
@@ -43,6 +42,7 @@ class ChannelSidebar extends StatefulWidget {
     this.onEditGroup,
     this.onAddGroupMembers,
     this.onLeaveGroup,
+    this.onOpenExternalLink,
   });
 
   final WorkspaceState state;
@@ -66,6 +66,7 @@ class ChannelSidebar extends StatefulWidget {
   final ValueChanged<YapinChannel>? onEditGroup;
   final ValueChanged<YapinChannel>? onAddGroupMembers;
   final ValueChanged<String>? onLeaveGroup;
+  final void Function(String url, String sourceName)? onOpenExternalLink;
 
   @override
   State<ChannelSidebar> createState() => _ChannelSidebarState();
@@ -247,7 +248,12 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           server: server,
           onOpenMenu: (pos) => _openServerDropdown(context, server, pos),
         ),
-        ServerLinksBar(links: server.links),
+        ServerLinksBar(
+          links: server.links,
+          onOpenLink: widget.onOpenExternalLink == null
+              ? null
+              : (url) => widget.onOpenExternalLink!(url, server.name),
+        ),
         Expanded(child: _buildServerChannels(context, server.id)),
       ],
     );

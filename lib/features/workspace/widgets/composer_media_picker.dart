@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/models/emoji.dart';
 import '../../../core/models/media_picker.dart';
@@ -28,6 +27,7 @@ class ComposerMediaPicker extends StatefulWidget {
     required this.onInsertText,
     required this.onSendMedia,
     required this.onClose,
+    this.onOpenExternalLink,
     this.emojisOnly = false,
     this.servers = const <YapinServer>[],
     this.superReaction = false,
@@ -43,6 +43,7 @@ class ComposerMediaPicker extends StatefulWidget {
   final ValueChanged<String> onInsertText;
   final ValueChanged<String> onSendMedia;
   final VoidCallback onClose;
+  final ValueChanged<String>? onOpenExternalLink;
   final bool emojisOnly;
   final List<YapinServer> servers;
   final bool superReaction;
@@ -1069,6 +1070,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                               ),
                               emojis: _emojiList,
                               emojiById: _emojiById,
+                              onOpenExternalLink: widget.onOpenExternalLink,
                               onPick: () => _pick(entry),
                               onToggleFavorite: () =>
                                   _toggleFavoriteEntry(entry),
@@ -1164,6 +1166,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               favorite: _favorites.any((item) => item.key == entry.key),
               emojis: _emojiList,
               emojiById: _emojiById,
+              onOpenExternalLink: widget.onOpenExternalLink,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
@@ -1203,6 +1206,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               favorite: _favorites.any((item) => item.key == entry.key),
               emojis: _emojiList,
               emojiById: _emojiById,
+              onOpenExternalLink: widget.onOpenExternalLink,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
@@ -1274,6 +1278,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               favorite: _favorites.any((item) => item.key == entry.key),
               emojis: _emojiList,
               emojiById: _emojiById,
+              onOpenExternalLink: widget.onOpenExternalLink,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
@@ -1769,6 +1774,7 @@ class _PickerTile extends StatefulWidget {
     required this.favorite,
     required this.emojis,
     required this.emojiById,
+    this.onOpenExternalLink,
     required this.onPick,
     required this.onToggleFavorite,
     required this.onHover,
@@ -1779,6 +1785,7 @@ class _PickerTile extends StatefulWidget {
   final bool favorite;
   final List<YapinEmoji> emojis;
   final Map<String, YapinEmoji> emojiById;
+  final ValueChanged<String>? onOpenExternalLink;
   final VoidCallback onPick;
   final VoidCallback onToggleFavorite;
   final ValueChanged<bool> onHover;
@@ -1960,14 +1967,12 @@ class _PickerTileState extends State<_PickerTile> {
             onTap: () => Clipboard.setData(ClipboardData(text: imageUrl)),
           ),
         ],
-        PikoMenuEntry(
-          label: 'Open $type in browser',
-          icon: LucideIcons.externalLink,
-          onTap: () => launchUrl(
-            Uri.parse(browserUrl),
-            mode: LaunchMode.externalApplication,
+        if (widget.onOpenExternalLink != null)
+          PikoMenuEntry(
+            label: 'Open $type in browser',
+            icon: LucideIcons.externalLink,
+            onTap: () => widget.onOpenExternalLink!(browserUrl),
           ),
-        ),
       ],
     );
   }

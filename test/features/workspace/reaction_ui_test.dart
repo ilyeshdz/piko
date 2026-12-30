@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/models/bootstrap_payload.dart';
 import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/features/workspace/widgets/chat_pane.dart';
@@ -49,6 +50,14 @@ void main() {
             username: 'alexandra',
             displayName: 'Alexandra',
             avatarPath: 'avatars/alexandra.png',
+          ),
+        },
+        emojisById: const <String, YapinEmoji>{
+          'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': YapinEmoji(
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            name: 'pinheart',
+            path: 'emoji/pinheart.png',
+            animated: true,
           ),
         },
         channels: const <YapinChannel>[
@@ -110,6 +119,7 @@ void main() {
                   '🚀',
                   '🎉',
                   '🔥',
+                  '<a:pinheart:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa>',
                 ],
                 onSendMessage: (_, {replyToId}) async {},
                 onEditMessage: (_, _, _) async {},
@@ -352,6 +362,27 @@ void main() {
       expect(reactionCalls.last.messageId, 'm-1');
       expect(reactionCalls.last.emoji, '🚀');
       expect(reactionCalls.last.superReaction, isTrue);
+
+      await tester.tap(
+        find.text('Hello there'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add reaction').first);
+      await tester.pumpAndSettle();
+      expect(find.text('pinheart'), findsOneWidget);
+      expect(
+        find.text('<a:pinheart:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa>'),
+        findsNothing,
+      );
+      final menuList = find.ancestor(
+        of: find.text('pinheart'),
+        matching: find.byType(PikoMenuList),
+      );
+      expect(
+        find.descendant(of: menuList, matching: find.byType(PikoEmojiDisplay)),
+        findsOneWidget,
+      );
     },
   );
 }
