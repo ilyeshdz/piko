@@ -373,7 +373,7 @@ void main() {
     expect(chip.assetPath, 'assets/badges/bot_dev.png');
     expect(
       tester.getSize(find.byType(PikoProfileBadgeChip)),
-      const Size(22, 22),
+      const Size(18, 18),
     );
   });
 
@@ -438,7 +438,36 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(PikoProfileBadgeChip), findsNWidgets(50));
+    expect(find.byType(PikoProfileBadgeChip), findsNWidgets(47));
+    expect(
+      tester
+          .widgetList<Padding>(
+            find.descendant(
+              of: find.byType(PikoProfileBadgeStrip),
+              matching: find.byType(Padding),
+            ),
+          )
+          .any(
+            (padding) =>
+                padding.padding ==
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          ),
+      isTrue,
+    );
+  });
+
+  testWidgets('hides unknown badge IDs such as unsupported stream badges', (
+    tester,
+  ) async {
+    const profile = YapinProfile(
+      id: 'user-3',
+      username: 'unknown-badges',
+      badges: <String>['stream', 'streamer', 'stream_1', 'future_badge'],
+    );
+    await tester.pumpWidget(_wrap(PikoProfileBadgeStrip(profile: profile)));
+
+    expect(find.byType(PikoProfileBadgeChip), findsNothing);
+    expect(find.byType(DecoratedBox), findsNothing);
   });
 
   testWidgets(

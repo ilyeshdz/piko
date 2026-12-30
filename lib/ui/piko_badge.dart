@@ -218,7 +218,7 @@ class PikoPlusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 22.0;
+    const size = 18.0;
     return Semantics(
       label: 'Yapin Plus $tier badge',
       image: true,
@@ -406,7 +406,7 @@ class PikoProfileBadgeChip extends StatelessWidget {
       child: Semantics(
         label: label,
         image: true,
-        child: SizedBox(width: 22, height: 22, child: _artwork(22)),
+        child: SizedBox(width: 18, height: 18, child: _artwork(18)),
       ),
     );
   }
@@ -557,6 +557,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       final b = raw.toLowerCase();
       if (b == 'bot' || b == 'plus' || b == 'server_tag') continue;
       final spec = _badgeSpec(b);
+      if (spec == null) continue;
       chips.add(
         PikoProfileBadgeChip(
           icon: spec.$1,
@@ -574,7 +575,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
         borderRadius: BorderRadius.circular(PikoRadii.md),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Wrap(
           spacing: 8,
           runSpacing: 6,
@@ -607,7 +608,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
     return 'Plus membership • $months.';
   }
 
-  (IconData, String, Color, String?) _badgeSpec(String key) {
+  (IconData, String, Color, String?)? _badgeSpec(String key) {
     final normalized = key.replaceAll('_', ' ').trim();
     final label = normalized.isEmpty
         ? 'Yapin badge'
@@ -838,7 +839,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
           },
         );
       default:
-        return (LucideIcons.award, label, const Color(0xFFB785FF), null);
+        return null;
     }
   }
 }
