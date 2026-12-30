@@ -3537,7 +3537,59 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           mentionsByChannel: mentions,
         );
       case RtServerOrChannelEvent():
-        if (event.eventType == 'unread' &&
+        if (event.eventType == 'server' && event.operation == 'DELETE') {
+          final deleted = event.oldRecord ?? event.record;
+          final serverId =
+              deleted?['id']?.toString() ??
+              deleted?['server_id']?.toString() ??
+              '';
+          if (serverId.isNotEmpty) {
+            final removedChannelIds = state.channels
+                .where((channel) => channel.serverId == serverId)
+                .map((channel) => channel.id)
+                .toSet();
+            final removedMessageIds = state.messagesByChannel.entries
+                .where((entry) => removedChannelIds.contains(entry.key))
+                .expand((entry) => entry.value)
+                .map((message) => message.id)
+                .toSet();
+            final channels = state.channels
+                .where((channel) => channel.serverId != serverId)
+                .toList();
+            final activeWasRemoved = state.activeServerId == serverId;
+            state = state.copyWith(
+              servers: state.servers
+                  .where((server) => server.id != serverId)
+                  .toList(),
+              channels: channels,
+              categories: state.categories
+                  .where((category) => category.serverId != serverId)
+                  .toList(),
+              activeServerId: activeWasRemoved ? null : state.activeServerId,
+              activeChannelId: activeWasRemoved ? null : state.activeChannelId,
+              membersByServer: Map<String, List<String>>.from(
+                state.membersByServer,
+              )..remove(serverId),
+              rolesByServer: Map<String, List<YapinRole>>.from(
+                state.rolesByServer,
+              )..remove(serverId),
+              memberRolesByServer: Map<String, Map<String, List<String>>>.from(
+                state.memberRolesByServer,
+              )..remove(serverId),
+              channelOverridesByServer:
+                  Map<String, List<YapinChannelOverride>>.from(
+                    state.channelOverridesByServer,
+                  )..remove(serverId),
+              messagesByChannel: Map<String, List<YapinMessage>>.from(
+                state.messagesByChannel,
+              )..removeWhere((id, _) => removedChannelIds.contains(id)),
+              reactionsByMessage: Map<String, List<YapinReaction>>.from(
+                state.reactionsByMessage,
+              )..removeWhere((id, _) => removedMessageIds.contains(id)),
+            );
+            _syncTopics();
+          }
+        } else if (event.eventType == 'unread' &&
             event.operation == 'INSERT' &&
             event.record != null) {
           final cid = event.record!['channel_id']?.toString() ?? '';
