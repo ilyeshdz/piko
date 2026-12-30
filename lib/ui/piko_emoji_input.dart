@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,11 +8,61 @@ import '../core/models/emoji.dart';
 import '../core/network/yapin_media_url.dart';
 import 'piko_button.dart';
 import 'piko_dialog.dart';
+import 'piko_emoji_assets.dart';
 import 'piko_emoji_catalog.dart';
 import 'piko_image_cache.dart';
 import 'piko_input.dart';
 import 'piko_tooltip.dart';
 import 'tokens.dart';
+
+/// Renders a standard emoji with Piko's bundled Microsoft Fluent artwork.
+///
+/// Unbundled emoji fall back to the platform glyph so arbitrary text still
+/// remains visible.
+class PikoFluentEmoji extends StatelessWidget {
+  const PikoFluentEmoji({
+    super.key,
+    required this.value,
+    this.size = 22,
+    this.semanticLabel,
+  });
+
+  final String value;
+  final double size;
+  final String? semanticLabel;
+
+  static String assetPathFor(String value) =>
+      'assets/emojis/fluent/${pikoEmojiAssetKey(value)}.svg';
+
+  static bool hasAsset(String value) =>
+      kPikoFluentEmojiAssetKeys.contains(pikoEmojiAssetKey(value));
+
+  @override
+  Widget build(BuildContext context) {
+    final label = semanticLabel ?? pikoEmojiName(value);
+    if (!hasAsset(value)) {
+      return Semantics(
+        label: label,
+        image: true,
+        child: ExcludeSemantics(
+          child: Text(value, style: TextStyle(fontSize: size, height: 1.0)),
+        ),
+      );
+    }
+    return Semantics(
+      image: true,
+      label: label,
+      child: ExcludeSemantics(
+        child: SvgPicture.asset(
+          assetPathFor(value),
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
+}
 
 /// Renders a standard emoji or a custom Yapin emoji token.
 class PikoEmojiDisplay extends StatelessWidget {
@@ -28,7 +79,7 @@ class PikoEmojiDisplay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final match = RegExp(r'^<a?:([^:]+):([^>]+)>$').firstMatch(value);
-    if (match == null) return Text(value, style: TextStyle(fontSize: size));
+    if (match == null) return PikoFluentEmoji(value: value, size: size);
     final emoji = emojis.where((item) => item.id == match.group(2)).firstOrNull;
     final url = emoji == null
         ? null
@@ -137,16 +188,19 @@ class _EmojiPickerState extends State<_EmojiPicker> {
   String query = '';
   @override
   Widget build(BuildContext context) {
-    final standard = <String, String>{};
-    for (final section in kPikoEmojiSections) {
-      for (final item in section.$2) {
-        standard.putIfAbsent(item.$2, () => item.$1);
-      }
-    }
-    final items = <({String name, String value})>[
-      for (final item in standard.entries) (name: item.value, value: item.key),
-      for (final emoji in widget.emojis) (name: emoji.name, value: emoji.token),
-    ].where((item) => item.name.toLowerCase().contains(query)).toList();
+    final items =
+        <({String name, String value})>[
+          for (final emoji in kPikoEmojiCatalog)
+            (name: emoji.name, value: emoji.value),
+          for (final emoji in widget.emojis)
+            (name: emoji.name, value: emoji.token),
+        ].where((item) {
+          final normalized = query.toLowerCase();
+          if (normalized.isEmpty) return true;
+          return item.name.toLowerCase().contains(normalized) ||
+              pikoEmojiSearchText(item.value).contains(normalized) ||
+              item.value.contains(query);
+        }).toList();
     return PikoDialog(
       title: 'Choose emoji',
       maxWidth: 460,
@@ -173,7 +227,7 @@ class _EmojiPickerState extends State<_EmojiPicker> {
                       itemCount: items.length,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 48,
+                            maxCrossAxisExtent: 44,
                             mainAxisSpacing: 4,
                             crossAxisSpacing: 4,
                           ),
@@ -197,6 +251,7 @@ class _EmojiPickerState extends State<_EmojiPicker> {
                                   child: PikoEmojiDisplay(
                                     value: item.value,
                                     emojis: widget.emojis,
+                                    size: 24,
                                   ),
                                 ),
                               ),

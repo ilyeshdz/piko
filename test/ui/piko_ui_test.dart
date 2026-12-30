@@ -1084,7 +1084,11 @@ void main() {
     expect(find.text('Choose emoji'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'rocket');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('🚀'));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is PikoFluentEmoji && widget.value == '🚀',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(value, '🚀');
 

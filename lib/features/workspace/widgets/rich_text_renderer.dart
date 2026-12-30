@@ -305,11 +305,10 @@ class _PikoRichTextState extends State<PikoRichText> {
 
     for (final match in _tokenRegex.allMatches(source)) {
       if (match.start > cursor) {
-        spans.add(
-          TextSpan(
-            text: source.substring(cursor, match.start),
-            style: effectiveBase,
-          ),
+        _appendPlainTextSpans(
+          spans,
+          source.substring(cursor, match.start),
+          effectiveBase,
         );
       }
 
@@ -564,9 +563,32 @@ class _PikoRichTextState extends State<PikoRichText> {
     }
 
     if (cursor < source.length) {
-      spans.add(TextSpan(text: source.substring(cursor), style: effectiveBase));
+      _appendPlainTextSpans(spans, source.substring(cursor), effectiveBase);
     }
     return spans;
+  }
+
+  void _appendPlainTextSpans(
+    List<InlineSpan> spans,
+    String text,
+    TextStyle style,
+  ) {
+    for (final run in pikoSplitEmojiText(text)) {
+      if (!run.isEmoji) {
+        spans.add(TextSpan(text: run.text, style: style));
+        continue;
+      }
+      final fontSize = style.fontSize ?? 14;
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 0.5),
+            child: PikoFluentEmoji(value: run.text, size: fontSize + 1.5),
+          ),
+        ),
+      );
+    }
   }
 
   YapinEmoji? _lookupEmoji(String id) {
