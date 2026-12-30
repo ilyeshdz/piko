@@ -96,9 +96,13 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   final FocusNode _searchFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
   final List<_PickerEntry> _favorites = <_PickerEntry>[];
+  final Set<String> _favoriteKeys = <String>{};
   final Map<String, _UsageRecord> _usage = <String, _UsageRecord>{};
   final Map<String, YapinGif> _gifCategoryPreviews = <String, YapinGif>{};
   final Set<String> _collapsedSections = <String>{};
+  late List<YapinEmoji> _emojiList;
+  List<_PickerSection>? _sectionsCache;
+  MediaPickerTab? _sectionsCacheTab;
   List<YapinSticker> _stickers = const <YapinSticker>[];
   List<YapinGif> _gifs = const <YapinGif>[];
   Timer? _searchDebounce;
@@ -119,6 +123,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   @override
   void initState() {
     super.initState();
+    _emojiList = widget.emojis.values.toList(growable: false);
     _tab = widget.emojisOnly ? MediaPickerTab.emojis : widget.initialTab;
     _scrollController.addListener(_onScroll);
     _loadFavorites();
@@ -133,6 +138,25 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         if (mounted) _searchFocus.requestFocus();
       });
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant ComposerMediaPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final emojisChanged =
+        !identical(oldWidget.emojis, widget.emojis) ||
+        oldWidget.emojis.length != widget.emojis.length;
+    if (emojisChanged) {
+      _emojiList = widget.emojis.values.toList(growable: false);
+    }
+    if (emojisChanged || !identical(oldWidget.servers, widget.servers)) {
+      _invalidateSections();
+    }
+  }
+
+  void _invalidateSections() {
+    _sectionsCache = null;
+    _sectionsCacheTab = null;
   }
 
   @override
@@ -157,6 +181,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       _gifLoading = false;
       _selectedRailId = null;
       _sectionOffsets = const <String, double>{};
+      _invalidateSections();
     });
     _searchDebounce?.cancel();
     _gifSearchSerial++;
@@ -206,11 +231,19 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           _favorites
             ..clear()
             ..addAll(parsed);
+          _favoriteKeys
+            ..clear()
+            ..addAll(parsed.map((entry) => entry.key));
           _favoritesLoaded = true;
         });
       }
     } on Object {
-      if (mounted) setState(() => _favoritesLoaded = true);
+      if (mounted) {
+        setState(() {
+          _favoriteKeys.clear();
+          _favoritesLoaded = true;
+        });
+      }
     }
   }
 
@@ -236,6 +269,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
             ..clear()
             ..addAll(parsed);
           _usageLoaded = true;
+          _invalidateSections();
         });
       }
     } on Object {
@@ -284,6 +318,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         _usage.remove(stale.entry.key);
       }
     }
+    _invalidateSections();
     unawaited(_saveUsage());
   }
 
@@ -305,9 +340,19 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     if (mounted) setState(() => _stickersLoading = true);
     try {
       final fetched = await widget.onLoadStickers();
-      if (mounted) setState(() => _stickers = fetched);
+      if (mounted) {
+        setState(() {
+          _stickers = fetched;
+          _invalidateSections();
+        });
+      }
     } on Object {
-      if (mounted) setState(() => _stickers = const <YapinSticker>[]);
+      if (mounted) {
+        setState(() {
+          _stickers = const <YapinSticker>[];
+          _invalidateSections();
+        });
+      }
     } finally {
       if (mounted) setState(() => _stickersLoading = false);
     }
@@ -373,15 +418,16 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     setState(() {
       if (index >= 0) {
         _favorites.removeAt(index);
+        _favoriteKeys.remove(entry.key);
       } else {
         _favorites.insert(0, entry);
+        _favoriteKeys.add(entry.key);
       }
     });
     unawaited(_saveFavorites());
   }
 
-  bool _isFavorite(_PickerEntry entry) =>
-      _favorites.any((item) => item.key == entry.key);
+  bool _isFavorite(_PickerEntry entry) => _favoriteKeys.contains(entry.key);
 
   void _pick(_PickerEntry entry) {
     _recordUsage(entry);
@@ -438,7 +484,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
             }
           }
         }
-        final custom = widget.emojis.values.toList()
+        final custom = _emojiList.toList()
           ..sort(
             (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
           );
@@ -490,6 +536,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   }
 
   List<_PickerSection> _buildSections() {
+    final cached = _sectionsCache;
+    if (cached != null && _sectionsCacheTab == _tab) return cached;
     final sections = <_PickerSection>[];
     if (_tab == MediaPickerTab.emojis) {
       final frequent = _frequentEmojiEntries();
@@ -543,6 +591,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           ),
         );
       }
+      _sectionsCache = sections;
+      _sectionsCacheTab = _tab;
       return sections;
     }
     if (_tab == MediaPickerTab.stickers) {
@@ -578,8 +628,12 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           ),
         );
       }
+      _sectionsCache = sections;
+      _sectionsCacheTab = _tab;
       return sections;
     }
+    _sectionsCache = sections;
+    _sectionsCacheTab = _tab;
     return sections;
   }
 
@@ -970,7 +1024,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                               entry: entry,
                               tab: _tab,
                               favorite: _isFavorite(entry),
-                              emojis: widget.emojis,
+                              emojis: _emojiList,
                               onPick: () => _pick(entry),
                               onToggleFavorite: () => _toggleFavorite(entry),
                             );
@@ -1055,7 +1109,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               entry: entry,
               tab: tab,
               favorite: _isFavorite(entry),
-              emojis: widget.emojis,
+              emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
             );
@@ -1091,7 +1145,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                   ? MediaPickerTab.emojis
                   : MediaPickerTab.stickers,
               favorite: _isFavorite(entry),
-              emojis: widget.emojis,
+              emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
             );
@@ -1159,7 +1213,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               entry: entry,
               tab: MediaPickerTab.gifs,
               favorite: _isFavorite(entry),
-              emojis: widget.emojis,
+              emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
             );
@@ -1537,7 +1591,7 @@ class _PickerTile extends StatefulWidget {
   final _PickerEntry entry;
   final MediaPickerTab tab;
   final bool favorite;
-  final Map<String, YapinEmoji> emojis;
+  final List<YapinEmoji> emojis;
   final VoidCallback onPick;
   final VoidCallback onToggleFavorite;
 
@@ -1568,7 +1622,7 @@ class _PickerTileState extends State<_PickerTile> {
     } else if (isEmoji) {
       visual = PikoEmojiDisplay(
         value: entry.value,
-        emojis: widget.emojis.values.toList(growable: false),
+        emojis: widget.emojis,
         size: emojiSize,
       );
     } else if (entry.imageUrl == null) {
