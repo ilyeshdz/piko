@@ -341,7 +341,7 @@ void main() {
     addTearDown(mouse.removePointer);
     await mouse.moveTo(tester.getCenter(find.byType(PikoProfileBadgeChip)));
     await tester.pump();
-    expect(find.text('Member of the Yapin team'), findsOneWidget);
+    expect(find.textContaining('appointed by the Yapin team'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (widget) =>

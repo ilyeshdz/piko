@@ -218,7 +218,7 @@ class PikoPlusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = compact ? 22.0 : 25.0;
+    const size = 24.0;
     return Semantics(
       label: 'Yapin Plus $tier badge',
       image: true,
@@ -282,18 +282,71 @@ class PikoProfileBadgeChip extends StatelessWidget {
           cacheHeight: (size * 4).round(),
         );
 
+  String get _description {
+    if (label == 'Bot account') {
+      return 'Identifies an automated Yapin account. How to get it: create or register a bot account.';
+    }
+    if (label.toLowerCase().contains('bot developer')) {
+      return 'Recognizes a developer who builds bots for Yapin. How to get it: publish or register an eligible bot.';
+    }
+    if (label.startsWith('Verified:')) {
+      return 'Confirms this profile’s verified identity. How to get it: complete Yapin’s verification process.';
+    }
+    if (label == 'Partner') {
+      return 'Recognizes a Yapin partner community. How to get it: be selected for the Yapin Partner program.';
+    }
+    if (label == 'Management' || label.contains('Manager')) {
+      return 'Recognizes a Yapin team or community leadership role. How to get it: be appointed by the Yapin team.';
+    }
+    if (label == 'Early Supporter') {
+      return 'Commemorates early support for Yapin. This historical badge was awarded during the early supporter period.';
+    }
+    if (label == 'Bug Hunter') {
+      return 'Recognizes help finding bugs in Yapin. How to get it: report a valid issue accepted by the Yapin team.';
+    }
+    if (label == 'Supporter') {
+      return 'Recognizes support for Yapin. How to get it: qualify through a Yapin supporter program.';
+    }
+    if (label.toLowerCase().contains('streak')) {
+      return 'Marks a current $label. How to get it: send a message on consecutive days; the badge evolves as your streak grows.';
+    }
+    if (label.endsWith('level badge')) {
+      final range = switch (label.split(' ').first.toLowerCase()) {
+        'bronze' => 'levels 1–4',
+        'silver' => 'levels 5–9',
+        'gold' => 'levels 10–14',
+        'neon' => 'levels 15–19',
+        'aurora' => 'levels 20–24',
+        'prismatic' => 'levels 25–29',
+        'cosmic' => 'levels 30–39',
+        _ => 'level 40 and above',
+      };
+      return 'Shows account progression at $range. How to get it: earn account experience by using Yapin.';
+    }
+    if (label.startsWith('Creator Tier')) {
+      return 'Recognizes a Yapin creator. The badge evolves with creator tier; eligibility is set by the Yapin creator program.';
+    }
+    if (label.startsWith('Yapin Plus Gifter Tier')) {
+      return 'Recognizes Plus gifts sent to other members. The badge evolves with gifting tier; eligibility is based on gifts sent.';
+    }
+    if (label.startsWith('Staff') || label.contains('Moderator')) {
+      return 'Recognizes a Yapin staff or moderation role. How to get it: appointed by the Yapin team.';
+    }
+    if (label.contains('Artist') || label.contains('Art Manager')) {
+      return 'Recognizes an artist or art leadership role on Yapin. How to get it: appointed by the Yapin team.';
+    }
+    if (label.contains('Community')) {
+      return 'Recognizes a community support or leadership role. How to get it: appointed by the Yapin team.';
+    }
+    return 'Yapin profile badge for a special role or achievement. Eligibility is set by Yapin.';
+  }
+
   @override
   Widget build(BuildContext context) {
     return PikoTooltip(
       label: label,
       artwork: _artwork(44),
-      description: switch (label) {
-        'Staff' => 'Member of the Yapin team',
-        'Partner' => 'Yapin community partner',
-        'Early Supporter' => 'Supported Yapin early on',
-        'Bug Hunter' => 'Helped find bugs in Yapin',
-        _ => null,
-      },
+      description: _description,
       child: Semantics(
         label: label,
         image: true,
@@ -410,11 +463,13 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       );
     }
     if (profile.isPlus) {
+      final badge = PikoPlusBadge(plusSince: profile.plusSince);
       chips.add(
         PikoTooltip(
-          label: 'Yapin Plus',
+          label: 'Yapin Plus ${badge.tier}',
           artwork: PikoPlusBadge(plusSince: profile.plusSince),
-          child: PikoPlusBadge(compact: compact, plusSince: profile.plusSince),
+          description: _plusBadgeDescription(badge.tier),
+          child: badge,
         ),
       );
     }
@@ -436,7 +491,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       chips.add(
         PikoProfileBadgeChip(
           icon: LucideIcons.flame,
-          label: '$activeStreak day chat streak',
+          label: '${_streakAsset(activeStreak).substring(7)}-day chat streak',
           color: const Color(0xFFFF8A4C),
           assetPath: 'assets/badges/${_streakAsset(activeStreak)}.png',
         ),
@@ -481,6 +536,19 @@ class PikoProfileBadgeStrip extends StatelessWidget {
     if (days >= 30) return 'streak_30';
     if (days >= 14) return 'streak_14';
     return 'streak_7';
+  }
+
+  String _plusBadgeDescription(String tier) {
+    final months = switch (tier) {
+      'silver' => '3–5 months',
+      'gold' => '6–11 months',
+      'frost' => '12–23 months',
+      'ruby' => '24–35 months',
+      'emerald' => '36–59 months',
+      'amethyst' => '60 months or more',
+      _ => '1–2 months',
+    };
+    return 'Yapin Plus tenure badge for $months of Plus membership.';
   }
 
   (IconData, String, Color, String?) _badgeSpec(String key) {
@@ -564,7 +632,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'creator_3':
         return (
           LucideIcons.video,
-          'Creator',
+          'Creator Tier ${key.substring(key.length - 1)}',
           const Color(0xFFFF6B9D),
           'creator_${key.substring(key.length - 1)}',
         );
@@ -589,7 +657,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'gifter_4':
         return (
           LucideIcons.gift,
-          'Yapin Plus gifter',
+          'Yapin Plus Gifter Tier ${key.substring(key.length - 1)}',
           const Color(0xFFF6C453),
           'gifter_tier_${key.substring(key.length - 1)}',
         );
@@ -605,7 +673,14 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'streak_lv365':
         return (
           LucideIcons.flame,
-          'Chat streak',
+          switch (key) {
+            'streak_7' || 'streak_lv7' => '7-day chat streak',
+            'streak_lv14' => '14-day chat streak',
+            'streak_30' || 'streak_lv30' => '30-day chat streak',
+            'streak_100' || 'streak_lv90' => '90-day chat streak',
+            'streak_lv180' => '180-day chat streak',
+            _ => '365-day chat streak',
+          },
           const Color(0xFFFF8A4C),
           switch (key) {
             'streak_7' || 'streak_lv7' => 'streak_7',
