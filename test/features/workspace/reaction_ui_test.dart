@@ -31,6 +31,7 @@ void main() {
       );
       final state = WorkspaceState(
         currentUserId: 'u-me',
+        activeServerId: 's1',
         activeChannelId: 'dm-1',
         dmChannels: const <YapinChannel>[
           YapinChannel(id: 'dm-1', kind: 'dm', name: 'Alex'),
@@ -42,6 +43,23 @@ void main() {
             username: 'alex',
             displayName: 'Alex',
           ),
+          '22222222-2222-4222-8222-222222222222': YapinProfile(
+            id: '22222222-2222-4222-8222-222222222222',
+            username: 'alexandra',
+            displayName: 'Alexandra',
+            avatarPath: 'avatars/alexandra.png',
+          ),
+        },
+        channels: const <YapinChannel>[
+          YapinChannel(
+            id: '33333333-3333-4333-8333-333333333333',
+            serverId: 's1',
+            kind: 'text',
+            name: 'general',
+          ),
+        ],
+        membersByServer: const <String, List<String>>{
+          's1': <String>['22222222-2222-4222-8222-222222222222'],
         },
         messagesByChannel: <String, List<YapinMessage>>{
           'dm-1': <YapinMessage>[message],
@@ -192,6 +210,68 @@ void main() {
       expect(reactionCalls.last.messageId, 'm-1');
       expect(reactionCalls.last.emoji, '🚀');
       expect(reactionCalls.last.superReaction, isFalse);
+
+      final composerInput = find.byType(PikoInput).last;
+      final composerTextField = find.descendant(
+        of: composerInput,
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(composerTextField, '@al');
+      await tester.pumpAndSettle();
+      expect(find.text('Member'), findsOneWidget);
+      expect(find.byType(PikoAvatar), findsNWidgets(2));
+      await tester.tap(find.text('Member'));
+      await tester.pumpAndSettle();
+      var composerEditable = tester.widget<EditableText>(
+        find.descendant(of: composerInput, matching: find.byType(EditableText)),
+      );
+      expect(
+        composerEditable.controller.text,
+        '<@22222222-2222-4222-8222-222222222222> ',
+      );
+      var composerSpan = composerEditable.controller.buildTextSpan(
+        context: tester.element(
+          find.descendant(
+            of: composerInput,
+            matching: find.byType(EditableText),
+          ),
+        ),
+        style: composerEditable.style,
+        withComposing: false,
+      );
+      expect(composerSpan.toPlainText(), startsWith('@Alexandra'));
+      expect(
+        composerSpan.toPlainText().length,
+        composerEditable.controller.text.length,
+      );
+
+      await tester.enterText(composerTextField, '#ge');
+      await tester.pumpAndSettle();
+      expect(find.text('Channel'), findsOneWidget);
+      await tester.tap(find.text('Channel'));
+      await tester.pumpAndSettle();
+      composerEditable = tester.widget<EditableText>(
+        find.descendant(of: composerInput, matching: find.byType(EditableText)),
+      );
+      composerSpan = composerEditable.controller.buildTextSpan(
+        context: tester.element(
+          find.descendant(
+            of: composerInput,
+            matching: find.byType(EditableText),
+          ),
+        ),
+        style: composerEditable.style,
+        withComposing: false,
+      );
+      expect(
+        composerEditable.controller.text,
+        '<#33333333-3333-4333-8333-333333333333> ',
+      );
+      expect(composerSpan.toPlainText(), startsWith('#general'));
+      expect(
+        composerSpan.toPlainText().length,
+        composerEditable.controller.text.length,
+      );
 
       // Opening the reaction picker exposes the super toggle and commits on pick.
       await mouse.moveTo(tester.getCenter(normalPill));

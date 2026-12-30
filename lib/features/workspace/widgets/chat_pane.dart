@@ -278,7 +278,9 @@ class _ChatPaneState extends State<ChatPane> {
         if (profile == null) continue;
         final name = profile.effectiveName;
         if (name.toLowerCase().contains(normalized)) {
-          choices.add(_MentionComposeChoice(id: id, label: name));
+          choices.add(
+            _MentionComposeChoice(id: id, label: name, profile: profile),
+          );
         }
       }
       for (final role
@@ -1291,6 +1293,30 @@ class _ChatPaneState extends State<ChatPane> {
       };
     }
     _composerController.emojiUrls = _cachedEmojiUrls;
+    final mentionLabels = <String, String>{};
+    final typedMentionTokens = RegExp(
+      r'<@!?([0-9a-fA-F-]{36})>|<#([0-9a-fA-F-]{36})>|<@&([0-9a-fA-F-]{36})>',
+    );
+    for (final match in typedMentionTokens.allMatches(
+      _composerController.text,
+    )) {
+      final raw = match.group(0)!;
+      if (match.group(1) case final userId?) {
+        final profile = state.profiles[userId];
+        if (profile != null) mentionLabels[raw] = '@${profile.effectiveName}';
+      } else if (match.group(2) case final channelId?) {
+        final channel = state.channels
+            .where((candidate) => candidate.id == channelId)
+            .firstOrNull;
+        if (channel?.name case final name?) mentionLabels[raw] = '#$name';
+      } else if (match.group(3) case final roleId?) {
+        final role = state.rolesByServer[state.activeServerId]
+            ?.where((candidate) => candidate.id == roleId)
+            .firstOrNull;
+        if (role != null) mentionLabels[raw] = '@${role.name}';
+      }
+    }
+    _composerController.mentionLabels = mentionLabels;
     final allMessages = state.activeMessages;
     final messages = state.filteredActiveMessages;
     final isLoading =
@@ -3226,9 +3252,15 @@ class _TypingBar extends StatelessWidget {
 
 class _ComposerTextController extends TextEditingController {
   Map<String, String> emojiUrls = const <String, String>{};
+  Map<String, String> mentionLabels = const <String, String>{};
 
-  static final RegExp _customEmojiRegex = RegExp(
-    r'<a?:([A-Za-z0-9_-]+):([0-9a-fA-F-]{36})>',
+  static final RegExp _composerTokenRegex = RegExp(
+    r'(<a?:([A-Za-z0-9_-]+):([0-9a-fA-F-]{36})>)'
+    r'|(<@!?([0-9a-fA-F-]{36})>)'
+    r'|(<#([0-9a-fA-F-]{36})>)'
+    r'|(<@&([0-9a-fA-F-]{36})>)'
+    r'|(@everyone\b|@here\b)',
+    caseSensitive: false,
   );
 
   @override
@@ -3237,7 +3269,7 @@ class _ComposerTextController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final matches = _customEmojiRegex.allMatches(text);
+    final matches = _composerTokenRegex.allMatches(text);
     if (matches.isEmpty) {
       return super.buildTextSpan(
         context: context,
@@ -3255,24 +3287,59 @@ class _ComposerTextController extends TextEditingController {
         children.add(TextSpan(text: text.substring(cursor, match.start)));
       }
       final raw = match.group(0)!;
-      final hasUrl = emojiUrls.containsKey(match.group(2));
-      children.add(
-        TextSpan(
-          text: raw,
-          style: hasUrl
-              ? style?.copyWith(
-                  color: colors.accent,
-                  backgroundColor: colors.codePillBg,
-                )
-              : null,
-        ),
-      );
+      if (match.group(1) != null) {
+        final hasUrl = emojiUrls.containsKey(match.group(3));
+        children.add(
+          TextSpan(
+            text: raw,
+            style: hasUrl
+                ? style?.copyWith(
+                    color: colors.accent,
+                    backgroundColor: colors.codePillBg,
+                  )
+                : null,
+          ),
+        );
+      } else {
+        final label = mentionLabels[raw];
+        final display = label == null
+            ? raw
+            : _fitMentionLabel(label, raw.length);
+        final visible = display == raw
+            ? raw
+            : '$display${List<String>.filled(raw.length - display.length, '\u200B').join()}';
+        children.add(
+          TextSpan(
+            text: visible,
+            style: style?.copyWith(
+              color: colors.accent,
+              backgroundColor: colors.accent.withValues(alpha: 0.14),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+      }
       cursor = match.end;
     }
     if (cursor < text.length) {
       children.add(TextSpan(text: text.substring(cursor)));
     }
     return TextSpan(style: style, children: children);
+  }
+
+  String _fitMentionLabel(String label, int maxLength) {
+    if (label.length <= maxLength) return label;
+    final visibleLength = maxLength - 1;
+    if (visibleLength <= 0) return label.substring(0, maxLength);
+    final buffer = StringBuffer();
+    var codeUnits = 0;
+    for (final rune in label.runes) {
+      final runeLength = rune > 0xffff ? 2 : 1;
+      if (codeUnits + runeLength > visibleLength) break;
+      buffer.writeCharCode(rune);
+      codeUnits += runeLength;
+    }
+    return '${buffer.toString()}…';
   }
 }
 
@@ -3311,15 +3378,26 @@ class _MentionAutocompleteMenu extends StatelessWidget {
                 ),
                 child: Row(
                   children: <Widget>[
-                    Icon(
-                      choices[i].isChannel
-                          ? LucideIcons.hash
-                          : choices[i].isRole
-                          ? LucideIcons.shield
-                          : LucideIcons.atSign,
-                      size: 15,
-                      color: colors.textMuted,
-                    ),
+                    if (choices[i].profile case final profile?)
+                      PikoAvatar(
+                        initials: firstGraphemeCluster(profile.initials),
+                        imageUrl: YapinMediaUrlBuilder.resolve(
+                          'avatars',
+                          profile.avatarPath,
+                        ),
+                        radius: 10,
+                        tint: parseHexColor(profile.accentColor),
+                      )
+                    else
+                      Icon(
+                        choices[i].isChannel
+                            ? LucideIcons.hash
+                            : choices[i].isRole
+                            ? LucideIcons.shield
+                            : LucideIcons.atSign,
+                        size: 15,
+                        color: colors.textMuted,
+                      ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -3353,12 +3431,14 @@ class _MentionComposeChoice {
   const _MentionComposeChoice({
     required this.id,
     required this.label,
+    this.profile,
     this.isRole = false,
     this.isChannel = false,
   });
 
   final String id;
   final String label;
+  final YapinProfile? profile;
   final bool isRole;
   final bool isChannel;
 }
