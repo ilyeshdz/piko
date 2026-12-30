@@ -975,6 +975,30 @@ class _ChatPaneState extends State<ChatPane> {
     setState(() => _replyingTo = null);
   }
 
+  Future<void> _renameStagedAttachment(int index) async {
+    if (index < 0 || index >= _stagedFiles.length) return;
+    final file = _stagedFiles[index];
+    final name = await showPikoDialog<String>(
+      context: context,
+      barrierLabel: 'Edit attachment name',
+      builder: (_) => _AttachmentNameDialog(name: file.name),
+    );
+    if (!mounted || name == null) return;
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty || index >= _stagedFiles.length) return;
+    setState(() {
+      final updated = List<PickedLocalFile>.from(_stagedFiles);
+      final current = updated[index];
+      updated[index] = PickedLocalFile(
+        path: current.path,
+        name: trimmedName,
+        size: current.size,
+        mime: current.mime,
+      );
+      _stagedFiles = updated;
+    });
+  }
+
   void _submit() {
     if (!_canSendInActiveChannel) return;
     final staged = _stagedFiles;
@@ -1745,6 +1769,7 @@ class _ChatPaneState extends State<ChatPane> {
                     _stagedFiles = List<PickedLocalFile>.from(_stagedFiles)
                       ..removeAt(index);
                   }),
+                  onRenameStagedFile: _renameStagedAttachment,
                   isRecordingVoice: _isRecordingVoice,
                   recordingSecs: _recordingSecs,
                   recordingBars: _recordingBars,
@@ -3642,16 +3667,73 @@ Widget _emojiImage(YapinEmoji emoji, PikoColors colors) {
   );
 }
 
+class _AttachmentNameDialog extends StatefulWidget {
+  const _AttachmentNameDialog({required this.name});
+
+  final String name;
+
+  @override
+  State<_AttachmentNameDialog> createState() => _AttachmentNameDialogState();
+}
+
+class _AttachmentNameDialogState extends State<_AttachmentNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.name);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final name = _controller.text.trim();
+    if (name.isEmpty) return;
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) => PikoDialog(
+    title: 'Edit file name',
+    subtitle: 'Choose the name people will see with this attachment.',
+    content: PikoInput(
+      label: 'File name',
+      controller: _controller,
+      maxLength: 255,
+      autofocus: true,
+      onSubmitted: (_) => _save(),
+    ),
+    actions: <Widget>[
+      PikoButton(
+        label: 'Cancel',
+        variant: PikoButtonVariant.secondary,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+      PikoButton(
+        label: 'Save',
+        onPressed: _controller.text.trim().isEmpty ? null : _save,
+      ),
+    ],
+  );
+}
+
 class _StagedAttachmentChip extends StatefulWidget {
   const _StagedAttachmentChip({
     required this.file,
     required this.sizeLabel,
     required this.onRemove,
+    required this.onRename,
   });
 
   final PickedLocalFile file;
   final String sizeLabel;
   final VoidCallback? onRemove;
+  final VoidCallback? onRename;
 
   @override
   State<_StagedAttachmentChip> createState() => _StagedAttachmentChipState();
@@ -3707,12 +3789,24 @@ class _StagedAttachmentChipState extends State<_StagedAttachmentChip> {
                           border: Border.all(color: colors.border),
                           borderRadius: BorderRadius.circular(PikoRadii.sm),
                         ),
-                        child: PikoIconButton(
-                          icon: LucideIcons.trash2,
-                          tooltip: 'Remove ${file.name}',
-                          size: 32,
-                          iconSize: 15,
-                          onPressed: widget.onRemove,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            PikoIconButton(
+                              icon: LucideIcons.pencil,
+                              tooltip: 'Edit file name for ${file.name}',
+                              size: 32,
+                              iconSize: 15,
+                              onPressed: widget.onRename,
+                            ),
+                            PikoIconButton(
+                              icon: LucideIcons.trash2,
+                              tooltip: 'Remove ${file.name}',
+                              size: 32,
+                              iconSize: 15,
+                              onPressed: widget.onRemove,
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -3803,6 +3897,7 @@ class _Composer extends StatelessWidget {
     this.onPickMentionSuggestion,
     this.stagedFiles = const <PickedLocalFile>[],
     this.onRemoveStagedFile,
+    this.onRenameStagedFile,
     this.isRecordingVoice = false,
     this.recordingSecs = 0,
     this.recordingBars = const <double>[],
@@ -3834,6 +3929,7 @@ class _Composer extends StatelessWidget {
   final VoidCallback onSubmit;
   final List<PickedLocalFile> stagedFiles;
   final ValueChanged<int>? onRemoveStagedFile;
+  final ValueChanged<int>? onRenameStagedFile;
   final bool isRecordingVoice;
   final double recordingSecs;
   final List<double> recordingBars;
@@ -3907,6 +4003,9 @@ class _Composer extends StatelessWidget {
                     _StagedAttachmentChip(
                       file: stagedFiles[index],
                       sizeLabel: _formatBytes(stagedFiles[index].size),
+                      onRename: onRenameStagedFile == null
+                          ? null
+                          : () => onRenameStagedFile!(index),
                       onRemove: onRemoveStagedFile == null
                           ? null
                           : () => onRemoveStagedFile!(index),

@@ -107,6 +107,12 @@ void main() {
     expect(allowedMultiple, isTrue);
     expect(find.text('first.png'), findsOneWidget);
     expect(find.text('second.mp4'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Edit file name for first.png'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).last, 'renamed.png');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('renamed.png'), findsOneWidget);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     addTearDown(mouse.removePointer);
@@ -120,14 +126,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Upload files'));
     await tester.pumpAndSettle();
-    expect(find.text('first.png'), findsOneWidget);
+    expect(find.text('renamed.png'), findsOneWidget);
     expect(find.text('second.mp4'), findsOneWidget);
     final composerInput = find.byType(EditableText).last;
     await tester.tap(composerInput);
     await tester.enterText(composerInput, 'Here are both files');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(sentFiles, <String>['first.png', 'second.mp4']);
+    expect(sentFiles, <String>['renamed.png', 'second.mp4']);
     expect(captions, <String>['Here are both files', '']);
   });
 }
