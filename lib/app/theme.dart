@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:google_fonts/google_fonts_lite.dart';
 
 import '../ui/tokens.dart';
 
@@ -52,6 +53,18 @@ abstract final class PikoTheme {
       colors,
     );
     if (fontFamily == 'Default') return theme;
+    if (GoogleFontsLite.fontsMap.containsKey(fontFamily)) {
+      return theme.copyWith(
+        textTheme: GoogleFontsLite.getTextTheme(
+          fontFamily,
+          theme.textTheme,
+        ).apply(fontFamilyFallback: kPikoEmojiFontFallback),
+        primaryTextTheme: GoogleFontsLite.getTextTheme(
+          fontFamily,
+          theme.primaryTextTheme,
+        ).apply(fontFamilyFallback: kPikoEmojiFontFallback),
+      );
+    }
     return theme.copyWith(
       textTheme: theme.textTheme.apply(
         fontFamily: fontFamily,

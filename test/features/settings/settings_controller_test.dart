@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/features/settings/custom_theme.dart';
+import 'package:piko/ui/piko_emoji_input.dart';
 import 'package:piko/ui/tokens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -121,6 +122,8 @@ void main() {
       ctrl1.setThemePreset(PikoThemePreset.obsidian);
       ctrl1.toggleFavoriteChannel('ch-1');
       ctrl1.toggleCompactMode();
+      ctrl1.setFontFamily('Lato');
+      ctrl1.setEmojiSet(PikoEmojiSet.system);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       c1.dispose();
 
@@ -132,6 +135,8 @@ void main() {
       expect(restored.themePreset, PikoThemePreset.obsidian);
       expect(restored.favoriteChannelIds, <String>{'ch-1'});
       expect(restored.compactMode, isTrue);
+      expect(restored.fontFamily, 'Lato');
+      expect(restored.emojiSet, PikoEmojiSet.system);
     },
   );
 
@@ -196,6 +201,7 @@ void main() {
     expect(restored.themePreset, PikoThemePreset.oled);
     expect(restored.primaryColorHex, PikoColors.defaultAccentHex);
     expect(restored.fontFamily, 'Default');
+    expect(restored.emojiSet, PikoEmojiSet.fluent);
     expect(restored.highContrast, isFalse);
   });
 

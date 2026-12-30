@@ -78,6 +78,30 @@ void main() {
     },
   );
 
+  testWidgets('PikoFluentEmoji follows the selected emoji set', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        const PikoEmojiSetScope(
+          emojiSet: PikoEmojiSet.system,
+          child: PikoFluentEmoji(value: '🚀'),
+        ),
+      ),
+    );
+    expect(find.byType(SvgPicture), findsNothing);
+    expect(find.text('🚀'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrap(
+        const PikoEmojiSetScope(
+          emojiSet: PikoEmojiSet.fluent,
+          child: PikoFluentEmoji(value: '🚀'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SvgPicture), findsOneWidget);
+  });
+
   testWidgets('PikoRichText renders standard emoji with Fluent artwork', (
     tester,
   ) async {

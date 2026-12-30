@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/piko_cosmetics_scope.dart';
+import '../../ui/piko_emoji_input.dart';
 import '../../ui/tokens.dart';
 import 'custom_theme.dart';
 
@@ -15,6 +16,7 @@ class PikoSettingsState {
     this.customThemes = const <PikoCustomTheme>[],
     this.activeCustomThemeId = '',
     this.fontFamily = 'Default',
+    this.emojiSet = PikoEmojiSet.fluent,
     this.appZoom = 100,
     this.chatFontSize = 14,
     this.messageGroupSpacing = 9,
@@ -47,6 +49,7 @@ class PikoSettingsState {
   final List<PikoCustomTheme> customThemes;
   final String activeCustomThemeId;
   final String fontFamily;
+  final PikoEmojiSet emojiSet;
   final int appZoom;
   final int chatFontSize;
   final int messageGroupSpacing;
@@ -89,6 +92,7 @@ class PikoSettingsState {
     List<PikoCustomTheme>? customThemes,
     String? activeCustomThemeId,
     String? fontFamily,
+    PikoEmojiSet? emojiSet,
     int? appZoom,
     int? chatFontSize,
     int? messageGroupSpacing,
@@ -121,6 +125,7 @@ class PikoSettingsState {
       customThemes: customThemes ?? this.customThemes,
       activeCustomThemeId: activeCustomThemeId ?? this.activeCustomThemeId,
       fontFamily: fontFamily ?? this.fontFamily,
+      emojiSet: emojiSet ?? this.emojiSet,
       appZoom: appZoom ?? this.appZoom,
       chatFontSize: chatFontSize ?? this.chatFontSize,
       messageGroupSpacing: messageGroupSpacing ?? this.messageGroupSpacing,
@@ -164,6 +169,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kCustomThemes = 'piko.settings.customThemes';
   static const String _kActiveCustomTheme = 'piko.settings.activeCustomTheme';
   static const String _kFontFamily = 'piko.settings.fontFamily';
+  static const String _kEmojiSet = 'piko.settings.emojiSet';
   static const String _kAppZoom = 'piko.settings.appZoom';
   static const String _kChatFontSize = 'piko.settings.chatFontSize';
   static const String _kMessageGroupSpacing =
@@ -218,6 +224,10 @@ class SettingsController extends Notifier<PikoSettingsState> {
         customThemes: _readCustomThemes(prefs.getString(_kCustomThemes)),
         activeCustomThemeId: prefs.getString(_kActiveCustomTheme) ?? '',
         fontFamily: prefs.getString(_kFontFamily) ?? state.fontFamily,
+        emojiSet: PikoEmojiSet.values.firstWhere(
+          (set) => set.name == prefs.getString(_kEmojiSet),
+          orElse: () => state.emojiSet,
+        ),
         appZoom: (prefs.getInt(_kAppZoom) ?? state.appZoom).clamp(50, 200),
         chatFontSize: (prefs.getInt(_kChatFontSize) ?? state.chatFontSize)
             .clamp(12, 24),
@@ -339,6 +349,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
       themePreset: PikoThemePreset.oled,
       primaryColorHex: PikoColors.defaultAccentHex,
       fontFamily: 'Default',
+      emojiSet: PikoEmojiSet.fluent,
       customThemes: const <PikoCustomTheme>[],
       activeCustomThemeId: '',
       highContrast: false,
@@ -347,6 +358,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
       prefs.setString(_kTheme, PikoThemePreset.oled.name);
       prefs.setString(_kPrimaryColor, PikoColors.defaultAccentHex);
       prefs.setString(_kFontFamily, 'Default');
+      prefs.setString(_kEmojiSet, PikoEmojiSet.fluent.name);
       prefs.setString(_kCustomThemes, '[]');
       prefs.setString(_kActiveCustomTheme, '');
       prefs.setBool(_kHighContrast, false);
@@ -406,6 +418,11 @@ class SettingsController extends Notifier<PikoSettingsState> {
   void setFontFamily(String family) {
     state = state.copyWith(fontFamily: family);
     _save((p) => p.setString(_kFontFamily, family));
+  }
+
+  void setEmojiSet(PikoEmojiSet emojiSet) {
+    state = state.copyWith(emojiSet: emojiSet);
+    _save((prefs) => prefs.setString(_kEmojiSet, emojiSet.name));
   }
 
   void setAppZoom(int value) {

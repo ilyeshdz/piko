@@ -112,56 +112,59 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
         .where((theme) => theme.id == settings.activeCustomThemeId)
         .firstOrNull;
 
-    return PikoCosmeticsScope(
-      config: settings.cosmeticsConfig,
-      child: MaterialApp(
-        title: 'Piko',
-        debugShowCheckedModeBanner: false,
-        theme: PikoTheme.customized(
-          customTheme?.basePreset ?? preset,
-          primaryColor:
-              parseHexColor(settings.primaryColorHex) ??
-              PikoColors.defaultAccent,
-          fontFamily: customTheme?.fontFamily ?? settings.fontFamily,
-          highContrast: settings.highContrast,
-          customColors: customTheme?.colors ?? const <String, String>{},
-        ),
-        builder: (context, child) {
-          final zoom = settings.appZoom / 100;
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final size = Size(
-                constraints.maxWidth / zoom,
-                constraints.maxHeight / zoom,
-              );
-              // Keep the transform inside the overflow box so hit testing
-              // still reaches content laid out beyond the unscaled viewport
-              // when zoomed below 100%.
-              return OverflowBox(
-                alignment: Alignment.topLeft,
-                minWidth: size.width,
-                maxWidth: size.width,
-                minHeight: size.height,
-                maxHeight: size.height,
-                child: Transform.scale(
-                  scale: zoom,
+    return PikoEmojiSetScope(
+      emojiSet: settings.emojiSet,
+      child: PikoCosmeticsScope(
+        config: settings.cosmeticsConfig,
+        child: MaterialApp(
+          title: 'Piko',
+          debugShowCheckedModeBanner: false,
+          theme: PikoTheme.customized(
+            customTheme?.basePreset ?? preset,
+            primaryColor:
+                parseHexColor(settings.primaryColorHex) ??
+                PikoColors.defaultAccent,
+            fontFamily: customTheme?.fontFamily ?? settings.fontFamily,
+            highContrast: settings.highContrast,
+            customColors: customTheme?.colors ?? const <String, String>{},
+          ),
+          builder: (context, child) {
+            final zoom = settings.appZoom / 100;
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final size = Size(
+                  constraints.maxWidth / zoom,
+                  constraints.maxHeight / zoom,
+                );
+                // Keep the transform inside the overflow box so hit testing
+                // still reaches content laid out beyond the unscaled viewport
+                // when zoomed below 100%.
+                return OverflowBox(
                   alignment: Alignment.topLeft,
-                  child: MediaQuery(
-                    data: MediaQuery.of(context).copyWith(size: size),
-                    child: child!,
+                  minWidth: size.width,
+                  maxWidth: size.width,
+                  minHeight: size.height,
+                  maxHeight: size.height,
+                  child: Transform.scale(
+                    scale: zoom,
+                    alignment: Alignment.topLeft,
+                    child: MediaQuery(
+                      data: MediaQuery.of(context).copyWith(size: size),
+                      child: child!,
+                    ),
                   ),
-                ),
-              );
-            },
-          );
-        },
-        home: TickerMode(
-          enabled: !_paused,
-          child: PikoUpdateGate(
-            child: AlphaNoticeGate(
-              child: auth.isSignedIn
-                  ? const WorkspaceShell()
-                  : const LoginScreen(),
+                );
+              },
+            );
+          },
+          home: TickerMode(
+            enabled: !_paused,
+            child: PikoUpdateGate(
+              child: AlphaNoticeGate(
+                child: auth.isSignedIn
+                    ? const WorkspaceShell()
+                    : const LoginScreen(),
+              ),
             ),
           ),
         ),

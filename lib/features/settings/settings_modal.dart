@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts_lite.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/cache/piko_cache_store.dart';
@@ -52,6 +53,11 @@ const List<String> _accentSwatches = <String>[
   '#EF4444',
 ];
 
+final List<String> _googleFontFamilies = GoogleFontsLite.fontsMap.keys.toList()
+  ..sort(
+    (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
+  );
+
 String _titleCase(String value) {
   return value
       .split(RegExp(r'[-_ ]+'))
@@ -85,6 +91,7 @@ class SettingsModal extends ConsumerStatefulWidget {
 class _SettingsModalState extends ConsumerState<SettingsModal> {
   late SettingsTab _activeTab = widget.initialTab;
   final _searchController = TextEditingController();
+  final _fontSearchController = TextEditingController();
   late final TextEditingController _displayNameController;
   late final TextEditingController _pronounsController;
   late final TextEditingController _statusController;
@@ -150,6 +157,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   @override
   void dispose() {
     _searchController.dispose();
+    _fontSearchController.dispose();
     _displayNameController.dispose();
     _pronounsController.dispose();
     _statusController.dispose();
@@ -1267,9 +1275,134 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Widget _buildAppearanceTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
+    final controller = ref.read(settingsControllerProvider.notifier);
+    final query = _fontSearchController.text.trim().toLowerCase();
+    final fontResults = _googleFontFamilies
+        .where((family) => family.toLowerCase().contains(query))
+        .toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        PikoSettingsSection(
+          title: 'Typography',
+          description:
+              'Search Google Fonts and preview your selection across Piko.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              PikoSettingTile(
+                title: 'Interface font',
+                description: settings.fontFamily == 'Default'
+                    ? 'System default'
+                    : settings.fontFamily,
+                trailing: PikoButton(
+                  label: 'Use default',
+                  size: PikoButtonSize.sm,
+                  variant: PikoButtonVariant.secondary,
+                  onPressed: settings.fontFamily == 'Default'
+                      ? null
+                      : () => controller.setFontFamily('Default'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: context.pikoColors.composerBg,
+                  borderRadius: BorderRadius.circular(PikoRadii.md),
+                  border: Border.all(color: context.pikoColors.border),
+                ),
+                child: Text(
+                  'The quick brown fox jumps over the lazy dog',
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: context.pikoColors.textPrimary),
+                ),
+              ),
+              const SizedBox(height: 12),
+              PikoInput(
+                label: 'Search Google Fonts',
+                controller: _fontSearchController,
+                hintText: 'Search ${_googleFontFamilies.length} fonts…',
+                prefixIcon: LucideIcons.search,
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 8),
+              if (fontResults.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Text(
+                    'No Google Fonts match that search.',
+                    style: TextStyle(color: context.pikoColors.textMuted),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 280,
+                  child: ListView.builder(
+                    itemCount: fontResults.length,
+                    itemBuilder: (context, index) {
+                      final family = fontResults[index];
+                      final selected = settings.fontFamily == family;
+                      return PikoSettingTile(
+                        title: family,
+                        compact: true,
+                        trailing: PikoButton(
+                          label: selected ? 'Selected' : 'Use font',
+                          size: PikoButtonSize.sm,
+                          variant: selected
+                              ? PikoButtonVariant.secondary
+                              : PikoButtonVariant.ghost,
+                          onPressed: selected
+                              ? null
+                              : () => controller.setFontFamily(family),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        PikoSettingsSection(
+          title: 'Emoji set',
+          description: 'Choose how standard emoji appear throughout Piko.',
+          child: Column(
+            children: <Widget>[
+              for (final (emojiSet, title, description)
+                  in <(PikoEmojiSet, String, String)>[
+                    (
+                      PikoEmojiSet.fluent,
+                      'Microsoft Fluent',
+                      'Use Piko’s bundled illustrated emoji artwork.',
+                    ),
+                    (
+                      PikoEmojiSet.system,
+                      'System emoji',
+                      'Use the emoji style provided by your operating system.',
+                    ),
+                  ])
+                PikoSettingTile(
+                  title: title,
+                  description: description,
+                  trailing: PikoButton(
+                    label: settings.emojiSet == emojiSet
+                        ? 'Selected'
+                        : 'Use set',
+                    size: PikoButtonSize.sm,
+                    variant: settings.emojiSet == emojiSet
+                        ? PikoButtonVariant.secondary
+                        : PikoButtonVariant.ghost,
+                    onPressed: settings.emojiSet == emojiSet
+                        ? null
+                        : () => controller.setEmojiSet(emojiSet),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
         PikoSettingsSection(
           title: 'Message layout',
           description: 'Choose how much conversation fits on screen.',

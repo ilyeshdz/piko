@@ -358,7 +358,27 @@ void main() {
       await tester.tap(find.text('Appearance'));
       await tester.pumpAndSettle();
       expect(find.text('Your themes'), findsNothing);
-      await tester.tap(find.text('Updates').first);
+      expect(find.text('Typography'), findsWidgets);
+      expect(find.text('Emoji set'), findsWidgets);
+      await tester.enterText(find.byType(PikoInput).last, 'Lato');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(PikoButton, 'Use font'), findsOneWidget);
+      await tester.tap(find.widgetWithText(PikoButton, 'Use font'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsControllerProvider).fontFamily, 'Lato');
+      final systemEmojiButton = find.widgetWithText(PikoButton, 'Use set').last;
+      await tester.ensureVisible(systemEmojiButton);
+      await tester.pumpAndSettle();
+      await tester.tap(systemEmojiButton);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(settingsControllerProvider).emojiSet,
+        PikoEmojiSet.system,
+      );
+      final updatesTab = find.text('Updates').first;
+      await tester.ensureVisible(updatesTab);
+      await tester.pumpAndSettle();
+      await tester.tap(updatesTab);
       await tester.pumpAndSettle();
       expect(find.text('Custom themes'), findsNothing);
 

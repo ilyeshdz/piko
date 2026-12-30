@@ -15,6 +15,28 @@ import 'piko_input.dart';
 import 'piko_tooltip.dart';
 import 'tokens.dart';
 
+enum PikoEmojiSet { fluent, system }
+
+class PikoEmojiSetScope extends InheritedWidget {
+  const PikoEmojiSetScope({
+    super.key,
+    required this.emojiSet,
+    required super.child,
+  });
+
+  final PikoEmojiSet emojiSet;
+
+  static PikoEmojiSet maybeOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<PikoEmojiSetScope>()
+          ?.emojiSet ??
+      PikoEmojiSet.fluent;
+
+  @override
+  bool updateShouldNotify(PikoEmojiSetScope oldWidget) =>
+      emojiSet != oldWidget.emojiSet;
+}
+
 /// Renders a standard emoji with Piko's bundled Microsoft Fluent artwork.
 ///
 /// Unbundled emoji fall back to the platform glyph so arbitrary text still
@@ -40,12 +62,18 @@ class PikoFluentEmoji extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = semanticLabel ?? pikoEmojiName(value);
-    if (!hasAsset(value)) {
+    final useSystemGlyph =
+        PikoEmojiSetScope.maybeOf(context) == PikoEmojiSet.system;
+    if (useSystemGlyph || !hasAsset(value)) {
       return Semantics(
         label: label,
         image: true,
         child: ExcludeSemantics(
-          child: Text(value, style: TextStyle(fontSize: size, height: 1.0)),
+          child: Text(
+            value,
+            style: DefaultTextStyle.of(context).style
+                .copyWith(fontSize: size, height: 1.0),
+          ),
         ),
       );
     }
