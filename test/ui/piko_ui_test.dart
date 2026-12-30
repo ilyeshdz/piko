@@ -67,6 +67,36 @@ void main() {
     expect(find.text('Manage your custom themes.'), findsOneWidget);
   });
 
+  testWidgets('PikoButton sizes keep a compact but consistent hit area', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PikoButton(label: 'Regular'),
+            SizedBox(width: 8),
+            PikoButton(label: 'Compact', size: PikoButtonSize.sm),
+          ],
+        ),
+      ),
+    );
+
+    final regularFrame = find.descendant(
+      of: find.byType(PikoButton).at(0),
+      matching: find.byType(AnimatedContainer),
+    );
+    final compactFrame = find.descendant(
+      of: find.byType(PikoButton).at(1),
+      matching: find.byType(AnimatedContainer),
+    );
+    final regularHeight = tester.getSize(regularFrame.first).height;
+    final compactHeight = tester.getSize(compactFrame.first).height;
+    expect(regularHeight, inInclusiveRange(36, 38));
+    expect(compactHeight, inInclusiveRange(31, 33));
+  });
+
   testWidgets('PikoNavigationRow exposes selection and handles taps', (
     tester,
   ) async {
