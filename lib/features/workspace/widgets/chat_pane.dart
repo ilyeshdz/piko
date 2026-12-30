@@ -3305,12 +3305,15 @@ class _ComposerTextController extends TextEditingController {
         final display = label == null
             ? raw
             : _fitMentionLabel(label, raw.length);
-        final visible = display == raw
-            ? raw
-            : '$display${List<String>.filled(raw.length - display.length, '\u200B').join()}';
+        final hasResolvedLabel = label != null && display != raw;
+        final trailingGap = hasResolvedLabel && display.length < raw.length
+            ? ' '
+            : '';
+        final hiddenPaddingLength =
+            raw.length - display.length - trailingGap.length;
         children.add(
           TextSpan(
-            text: visible,
+            text: '$display$trailingGap',
             style: style?.copyWith(
               color: colors.accent,
               backgroundColor: colors.accent.withValues(alpha: 0.14),
@@ -3318,6 +3321,18 @@ class _ComposerTextController extends TextEditingController {
             ),
           ),
         );
+        if (hiddenPaddingLength > 0) {
+          children.add(
+            TextSpan(
+              text: List<String>.filled(hiddenPaddingLength, '\u200B').join(),
+              style: style?.copyWith(
+                color: colors.chatBg,
+                backgroundColor: colors.chatBg,
+                letterSpacing: 0,
+              ),
+            ),
+          );
+        }
       }
       cursor = match.end;
     }

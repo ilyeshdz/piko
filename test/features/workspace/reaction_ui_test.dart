@@ -244,6 +244,11 @@ void main() {
         composerSpan.toPlainText().length,
         composerEditable.controller.text.length,
       );
+      final userLabelSpan = composerSpan.children!
+          .whereType<TextSpan>()
+          .firstWhere((span) => span.text?.contains('@Alexandra') ?? false);
+      expect(userLabelSpan.text, '@Alexandra ');
+      expect(userLabelSpan.style?.backgroundColor, isNotNull);
 
       await tester.enterText(composerTextField, '#ge');
       await tester.pumpAndSettle();
