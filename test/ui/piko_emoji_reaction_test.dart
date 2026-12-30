@@ -93,7 +93,7 @@ void main() {
     expect(find.textContaining('Launch', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('PikoSuperReactionToggle toggles and shows its tooltip', (
+  testWidgets('PikoSuperReactionToggle animates, toggles and shows tooltip', (
     tester,
   ) async {
     var selected = false;
@@ -114,7 +114,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(LucideIcons.sparkles), findsOneWidget);
+    expect(find.byType(PikoSuperStar), findsOneWidget);
     expect(
       tester
           .widget<PikoSuperReactionToggle>(find.byType(PikoSuperReactionToggle))
@@ -127,7 +127,8 @@ void main() {
     expect(find.text('Off · click to send a super reaction'), findsOneWidget);
 
     await tester.tap(find.byType(PikoSuperReactionToggle));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
     expect(changes, <bool>[true]);
     expect(
       tester
@@ -135,6 +136,29 @@ void main() {
           .selected,
       isTrue,
     );
+    // The switch animates its thumb and replays a golden shimmer when turned on.
+    expect(
+      find.descendant(
+        of: find.byType(PikoSuperReactionToggle),
+        matching: find.byType(AnimatedAlign),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PikoSuperReactionToggle),
+        matching: find.byType(PikoSuperShimmer),
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+    final tooltip = tester.widget<PikoTooltip>(
+      find.descendant(
+        of: find.byType(PikoSuperReactionToggle),
+        matching: find.byType(PikoTooltip),
+      ),
+    );
+    expect(tooltip.description, 'On · pick an emoji to send a super reaction');
     await gesture.moveTo(Offset.zero);
     await tester.pumpAndSettle();
   });
@@ -159,9 +183,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('3'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.sparkles), findsNothing);
+    expect(find.byType(PikoSuperStar), findsNothing);
     await tester.tap(find.byType(PikoReactionPill));
     expect(taps, 1);
+    final mouseRegions = tester.widgetList<MouseRegion>(
+      find.descendant(
+        of: find.byType(PikoReactionPill),
+        matching: find.byType(MouseRegion),
+      ),
+    );
+    expect(
+      mouseRegions.any((region) => region.cursor == SystemMouseCursors.click),
+      isTrue,
+    );
 
     await tester.pumpWidget(
       _wrap(
@@ -176,18 +210,58 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('5'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.sparkles), findsOneWidget);
+    expect(find.byIcon(LucideIcons.sparkles), findsNothing);
 
     await _hover(tester, find.byType(PikoReactionPill));
     expect(find.text('Super reaction'), findsOneWidget);
     expect(
-      find.text('Super reactions add a golden burst to this message.'),
+      find.text('Super reactions add golden shimmer to this message.'),
       findsOneWidget,
     );
     await tester.pumpAndSettle();
   });
 
-  testWidgets('PikoReactionPill bursts when upgraded to a super reaction', (
+  testWidgets('PikoReactionPill replays shimmer every hover', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        PikoReactionPill(
+          emoji: const PikoFluentEmoji(value: '🔥', size: 17),
+          count: 5,
+          reacted: true,
+          isSuper: true,
+          onTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Iterable<double> pillScales() => tester
+        .widgetList<Transform>(
+          find.descendant(
+            of: find.byType(PikoReactionPill),
+            matching: find.byType(Transform),
+          ),
+        )
+        .map((transform) => transform.transform.storage[0]);
+    expect(pillScales().any((scale) => scale > 1.05), isFalse);
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+
+    for (var replay = 0; replay < 2; replay++) {
+      await gesture.moveTo(tester.getCenter(find.byType(PikoReactionPill)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(pillScales().any((scale) => scale > 1.05), isTrue);
+      await tester.pumpAndSettle();
+      expect(pillScales().any((scale) => scale > 1.05), isFalse);
+      await gesture.moveTo(Offset.zero);
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('PikoReactionPill shimmers when upgraded to a super reaction', (
     tester,
   ) async {
     var isSuper = false;
@@ -234,7 +308,6 @@ void main() {
         )
         .map((transform) => transform.transform.storage[0]);
     expect(scales.any((scale) => scale > 1.05), isTrue);
-    expect(find.byIcon(LucideIcons.sparkles), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
 
     await tester.pumpAndSettle();
