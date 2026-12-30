@@ -68,6 +68,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Set<String> lastTopics = <String>{};
   final List<String> markedRead = <String>[];
   final List<String> sentPresences = <String>[];
+  final List<Map<String, dynamic>> reactionCalls = <Map<String, dynamic>>[];
   int dmCounter = 1;
   List<YapinMessage>? messageFixture;
   List<YapinProfile> pageProfileFixture = const <YapinProfile>[];
@@ -282,7 +283,15 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     required bool add,
     required String userId,
     bool superReaction = false,
-  }) async {}
+  }) async {
+    reactionCalls.add(<String, dynamic>{
+      'messageId': messageId,
+      'emoji': emoji,
+      'add': add,
+      'userId': userId,
+      'super': superReaction,
+    });
+  }
 
   @override
   Future<String> openOrCreateDm(String otherUserId) async {
@@ -1458,6 +1467,175 @@ void main() {
       expect(state.unreadByChannel['c2'], 4);
       expect(state.activeMessages.last.content, 'live hello');
       expect(state.reactionsByMessage['m-live-1']?.single.emoji, '❤️');
+    },
+  );
+
+  test(
+    'applies live super reaction insert, burst upgrade, and delete events',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+
+      fakeRepo.eventCtrl.add(
+        const RtMessageEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'm-super',
+            'channel_id': 'c1',
+            'author_id': 'u-2',
+            'content': 'react to me',
+            'created_at': '2026-12-30T12:58:00Z',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+
+      // Regular reaction insert captured live from Yapin.
+      fakeRepo.eventCtrl.add(
+        const RtReactionEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'r-1',
+            'emoji': '🔥',
+            'super': false,
+            'user_id': 'u-2',
+            'message_id': 'm-super',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+      var reactions =
+          container.read(workspaceControllerProvider).reactionsByMessage['m-super']!;
+      expect(reactions, hasLength(1));
+      expect(reactions.single.isSuper, isFalse);
+
+      // Upgrading to super only emits reaction_burst (no reactions UPDATE).
+      fakeRepo.eventCtrl.add(
+        const RtReactionEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'r-1',
+            'emoji': '🔥',
+            'super': true,
+            'user_id': 'u-2',
+            'message_id': 'm-super',
+          },
+        ),
+      );
+      // Duplicate burst is idempotent.
+      fakeRepo.eventCtrl.add(
+        const RtReactionEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'r-1',
+            'emoji': '🔥',
+            'super': true,
+            'user_id': 'u-2',
+            'message_id': 'm-super',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+      reactions =
+          container.read(workspaceControllerProvider).reactionsByMessage['m-super']!;
+      expect(reactions, hasLength(1));
+      expect(reactions.single.id, 'r-1');
+      expect(reactions.single.isSuper, isTrue);
+
+      // Deleting a super reaction emits DELETE with old_record carrying id/super.
+      fakeRepo.eventCtrl.add(
+        const RtReactionEvent(
+          operation: 'DELETE',
+          record: <String, dynamic>{},
+          oldRecord: <String, dynamic>{
+            'id': 'r-1',
+            'emoji': '🔥',
+            'super': true,
+            'user_id': 'u-2',
+            'message_id': 'm-super',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+      expect(
+        container.read(workspaceControllerProvider).reactionsByMessage['m-super'],
+        isEmpty,
+      );
+
+      // Current user adds a super reaction: optimistic, then server confirms.
+      final ctrl = container.read(workspaceControllerProvider.notifier);
+      await ctrl.toggleReaction(
+        messageId: 'm-super',
+        emoji: '🔥',
+        superReaction: true,
+      );
+      expect(fakeRepo.reactionCalls.last, <String, dynamic>{
+        'messageId': 'm-super',
+        'emoji': '🔥',
+        'add': true,
+        'userId': 'u-me',
+        'super': true,
+      });
+      reactions =
+          container.read(workspaceControllerProvider).reactionsByMessage['m-super']!;
+      expect(reactions, hasLength(1));
+      expect(reactions.single.isSuper, isTrue);
+
+      // Server echo (or reaction_burst upgrade ack) replaces the local id.
+      fakeRepo.eventCtrl.add(
+        const RtReactionEvent(
+          operation: 'INSERT',
+          record: <String, dynamic>{
+            'id': 'r-2',
+            'emoji': '🔥',
+            'super': true,
+            'user_id': 'u-me',
+            'message_id': 'm-super',
+          },
+        ),
+      );
+      await _pumpMicrotasks();
+      reactions =
+          container.read(workspaceControllerProvider).reactionsByMessage['m-super']!;
+      expect(reactions, hasLength(1));
+      expect(reactions.single.id, 'r-2');
+      expect(reactions.single.isSuper, isTrue);
+
+      // Only one super reaction per user/message.
+      await ctrl.toggleReaction(
+        messageId: 'm-super',
+        emoji: '😮',
+        superReaction: true,
+      );
+      expect(fakeRepo.reactionCalls, hasLength(1));
+      expect(
+        container.read(workspaceControllerProvider).noticeMessage,
+        contains('one super reaction'),
+      );
+
+      // Tapping the super pill uses the regular delete path.
+      await ctrl.toggleReaction(messageId: 'm-super', emoji: '🔥');
+      expect(fakeRepo.reactionCalls.last, <String, dynamic>{
+        'messageId': 'm-super',
+        'emoji': '🔥',
+        'add': false,
+        'userId': 'u-me',
+        'super': false,
+      });
+      expect(
+        container.read(workspaceControllerProvider).reactionsByMessage['m-super'],
+        isEmpty,
+      );
     },
   );
 
