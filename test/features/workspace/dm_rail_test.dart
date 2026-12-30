@@ -89,7 +89,13 @@ void main() {
                 required createGroup,
               }) {},
               onResetServerOrder: () {},
-              onLeaveServer: (_) {},
+              onLeaveServer: (_) async {},
+              onMoveFolder: (
+                _, {
+                targetServerId,
+                targetFolderId,
+                required insertAfter,
+              }) {},
             ),
           ),
         ),

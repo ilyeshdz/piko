@@ -2019,6 +2019,67 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<void> moveServerFolder(
+    String folderId, {
+    String? targetServerId,
+    String? targetFolderId,
+    required bool insertAfter,
+  }) async {
+    final repo = _repo;
+    final previousServers = state.servers;
+    final folders = state.serverFolders;
+    final folder = folders.where((item) => item.id == folderId).firstOrNull;
+    if (repo == null || folder == null || targetFolderId == folderId) return;
+
+    final memberIds = folder.serverIds.toSet();
+    final movingServers = previousServers
+        .where((server) => memberIds.contains(server.id))
+        .toList();
+    if (movingServers.isEmpty) return;
+    if (targetFolderId != null) {
+      final targetFolder = folders
+          .where((item) => item.id == targetFolderId)
+          .firstOrNull;
+      if (targetFolder == null) return;
+      final targetMembers = previousServers
+          .where((server) => targetFolder.serverIds.contains(server.id))
+          .toList();
+      if (targetMembers.isEmpty) return;
+      targetServerId = insertAfter
+          ? targetMembers.last.id
+          : targetMembers.first.id;
+    }
+
+    final nextServers = previousServers
+        .where((server) => !memberIds.contains(server.id))
+        .toList();
+    final targetIndex = targetServerId == null
+        ? nextServers.length
+        : nextServers.indexWhere((server) => server.id == targetServerId);
+    if (targetServerId != null && targetIndex == -1) return;
+    final insertIndex = targetServerId == null
+        ? nextServers.length
+        : targetIndex + (insertAfter ? 1 : 0);
+    nextServers.insertAll(insertIndex, movingServers);
+    if (nextServers.map((server) => server.id).join('\u0000') ==
+        previousServers.map((server) => server.id).join('\u0000')) {
+      return;
+    }
+
+    state = state.copyWith(servers: nextServers);
+    try {
+      await repo.saveServerOrder(
+        nextServers.map((server) => server.id).toList(),
+      );
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        servers: previousServers,
+        noticeMessage: 'Could not move server group: $err',
+      );
+    }
+  }
+
   Future<void> resetServerOrder() async {
     final repo = _repo;
     if (repo == null) return;

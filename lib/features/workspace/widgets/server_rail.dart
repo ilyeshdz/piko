@@ -46,6 +46,7 @@ class ServerRail extends StatelessWidget {
     required this.onMoveServer,
     required this.onResetServerOrder,
     required this.onLeaveServer,
+    required this.onMoveFolder,
     this.dmChannels = const <YapinChannel>[],
     this.profiles = const <String, YapinProfile>{},
     this.unreadByChannel = const <String, int>{},
@@ -110,7 +111,14 @@ class ServerRail extends StatelessWidget {
   })
   onMoveServer;
   final VoidCallback onResetServerOrder;
-  final ValueChanged<String> onLeaveServer;
+  final Future<void> Function(String serverId) onLeaveServer;
+  final void Function(
+    String folderId, {
+    String? targetServerId,
+    String? targetFolderId,
+    required bool insertAfter,
+  })
+  onMoveFolder;
 
   int _notificationsForServer(String serverId) =>
       notificationCountForServer?.call(serverId) ?? unreadForServer(serverId);
@@ -128,18 +136,44 @@ class ServerRail extends StatelessWidget {
       child: Transform.scale(scale: 1.04, child: child),
     );
     if (_useImmediateDrag) {
-      return Draggable<String>(
+      return Draggable<_RailDragPayload>(
         key: ValueKey<String>('drag-server:$serverId'),
-        data: serverId,
+        data: _RailDragPayload.server(serverId),
         maxSimultaneousDrags: 1,
         feedback: feedback,
         childWhenDragging: Opacity(opacity: 0.3, child: child),
         child: child,
       );
     }
-    return LongPressDraggable<String>(
+    return LongPressDraggable<_RailDragPayload>(
       key: ValueKey<String>('drag-server:$serverId'),
-      data: serverId,
+      data: _RailDragPayload.server(serverId),
+      maxSimultaneousDrags: 1,
+      feedback: feedback,
+      childWhenDragging: Opacity(opacity: 0.3, child: child),
+      child: child,
+    );
+  }
+
+  Widget _dragFolder(String folderId, Widget child) {
+    final feedback = SizedBox(
+      width: 52,
+      height: 52,
+      child: Transform.scale(scale: 1.04, child: child),
+    );
+    if (_useImmediateDrag) {
+      return Draggable<_RailDragPayload>(
+        key: ValueKey<String>('drag-folder:$folderId'),
+        data: _RailDragPayload.folder(folderId),
+        maxSimultaneousDrags: 1,
+        feedback: feedback,
+        childWhenDragging: Opacity(opacity: 0.3, child: child),
+        child: child,
+      );
+    }
+    return LongPressDraggable<_RailDragPayload>(
+      key: ValueKey<String>('drag-folder:$folderId'),
+      data: _RailDragPayload.folder(folderId),
       maxSimultaneousDrags: 1,
       feedback: feedback,
       childWhenDragging: Opacity(opacity: 0.3, child: child),
@@ -160,25 +194,41 @@ class ServerRail extends StatelessWidget {
   }
 
   Widget _dropOnFolder(YapinServerFolder folder, Widget child) {
-    return DragTarget<String>(
+    return DragTarget<_RailDragPayload>(
       onWillAcceptWithDetails: (_) => true,
-      onAcceptWithDetails: (details) => onMoveServer(
-        details.data,
-        targetFolderId: folder.id,
-        insertAfter: true,
-        createGroup: false,
-      ),
+      onAcceptWithDetails: (details) {
+        final payload = details.data;
+        if (payload.folderId case final folderId?) {
+          onMoveFolder(folderId, targetFolderId: folder.id, insertAfter: true);
+        } else if (payload.serverId case final serverId?) {
+          onMoveServer(
+            serverId,
+            targetFolderId: folder.id,
+            insertAfter: true,
+            createGroup: false,
+          );
+        }
+      },
       builder: (context, candidates, rejected) =>
           _dropTargetFrame(context, child, candidates.isNotEmpty),
     );
   }
 
   Widget _dropOnRail(Widget child) {
-    return DragTarget<String>(
+    return DragTarget<_RailDragPayload>(
       onWillAcceptWithDetails: (details) =>
-          folders.any((folder) => folder.serverIds.contains(details.data)),
-      onAcceptWithDetails: (details) =>
-          onMoveServer(details.data, insertAfter: true, createGroup: false),
+          details.data.folderId != null ||
+          folders.any(
+            (folder) => folder.serverIds.contains(details.data.serverId),
+          ),
+      onAcceptWithDetails: (details) {
+        final payload = details.data;
+        if (payload.folderId case final folderId?) {
+          onMoveFolder(folderId, insertAfter: true);
+        } else if (payload.serverId case final serverId?) {
+          onMoveServer(serverId, insertAfter: true, createGroup: false);
+        }
+      },
       builder: (context, candidates, rejected) => child,
     );
   }
@@ -257,9 +307,13 @@ class ServerRail extends StatelessWidget {
   void _openFolderMenu(
     BuildContext context,
     YapinServerFolder folder,
+    List<YapinServer> serversInFolder,
     Offset pos,
   ) {
     final isOpen = openFolderIds.contains(folder.id);
+    final leaveableServers = serversInFolder
+        .where((server) => server.ownerId != currentUserId)
+        .toList();
     showPikoPopoverMenu(
       context: context,
       position: pos,
@@ -279,8 +333,53 @@ class ServerRail extends StatelessWidget {
           icon: isOpen ? LucideIcons.chevronUp : LucideIcons.chevronDown,
           onTap: () => onToggleFolder(folder.id),
         ),
+        if (leaveableServers.isNotEmpty) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Leave ${leaveableServers.length} servers',
+            icon: LucideIcons.logOut,
+            isDanger: true,
+            onTap: () => _confirmLeaveFolder(context, folder, leaveableServers),
+          ),
+        ],
       ],
     );
+  }
+
+  Future<void> _confirmLeaveFolder(
+    BuildContext context,
+    YapinServerFolder folder,
+    List<YapinServer> serversInFolder,
+  ) async {
+    final count = serversInFolder.length;
+    final confirmed = await showPikoDialog<bool>(
+      context: context,
+      barrierLabel: 'Confirm leaving servers',
+      builder: (dialogContext) => PikoDialog(
+        title: 'Leave $count ${count == 1 ? 'server' : 'servers'}?',
+        content: Text(
+          'You will leave these $count servers from “${folder.name ?? 'Folder'}”. '
+          'You can rejoin them later with an invite.',
+        ),
+        actions: <Widget>[
+          PikoButton(
+            label: 'Cancel',
+            variant: PikoButtonVariant.secondary,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          PikoButton(
+            label: 'Leave $count ${count == 1 ? 'server' : 'servers'}',
+            variant: PikoButtonVariant.danger,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true) return;
+    for (final server in serversInFolder) {
+      await onLeaveServer(server.id);
+      if (!context.mounted) return;
+    }
   }
 
   List<_RailItem> _buildItems() {
@@ -472,6 +571,7 @@ class ServerRail extends StatelessWidget {
                         onSecondaryTapDown: (details) => _openFolderMenu(
                           context,
                           folder,
+                          item.folderServers!,
                           details.globalPosition,
                         ),
                         buildServerTile: (server) => _buildServerTile(
@@ -481,7 +581,10 @@ class ServerRail extends StatelessWidget {
                           fontSize: 12.5,
                         ),
                       );
-                      return _dropOnFolder(folder, folderTile);
+                      return _dropOnFolder(
+                        folder,
+                        _dragFolder(folder.id, folderTile),
+                      );
                     }
                     return _buildServerTile(context, item.server!);
                   },
@@ -565,6 +668,7 @@ class ServerRail extends StatelessWidget {
       serverId: server.id,
       folderId: folderId,
       onMoveServer: onMoveServer,
+      onMoveFolder: onMoveFolder,
       child: _dragServer(server.id, tile),
     );
   }
@@ -575,6 +679,7 @@ class _ServerDropTarget extends StatefulWidget {
     required this.serverId,
     required this.folderId,
     required this.onMoveServer,
+    required this.onMoveFolder,
     required this.child,
   });
 
@@ -588,6 +693,13 @@ class _ServerDropTarget extends StatefulWidget {
     required bool createGroup,
   })
   onMoveServer;
+  final void Function(
+    String folderId, {
+    String? targetServerId,
+    String? targetFolderId,
+    required bool insertAfter,
+  })
+  onMoveFolder;
   final Widget child;
 
   @override
@@ -611,8 +723,10 @@ class _ServerDropTargetState extends State<_ServerDropTarget> {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    return DragTarget<String>(
-      onWillAcceptWithDetails: (details) => details.data != widget.serverId,
+    return DragTarget<_RailDragPayload>(
+      onWillAcceptWithDetails: (details) =>
+          details.data.serverId != widget.serverId ||
+          details.data.folderId != widget.folderId,
       onMove: (details) {
         final nextRatio = _ratioFor(details.offset);
         if (nextRatio != null &&
@@ -623,14 +737,24 @@ class _ServerDropTargetState extends State<_ServerDropTarget> {
       onLeave: (_) => setState(() => _hoverRatio = null),
       onAcceptWithDetails: (details) {
         final ratio = _ratioFor(details.offset) ?? _hoverRatio ?? 0.5;
-        final createGroup = _isGroupDrop(ratio);
-        widget.onMoveServer(
-          details.data,
-          targetServerId: widget.serverId,
-          targetFolderId: widget.folderId,
-          insertAfter: !createGroup && ratio >= 0.5,
-          createGroup: createGroup,
-        );
+        final payload = details.data;
+        if (payload.folderId case final folderId?) {
+          widget.onMoveFolder(
+            folderId,
+            targetServerId: widget.serverId,
+            targetFolderId: widget.folderId,
+            insertAfter: ratio >= 0.5,
+          );
+        } else if (payload.serverId case final serverId?) {
+          final createGroup = _isGroupDrop(ratio);
+          widget.onMoveServer(
+            serverId,
+            targetServerId: widget.serverId,
+            targetFolderId: widget.folderId,
+            insertAfter: !createGroup && ratio >= 0.5,
+            createGroup: createGroup,
+          );
+        }
         setState(() => _hoverRatio = null);
       },
       builder: (context, candidates, rejected) {
@@ -716,6 +840,14 @@ class _ServerIconVisual extends StatelessWidget {
       backgroundColor: backgroundColor,
     );
   }
+}
+
+class _RailDragPayload {
+  const _RailDragPayload.server(this.serverId) : folderId = null;
+  const _RailDragPayload.folder(this.folderId) : serverId = null;
+
+  final String? serverId;
+  final String? folderId;
 }
 
 class _RailItem {
