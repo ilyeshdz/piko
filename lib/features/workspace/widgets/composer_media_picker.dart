@@ -114,6 +114,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   String? _gifError;
   String? _selectedRailId;
   String? _effectiveSelectedRailId;
+  _PickerEntry? _hoveredEntry;
   Map<String, double> _sectionOffsets = const <String, double>{};
   bool _suppressScrollSync = false;
 
@@ -872,6 +873,19 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
             ),
           ),
           Divider(height: 1, color: colors.border),
+          if (_hoveredEntry != null && _tab != MediaPickerTab.gifs)
+            Container(
+              height: 30,
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              color: colors.sidebarBg,
+              child: Text(
+                _hoveredEntry!.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+            ),
           Expanded(child: _buildBody(colors, query)),
         ],
       ),
@@ -1027,6 +1041,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                               emojis: _emojiList,
                               onPick: () => _pick(entry),
                               onToggleFavorite: () => _toggleFavorite(entry),
+                              onHover: (hovered) => setState(
+                                () => _hoveredEntry = hovered ? entry : null,
+                              ),
                             );
                           }, childCount: section.entries.length),
                         ),
@@ -1112,6 +1129,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
+              onHover: (hovered) {
+                if (hovered) setState(() => _hoveredEntry = entry);
+              },
             );
           },
         );
@@ -1148,6 +1168,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
+              onHover: (hovered) {
+                if (hovered) setState(() => _hoveredEntry = entry);
+              },
             );
           },
         );
@@ -1216,6 +1239,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               emojis: _emojiList,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
+              onHover: (hovered) {
+                if (hovered) setState(() => _hoveredEntry = entry);
+              },
             );
           },
         );
@@ -1450,6 +1476,7 @@ class _RailButtonState extends State<_RailButton> {
     final colors = context.pikoColors;
     return PikoTooltip(
       label: widget.label,
+      direction: PikoTooltipDirection.right,
       child: Semantics(
         button: true,
         selected: widget.selected,
@@ -1586,6 +1613,7 @@ class _PickerTile extends StatefulWidget {
     required this.emojis,
     required this.onPick,
     required this.onToggleFavorite,
+    required this.onHover,
   });
 
   final _PickerEntry entry;
@@ -1594,6 +1622,7 @@ class _PickerTile extends StatefulWidget {
   final List<YapinEmoji> emojis;
   final VoidCallback onPick;
   final VoidCallback onToggleFavorite;
+  final ValueChanged<bool> onHover;
 
   @override
   State<_PickerTile> createState() => _PickerTileState();
@@ -1663,11 +1692,17 @@ class _PickerTileState extends State<_PickerTile> {
 
     final tile = MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() {
-        _hovered = false;
-        _pressed = false;
-      }),
+      onEnter: (_) {
+        setState(() => _hovered = true);
+        widget.onHover(true);
+      },
+      onExit: (_) {
+        setState(() {
+          _hovered = false;
+          _pressed = false;
+        });
+        widget.onHover(false);
+      },
       child: AnimatedScale(
         scale: _pressed ? 0.94 : (_hovered ? 1.035 : 1.0),
         duration: PikoMotion.instant,
@@ -1719,9 +1754,10 @@ class _PickerTileState extends State<_PickerTile> {
       ),
     );
 
-    final wrappedTile = PikoTooltip(
+    final wrappedTile = Semantics(
+      button: true,
       label: entry.label,
-      child: Semantics(button: true, label: entry.label, child: tile),
+      child: tile,
     );
 
     return Stack(
