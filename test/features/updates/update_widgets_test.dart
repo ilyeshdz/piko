@@ -212,6 +212,11 @@ void main() {
         container.read(settingsControllerProvider).autoUpdateOnLaunch,
         isFalse,
       );
+
+      await tester.tap(find.text('Privacy').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Blocked users'), findsNWidgets(2));
+      expect(find.text('Trusted link domains'), findsNWidgets(2));
     },
   );
 }

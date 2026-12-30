@@ -570,7 +570,18 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                       children: <Widget>[
                         if (accountTabs.isNotEmpty) ...<Widget>[
                           _SidebarGroupLabel('Your account'),
-                          for (final tab in accountTabs) _navRow(tab),
+                          AnimatedBuilder(
+                            animation: _sectionRegistry,
+                            builder: (context, _) {
+                              final sections = _sectionRegistry.targets;
+                              return Column(
+                                children: [
+                                  for (final tab in accountTabs)
+                                    _tabNavigationWithSections(tab, sections),
+                                ],
+                              );
+                            },
+                          ),
                           const SizedBox(height: 12),
                         ],
                         if (appTabs.isNotEmpty) ...<Widget>[
@@ -581,59 +592,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                               final sections = _sectionRegistry.targets;
                               return Column(
                                 children: [
-                                  for (final tab in appTabs) ...[
-                                    _navRow(
-                                      tab,
-                                      expanded:
-                                          _activeTab == tab &&
-                                          sections.isNotEmpty,
-                                    ),
-                                    if (_activeTab == tab)
-                                      AnimatedSize(
-                                        duration: const Duration(
-                                          milliseconds: 280,
-                                        ),
-                                        alignment: Alignment.topCenter,
-                                        curve: Curves.easeInOutCubic,
-                                        child: AnimatedSwitcher(
-                                          duration: const Duration(
-                                            milliseconds: 220,
-                                          ),
-                                          switchInCurve: Curves.easeOutCubic,
-                                          switchOutCurve: Curves.easeInCubic,
-                                          transitionBuilder:
-                                              (child, animation) =>
-                                                  SizeTransition(
-                                                    sizeFactor: animation,
-                                                    alignment:
-                                                        Alignment.topCenter,
-                                                    child: FadeTransition(
-                                                      opacity: animation,
-                                                      child: child,
-                                                    ),
-                                                  ),
-                                          child: sections.isEmpty
-                                              ? const SizedBox.shrink(
-                                                  key: ValueKey<String>(
-                                                    'no-settings-sections',
-                                                  ),
-                                                )
-                                              : _SettingsSectionTree(
-                                                  key: ValueKey<String>(
-                                                    sections
-                                                        .map(
-                                                          (target) =>
-                                                              '${target.id}:${target.title}',
-                                                        )
-                                                        .join('|'),
-                                                  ),
-                                                  targets: sections,
-                                                  selectedId: _activeSectionId,
-                                                  onTap: _jumpToSettingsSection,
-                                                ),
-                                        ),
-                                      ),
-                                  ],
+                                  for (final tab in appTabs)
+                                    _tabNavigationWithSections(tab, sections),
                                 ],
                               );
                             },
@@ -740,6 +700,48 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       selected: _activeTab == tab,
       expanded: expanded,
       onTap: () => _selectTab(tab),
+    );
+  }
+
+  Widget _tabNavigationWithSections(
+    SettingsTab tab,
+    List<PikoSettingsSectionTarget> sections,
+  ) {
+    final active = _activeTab == tab;
+    return Column(
+      children: [
+        _navRow(tab, expanded: active && sections.isNotEmpty),
+        if (active)
+          AnimatedSize(
+            duration: const Duration(milliseconds: 280),
+            alignment: Alignment.topCenter,
+            curve: Curves.easeInOutCubic,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) => SizeTransition(
+                sizeFactor: animation,
+                alignment: Alignment.topCenter,
+                child: FadeTransition(opacity: animation, child: child),
+              ),
+              child: sections.isEmpty
+                  ? const SizedBox.shrink(
+                      key: ValueKey<String>('no-settings-sections'),
+                    )
+                  : _SettingsSectionTree(
+                      key: ValueKey<String>(
+                        sections
+                            .map((target) => '${target.id}:${target.title}')
+                            .join('|'),
+                      ),
+                      targets: sections,
+                      selectedId: _activeSectionId,
+                      onTap: _jumpToSettingsSection,
+                    ),
+            ),
+          ),
+      ],
     );
   }
 
