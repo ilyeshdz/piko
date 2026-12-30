@@ -311,6 +311,21 @@ class YapinRealtimeClient {
         );
         return;
 
+      case 'reaction_burst':
+        if (payload['reaction_id'] != null) {
+          _eventController.add(
+            RtReactionEvent(
+              operation: 'INSERT',
+              record: <String, dynamic>{
+                ...payload,
+                'id': payload['reaction_id'],
+                'super': true,
+              },
+            ),
+          );
+        }
+        return;
+
       case 'typing':
         final channelId = (payload['channel_id'] ?? payload['channel'] ?? '')
             .toString();

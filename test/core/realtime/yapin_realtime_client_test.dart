@@ -237,6 +237,20 @@ void main() {
           events.whereType<RtReactionEvent>().single.record['emoji'],
           '🔥',
         );
+        fake.pushServerJson(<String, dynamic>{
+          'type': 'event',
+          'event': 'reaction_burst',
+          'payload': <String, dynamic>{
+            'reaction_id': 'r1',
+            'message_id': 'm1',
+            'user_id': 'u1',
+            'emoji': '🔥',
+          },
+        });
+        await Future<void>.delayed(Duration.zero);
+        final burst = events.whereType<RtReactionEvent>().last;
+        expect(burst.record['id'], 'r1');
+        expect(burst.record['super'], isTrue);
         expect(events.whereType<RtTypingEvent>().single.username, 'Maya');
         expect(events.whereType<RtPresenceEvent>().single.full, isTrue);
         expect(events.whereType<RtReadEvent>().single.channelIds, <String>[

@@ -3881,6 +3881,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   void _handleReactionEvent(RtReactionEvent event) {
     if (event.operation == 'DELETE') {
       final data = event.oldRecord ?? event.record;
+      final id = data['id']?.toString() ?? '';
       final msgId = data['message_id']?.toString() ?? '';
       final userId = data['user_id']?.toString() ?? '';
       final emoji = data['emoji']?.toString() ?? '';
@@ -3889,6 +3890,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           data['super'] == true ||
           data['super_reaction'] == true ||
           data['type'] == 'super';
+      if (id.isNotEmpty) {
+        final next = <String, List<YapinReaction>>{};
+        for (final entry in state.reactionsByMessage.entries) {
+          next[entry.key] = entry.value.where((r) => r.id != id).toList();
+        }
+        state = state.copyWith(reactionsByMessage: next);
+        return;
+      }
       if (msgId.isEmpty) return;
       final current = state.reactionsByMessage[msgId];
       if (current == null) return;
