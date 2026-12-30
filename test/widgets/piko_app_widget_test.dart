@@ -317,12 +317,16 @@ void main() {
       // Switch to Appearance tab and select Obsidian
       await tester.tap(find.text('Appearance'));
       await tester.pumpAndSettle();
+      expect(find.text('Custom themes'), findsOneWidget);
       await tester.tap(find.text('Obsidian'));
       await tester.pumpAndSettle();
       expect(
         container.read(settingsControllerProvider).themePreset.name,
         'obsidian',
       );
+      await tester.tap(find.text('Updates').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Custom themes'), findsNothing);
 
       // Toggle Settings closed with Cmd+,
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
