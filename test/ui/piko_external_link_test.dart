@@ -39,6 +39,12 @@ void main() {
     );
     expect(find.text('https://example.com/page'), findsOneWidget);
     expect(
+      tester
+          .getSize(find.byKey(const ValueKey<String>('piko-external-link-url')))
+          .height,
+      lessThan(42),
+    );
+    expect(
       find.text('Trust example.com links from now on', findRichText: true),
       findsOneWidget,
     );

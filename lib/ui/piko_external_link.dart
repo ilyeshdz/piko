@@ -82,6 +82,7 @@ class _ExternalUrlDisplay extends StatelessWidget {
     final hostEndIndex = (hostStart + hostLength).clamp(hostStart, end);
 
     return Container(
+      key: const ValueKey<String>('piko-external-link-url'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
@@ -104,7 +105,7 @@ class _ExternalUrlDisplay extends StatelessWidget {
             TextSpan(text: url.substring(hostEndIndex)),
           ],
         ),
-        maxLines: 2,
+        maxLines: 1,
       ),
     );
   }
