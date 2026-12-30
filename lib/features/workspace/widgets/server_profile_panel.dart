@@ -6,6 +6,7 @@ import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../core/platform/native_media_bridge.dart';
 import '../../../ui/piko_ui.dart';
+import '../../auth/auth_controller.dart';
 import '../workspace_controller.dart';
 
 /// Overview page of the server settings: icon, banner, name, verification
@@ -160,6 +161,16 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
           iconUrl: iconUrl,
           bannerUrl: bannerUrl,
           memberCount: server.memberCount,
+          onIconTap: iconUrl != null
+              ? () => ref
+                    .read(nativeBrowserBridgeProvider)
+                    .openExternalUrl(iconUrl)
+              : null,
+          onBannerTap: bannerUrl != null
+              ? () => ref
+                    .read(nativeBrowserBridgeProvider)
+                    .openExternalUrl(bannerUrl)
+              : null,
         ),
         const SizedBox(height: 20),
         PikoSettingsSection(
@@ -321,6 +332,8 @@ class _ServerPreviewCard extends StatelessWidget {
     required this.iconUrl,
     required this.bannerUrl,
     required this.memberCount,
+    this.onIconTap,
+    this.onBannerTap,
   });
 
   final String name;
@@ -328,6 +341,8 @@ class _ServerPreviewCard extends StatelessWidget {
   final String? iconUrl;
   final String? bannerUrl;
   final int memberCount;
+  final VoidCallback? onIconTap;
+  final VoidCallback? onBannerTap;
 
   @override
   Widget build(BuildContext context) {
@@ -345,27 +360,43 @@ class _ServerPreviewCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              SizedBox(
-                height: 96,
-                width: double.infinity,
-                child: bannerUrl == null
-                    ? ColoredBox(color: colors.hoverBg)
-                    : RepaintBoundary(
-                        child: PikoMediaImage(
-                          url: bannerUrl!,
-                          fit: BoxFit.cover,
-                          cacheWidth: 960,
-                        ),
-                      ),
+              GestureDetector(
+                onTap: onBannerTap,
+                child: MouseRegion(
+                  cursor: onBannerTap != null
+                      ? SystemMouseCursors.click
+                      : SystemMouseCursors.basic,
+                  child: SizedBox(
+                    height: 96,
+                    width: double.infinity,
+                    child: bannerUrl == null
+                        ? ColoredBox(color: colors.hoverBg)
+                        : RepaintBoundary(
+                            child: PikoMediaImage(
+                              url: bannerUrl!,
+                              fit: BoxFit.cover,
+                              cacheWidth: 960,
+                            ),
+                          ),
+                  ),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Row(
                   children: <Widget>[
-                    PikoServerIcon(
-                      initials: initials,
-                      imageUrl: iconUrl,
-                      size: 48,
+                    GestureDetector(
+                      onTap: onIconTap,
+                      child: MouseRegion(
+                        cursor: onIconTap != null
+                            ? SystemMouseCursors.click
+                            : SystemMouseCursors.basic,
+                        child: PikoServerIcon(
+                          initials: initials,
+                          imageUrl: iconUrl,
+                          size: 48,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
