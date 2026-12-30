@@ -134,14 +134,32 @@ void main() {
           of: superPill,
           matching: find.byIcon(LucideIcons.sparkles),
         ),
-        findsOneWidget,
+        findsNothing,
+      );
+      // Reaction controls remain clickable and never inherit the text cursor
+      // from the surrounding message SelectionArea.
+      final pillMouseRegions = tester.widgetList<MouseRegion>(
+        find.descendant(of: superPill, matching: find.byType(MouseRegion)),
+      );
+      expect(pillMouseRegions, isNotEmpty);
+      expect(
+        pillMouseRegions.every(
+          (region) => region.cursor != SystemMouseCursors.text,
+        ),
+        isTrue,
       );
       expect(
-        find.descendant(
-          of: normalPill,
-          matching: find.byIcon(LucideIcons.sparkles),
+        pillMouseRegions.any(
+          (region) => region.cursor == SystemMouseCursors.click,
         ),
-        findsNothing,
+        isTrue,
+      );
+      final selectionContainers = tester.widgetList<SelectionContainer>(
+        find.ancestor(of: superPill, matching: find.byType(SelectionContainer)),
+      );
+      expect(
+        selectionContainers.any((container) => container.registrar == null),
+        isTrue,
       );
 
       await tester.tap(normalPill);
@@ -183,10 +201,19 @@ void main() {
             widget is PikoIconButton && widget.tooltip == 'Add reaction',
       );
       expect(addReaction, findsWidgets);
+      final anchorRect = tester.getRect(addReaction.last);
       await tester.tap(addReaction.last);
       await tester.pumpAndSettle();
 
       expect(find.byType(ComposerMediaPicker), findsOneWidget);
+      final pickerRect = tester.getRect(find.byType(ComposerMediaPicker));
+      expect(pickerRect.left, greaterThanOrEqualTo(12));
+      expect(pickerRect.top, greaterThanOrEqualTo(12));
+      expect(pickerRect.right, lessThanOrEqualTo(1280 - 12));
+      expect(pickerRect.bottom, lessThanOrEqualTo(820 - 12));
+      expect(pickerRect.width, greaterThanOrEqualTo(420));
+      // The message sits near the bottom, so the picker flips above it.
+      expect(pickerRect.top, lessThan(anchorRect.top));
       expect(find.byType(PikoSuperReactionToggle), findsOneWidget);
       expect(
         find.descendant(

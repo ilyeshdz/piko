@@ -861,8 +861,8 @@ class _ChatPaneState extends State<ChatPane> {
       transitionDuration: const Duration(milliseconds: 100),
       builder: (dialogContext) {
         final size = MediaQuery.sizeOf(dialogContext);
-        final width = math.min(520.0, math.max(300.0, size.width - 32));
-        final height = math.min(430.0, math.max(270.0, size.height - 96));
+        final width = math.min(560.0, math.max(320.0, size.width - 32));
+        final height = math.min(500.0, math.max(300.0, size.height - 96));
         return Stack(
           children: <Widget>[
             Positioned(
@@ -993,59 +993,63 @@ class _ChatPaneState extends State<ChatPane> {
   void _openReactionPicker(
     BuildContext context,
     String messageId,
-    Offset anchor,
+    Rect globalAnchorRect,
   ) {
     var superReaction = false;
-    final showSuperToggle = widget.state.isFeatureFlagEnabled(
-      'super_reactions',
-      serverId: widget.state.activeServerId,
-    );
     showPikoPopover<void>(
       context: context,
       barrierLabel: 'Dismiss reaction picker',
       transitionDuration: PikoMotion.fast,
       builder: (dialogContext) {
-        final localAnchor = pikoPopoverLocalPosition(dialogContext, anchor);
-        final size = MediaQuery.sizeOf(dialogContext);
-        final width = math.min(372.0, math.max(280.0, size.width - 32));
-        final height = math.min(400.0, math.max(250.0, size.height - 96));
-        final maxLeft = math.max(16.0, size.width - width - 16);
-        final maxTop = math.max(16.0, size.height - height - 16);
-        final left = (localAnchor.dx - width + 32).clamp(16.0, maxLeft);
-        final top = (localAnchor.dy + 8).clamp(16.0, maxTop);
-        return Stack(
-          children: <Widget>[
-            Positioned(
-              left: left,
-              top: top,
-              child: SizedBox(
-                width: width,
-                height: height,
-                child: StatefulBuilder(
-                  builder: (context, setPickerState) => ComposerMediaPicker(
-                    userId: widget.state.currentUserId,
-                    initialTab: MediaPickerTab.emojis,
-                    emojisOnly: true,
-                    emojis: widget.state.emojisById,
-                    servers: widget.state.servers,
-                    superReaction: superReaction,
-                    showSuperReactionToggle: showSuperToggle,
-                    onSuperReactionChanged: (value) =>
-                        setPickerState(() => superReaction = value),
-                    onLoadStickers: widget.onLoadStickers,
-                    onSearchGifs: widget.onSearchGifs,
-                    onInsertText: (emoji) => widget.onToggleReaction(
-                      messageId,
-                      emoji,
-                      superReaction: superReaction,
+        return LayoutBuilder(
+          builder: (layoutContext, constraints) {
+            final viewport = constraints.biggest;
+            final anchor = pikoPopoverLocalRect(
+              dialogContext,
+              globalAnchorRect,
+            );
+            final rect = pikoPopoverRect(
+              anchor: anchor,
+              viewport: viewport,
+              desired: const Size(430, 470),
+              margin: 12,
+              gap: 8,
+            );
+            return Stack(
+              children: <Widget>[
+                Positioned(
+                  left: rect.left,
+                  top: rect.top,
+                  child: SizedBox(
+                    width: rect.width,
+                    height: rect.height,
+                    child: StatefulBuilder(
+                      builder: (context, setPickerState) => ComposerMediaPicker(
+                        userId: widget.state.currentUserId,
+                        initialTab: MediaPickerTab.emojis,
+                        emojisOnly: true,
+                        emojis: widget.state.emojisById,
+                        servers: widget.state.servers,
+                        superReaction: superReaction,
+                        showSuperReactionToggle: true,
+                        onSuperReactionChanged: (value) =>
+                            setPickerState(() => superReaction = value),
+                        onLoadStickers: widget.onLoadStickers,
+                        onSearchGifs: widget.onSearchGifs,
+                        onInsertText: (emoji) => widget.onToggleReaction(
+                          messageId,
+                          emoji,
+                          superReaction: superReaction,
+                        ),
+                        onSendMedia: (_) {},
+                        onClose: () => Navigator.of(dialogContext).pop(),
+                      ),
                     ),
-                    onSendMedia: (_) {},
-                    onClose: () => Navigator.of(dialogContext).pop(),
                   ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
@@ -2406,7 +2410,7 @@ class _MessageRow extends StatefulWidget {
   final VoidCallback onRetry;
   final VoidCallback onDiscard;
   final ValueChanged<String> onToggleReaction;
-  final ValueChanged<Offset> onOpenReactionPicker;
+  final ValueChanged<Rect> onOpenReactionPicker;
   final bool developerMode;
 
   @override
@@ -2920,67 +2924,79 @@ class _MessageRowState extends State<_MessageRow> {
                                   top: 5,
                                   bottom: 2,
                                 ),
-                                child: Wrap(
-                                  spacing: 5,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: <Widget>[
-                                    ...groupedReactions.entries.map((entry) {
-                                      final mine = entry.value.any(
-                                        (r) =>
-                                            r.userId ==
-                                            widget.state.currentUserId,
-                                      );
-                                      final isSuper = entry.value.any(
-                                        (r) => r.isSuper,
-                                      );
-                                      return PikoReactionPill(
-                                        key: ValueKey<String>(
-                                          'reaction-${msg.id}-${entry.key}',
+                                // Keep reaction controls out of the message
+                                // SelectionArea so they always show a click
+                                // cursor and never begin text selection.
+                                child: SelectionContainer.disabled(
+                                  child: Wrap(
+                                    spacing: 5,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: <Widget>[
+                                      ...groupedReactions.entries.map((entry) {
+                                        final mine = entry.value.any(
+                                          (r) =>
+                                              r.userId ==
+                                              widget.state.currentUserId,
+                                        );
+                                        final isSuper = entry.value.any(
+                                          (r) => r.isSuper,
+                                        );
+                                        return PikoReactionPill(
+                                          key: ValueKey<String>(
+                                            'reaction-${msg.id}-${entry.key}',
+                                          ),
+                                          emoji: PikoEmojiDisplay(
+                                            value: entry.key,
+                                            emojis: widget
+                                                .state
+                                                .emojisById
+                                                .values
+                                                .toList(growable: false),
+                                            size: 17,
+                                          ),
+                                          count: entry.value.length,
+                                          reacted: mine,
+                                          isSuper: isSuper,
+                                          tooltipLabel: isSuper
+                                              ? 'Super reaction'
+                                              : pikoEmojiName(entry.key),
+                                          tooltipDescription: isSuper
+                                              ? 'Super reaction · click to ${mine ? 'remove' : 'add'}'
+                                              : 'Click to ${mine ? 'remove' : 'add'} reaction',
+                                          onTap: widget.canReact
+                                              ? () => widget.onToggleReaction(
+                                                  entry.key,
+                                                )
+                                              : null,
+                                        );
+                                      }),
+                                      if (widget.canReact)
+                                        Builder(
+                                          builder: (btnCtx) => PikoIconButton(
+                                            icon: LucideIcons.smilePlus,
+                                            tooltip: 'Add reaction',
+                                            size: 27,
+                                            iconSize: 15,
+                                            onPressed: () {
+                                              final box =
+                                                  btnCtx.findRenderObject()
+                                                      as RenderBox?;
+                                              final anchor = box != null
+                                                  ? box.localToGlobal(
+                                                          Offset.zero,
+                                                        ) &
+                                                        box.size
+                                                  : Rect.zero;
+                                              widget.onOpenReactionPicker(
+                                                anchor,
+                                              );
+                                            },
+                                          ),
                                         ),
-                                        emoji: PikoEmojiDisplay(
-                                          value: entry.key,
-                                          emojis: widget.state.emojisById.values
-                                              .toList(growable: false),
-                                          size: 17,
-                                        ),
-                                        count: entry.value.length,
-                                        reacted: mine,
-                                        isSuper: isSuper,
-                                        tooltipLabel: isSuper
-                                            ? 'Super reaction'
-                                            : pikoEmojiName(entry.key),
-                                        tooltipDescription: isSuper
-                                            ? 'Super reaction · click to ${mine ? 'remove' : 'add'}'
-                                            : 'Click to ${mine ? 'remove' : 'add'} reaction',
-                                        onTap: widget.canReact
-                                            ? () => widget.onToggleReaction(
-                                                entry.key,
-                                              )
-                                            : null,
-                                      );
-                                    }),
-                                    if (widget.canReact)
-                                      Builder(
-                                        builder: (btnCtx) => PikoIconButton(
-                                          icon: LucideIcons.smilePlus,
-                                          tooltip: 'Add reaction',
-                                          size: 27,
-                                          iconSize: 15,
-                                          onPressed: () {
-                                            final box =
-                                                btnCtx.findRenderObject()
-                                                    as RenderBox?;
-                                            final pos = box != null
-                                                ? box.localToGlobal(
-                                                    Offset(0, box.size.height),
-                                                  )
-                                                : Offset.zero;
-                                            widget.onOpenReactionPicker(pos);
-                                          },
-                                        ),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                           ],
@@ -3000,60 +3016,60 @@ class _MessageRowState extends State<_MessageRow> {
                     horizontal: 4,
                     vertical: 2,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      if (widget.canReact)
-                        for (final emoji in _quickEmojis.take(3))
-                          _QuickReactionButton(
-                            key: ValueKey<String>('quick-$emoji'),
-                            emoji: emoji,
-                            onTap: () => widget.onToggleReaction(emoji),
+                  child: SelectionContainer.disabled(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (widget.canReact)
+                          for (final emoji in _quickEmojis.take(3))
+                            _QuickReactionButton(
+                              key: ValueKey<String>('quick-$emoji'),
+                              emoji: emoji,
+                              onTap: () => widget.onToggleReaction(emoji),
+                            ),
+                        if (widget.canReact)
+                          Builder(
+                            builder: (btnCtx) => PikoIconButton(
+                              icon: LucideIcons.smilePlus,
+                              tooltip: 'Add reaction',
+                              size: 26,
+                              iconSize: 15,
+                              onPressed: () {
+                                final box =
+                                    btnCtx.findRenderObject() as RenderBox?;
+                                final anchor = box != null
+                                    ? box.localToGlobal(Offset.zero) & box.size
+                                    : Rect.zero;
+                                widget.onOpenReactionPicker(anchor);
+                              },
+                            ),
                           ),
-                      if (widget.canReact)
-                        Builder(
-                          builder: (btnCtx) => PikoIconButton(
-                            icon: LucideIcons.smilePlus,
-                            tooltip: 'Add reaction',
+                        PikoIconButton(
+                          icon: LucideIcons.reply,
+                          tooltip: 'Reply',
+                          size: 26,
+                          iconSize: 15,
+                          onPressed: widget.onReply,
+                        ),
+                        if (widget.isOwn) ...<Widget>[
+                          PikoIconButton(
+                            icon: LucideIcons.edit,
+                            tooltip: 'Edit',
                             size: 26,
                             iconSize: 15,
-                            onPressed: () {
-                              final box =
-                                  btnCtx.findRenderObject() as RenderBox?;
-                              final pos = box != null
-                                  ? box.localToGlobal(
-                                      Offset(0, box.size.height),
-                                    )
-                                  : Offset.zero;
-                              widget.onOpenReactionPicker(pos);
-                            },
+                            onPressed: widget.onEdit,
                           ),
-                        ),
-                      PikoIconButton(
-                        icon: LucideIcons.reply,
-                        tooltip: 'Reply',
-                        size: 26,
-                        iconSize: 15,
-                        onPressed: widget.onReply,
-                      ),
-                      if (widget.isOwn) ...<Widget>[
-                        PikoIconButton(
-                          icon: LucideIcons.edit,
-                          tooltip: 'Edit',
-                          size: 26,
-                          iconSize: 15,
-                          onPressed: widget.onEdit,
-                        ),
-                        PikoIconButton(
-                          icon: LucideIcons.trash2,
-                          tooltip: 'Delete',
-                          danger: true,
-                          size: 26,
-                          iconSize: 15,
-                          onPressed: widget.onDelete,
-                        ),
+                          PikoIconButton(
+                            icon: LucideIcons.trash2,
+                            tooltip: 'Delete',
+                            danger: true,
+                            size: 26,
+                            iconSize: 15,
+                            onPressed: widget.onDelete,
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),

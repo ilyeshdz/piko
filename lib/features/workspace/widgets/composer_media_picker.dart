@@ -61,16 +61,26 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     'Work',
   ];
 
-  static const double _railWidth = 42;
-  static const double _sectionHeaderHeight = 27;
-  static const double _sectionBottomGap = 6;
-  static const double _gridHorizontalPadding = 8;
-  static const double _emojiCell = 32;
-  static const double _emojiGap = 2;
-  static const double _stickerCell = 74;
-  static const double _stickerGap = 4;
-  static const double _favoriteCell = 82;
-  static const double _favoriteGap = 6;
+  static const double _railWidth = 46;
+  static const double _sectionHeaderHeight = 30;
+  static const double _sectionBottomGap = 8;
+  static const double _gridHorizontalPadding = 10;
+  static const double _emojiCell = 40;
+  static const double _emojiGap = 4;
+  static const double _stickerCell = 88;
+  static const double _stickerGap = 6;
+  static const double _favoriteCell = 96;
+  static const double _favoriteGap = 8;
+  static const List<String> _fallbackFrequentEmojis = <String>[
+    '👍',
+    '❤️',
+    '😂',
+    '🔥',
+    '🎉',
+    '😢',
+    '🥰',
+    '👀',
+  ];
   static const List<MediaPickerTab> _tabOrder = <MediaPickerTab>[
     MediaPickerTab.emojis,
     MediaPickerTab.stickers,
@@ -470,10 +480,19 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     };
   }
 
+  List<_PickerEntry> _frequentEmojiEntries() {
+    final frequent = _frequentEntries(const <String>{'emoji', 'customEmoji'});
+    if (frequent.isNotEmpty) return frequent;
+    // New users still get a useful Frequently Used row with popular reactions.
+    return _fallbackFrequentEmojis
+        .map((value) => _standardEmojiEntry(pikoEmojiName(value), value))
+        .toList(growable: false);
+  }
+
   List<_PickerSection> _buildSections() {
     final sections = <_PickerSection>[];
     if (_tab == MediaPickerTab.emojis) {
-      final frequent = _frequentEntries(const <String>{'emoji', 'customEmoji'});
+      final frequent = _frequentEmojiEntries();
       if (frequent.isNotEmpty) {
         sections.add(
           _PickerSection(
@@ -484,23 +503,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           ),
         );
       }
-      for (final category in kPikoEmojiCategories) {
-        final seen = <String>{};
-        final entries = <_PickerEntry>[];
-        for (final emoji in category.emojis) {
-          if (!seen.add(emoji.value)) continue;
-          entries.add(_standardEmojiEntry(emoji.name, emoji.value));
-        }
-        if (entries.isEmpty) continue;
-        sections.add(
-          _PickerSection(
-            id: 'emoji-category-${category.id}',
-            label: category.label,
-            entries: entries,
-            railIcon: _categoryIcon(category.id),
-          ),
-        );
-      }
+      // Server groups come first so custom server emojis are easy to reach.
       final groups = _groupEmojisByServer();
       for (final group in groups) {
         final server = group.server;
@@ -519,6 +522,24 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
             ),
             collapsible: true,
             isServer: true,
+          ),
+        );
+      }
+      // Built-in categories stay last.
+      for (final category in kPikoEmojiCategories) {
+        final seen = <String>{};
+        final entries = <_PickerEntry>[];
+        for (final emoji in category.emojis) {
+          if (!seen.add(emoji.value)) continue;
+          entries.add(_standardEmojiEntry(emoji.name, emoji.value));
+        }
+        if (entries.isEmpty) continue;
+        sections.add(
+          _PickerSection(
+            id: 'emoji-category-${category.id}',
+            label: category.label,
+            entries: entries,
+            railIcon: _categoryIcon(category.id),
           ),
         );
       }
@@ -689,12 +710,12 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       child: Column(
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+            padding: const EdgeInsets.fromLTRB(8, 7, 8, 6),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 SizedBox(
-                  height: 27,
+                  height: 30,
                   child: Row(
                     children: <Widget>[
                       if (widget.emojisOnly) ...[
@@ -704,7 +725,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                             size: 26,
                             onChanged: widget.onSuperReactionChanged ?? (_) {},
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 8),
                         ],
                         Text(
                           widget.superReaction
@@ -714,58 +735,70 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                             color: widget.superReaction
                                 ? PikoSuperReactionColors.of(context).text
                                 : colors.textSecondary,
-                            fontSize: 12,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ] else
-                        for (final tab in _tabOrder)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 2),
-                            child: PikoIconButton(
-                              icon: switch (tab) {
-                                MediaPickerTab.gifs => LucideIcons.film,
-                                MediaPickerTab.favorites => LucideIcons.star,
-                                MediaPickerTab.stickers => LucideIcons.sticker,
-                                MediaPickerTab.emojis => LucideIcons.smile,
-                              },
-                              tooltip: switch (tab) {
-                                MediaPickerTab.gifs => 'GIFs',
-                                MediaPickerTab.favorites => 'Favorites',
-                                MediaPickerTab.stickers => 'Stickers',
-                                MediaPickerTab.emojis => 'Emojis',
-                              },
-                              active: _tab == tab,
-                              size: 24,
-                              iconSize: 14,
-                              tooltipDirection: PikoTooltipDirection.bottom,
-                              onPressed: () => selectTab(tab),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: <Widget>[
+                                for (final tab in _tabOrder)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 4),
+                                    child: _PickerTabButton(
+                                      key: ValueKey<String>(
+                                        'picker-tab-${tab.name}',
+                                      ),
+                                      label: switch (tab) {
+                                        MediaPickerTab.gifs => 'GIFs',
+                                        MediaPickerTab.favorites => 'Favorites',
+                                        MediaPickerTab.stickers => 'Stickers',
+                                        MediaPickerTab.emojis => 'Emojis',
+                                      },
+                                      icon: switch (tab) {
+                                        MediaPickerTab.gifs => LucideIcons.film,
+                                        MediaPickerTab.favorites =>
+                                          LucideIcons.star,
+                                        MediaPickerTab.stickers =>
+                                          LucideIcons.sticker,
+                                        MediaPickerTab.emojis =>
+                                          LucideIcons.smile,
+                                      },
+                                      selected: _tab == tab,
+                                      onTap: () => selectTab(tab),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                      const Spacer(),
+                        ),
+                      if (widget.emojisOnly) const Spacer(),
                       PikoIconButton(
                         icon: LucideIcons.x,
                         tooltip: 'Close picker',
-                        size: 24,
-                        iconSize: 14,
+                        size: 26,
+                        iconSize: 15,
                         tooltipDirection: PikoTooltipDirection.bottom,
                         onPressed: widget.onClose,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 PikoInput(
                   controller: _searchController,
                   focusNode: _searchFocus,
                   hintText: hintText,
                   prefixIcon: LucideIcons.search,
                   isDense: true,
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fillColor: colors.searchBg,
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 5,
+                    horizontal: 8,
+                    vertical: 6,
                   ),
                   onChanged: _onSearchChanged,
                   suffix: _searchController.text.isNotEmpty
@@ -971,7 +1004,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           icon = PikoServerIcon(
             initials: section.serverInitials,
             imageUrl: section.serverImageUrl,
-            size: 22,
+            size: 25,
             borderRadius: PikoRadii.sm,
             backgroundColor: selected ? colors.activeItemBg : colors.composerBg,
             borderColor: selected ? colors.accent : colors.border,
@@ -979,12 +1012,12 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         } else {
           icon = Icon(
             section.railIcon ?? LucideIcons.smile,
-            size: 16,
+            size: 17,
             color: selected ? colors.textPrimary : colors.textSecondary,
           );
         }
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 1, horizontal: 6),
+          padding: const EdgeInsets.symmetric(vertical: 1.5, horizontal: 5),
           child: _RailButton(
             key: ValueKey<String>('rail-${section.id}'),
             label: section.label,
@@ -1071,17 +1104,18 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   Widget _buildGifBody(PikoColors colors, String query) {
     if (query.isEmpty && _gifs.isEmpty && !_gifLoading) {
       return GridView.builder(
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.all(10),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          mainAxisSpacing: 6,
-          crossAxisSpacing: 6,
-          mainAxisExtent: 52,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          mainAxisExtent: 78,
         ),
         itemCount: _gifCategories.length,
         itemBuilder: (context, index) {
           final suggestion = _gifCategories[index];
           return _SuggestionTile(
+            key: ValueKey<String>('gif-suggestion-$suggestion'),
             label: suggestion,
             imageUrl: _gifCategoryPreviews[suggestion]?.previewUrl,
             onTap: () {
@@ -1107,14 +1141,15 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth < 300 ? 2 : 3;
+        // Keep GIF previews large: two wide tiles in compact/reaction pickers.
+        final columns = constraints.maxWidth < 500 ? 2 : 3;
         return GridView.builder(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(10),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
-            mainAxisSpacing: 6,
-            crossAxisSpacing: 6,
-            childAspectRatio: 1.3,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.08,
           ),
           itemCount: entries.length,
           itemBuilder: (context, index) {
@@ -1245,6 +1280,95 @@ class _PickerSection {
   final bool isServer;
 }
 
+class _PickerTabButton extends StatefulWidget {
+  const _PickerTabButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_PickerTabButton> createState() => _PickerTabButtonState();
+}
+
+class _PickerTabButtonState extends State<_PickerTabButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final foreground = widget.selected
+        ? colors.textPrimary
+        : (_hovered ? colors.textPrimary : colors.textSecondary);
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() {
+          _hovered = false;
+          _pressed = false;
+        }),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          child: AnimatedScale(
+            scale: _pressed ? 0.96 : 1.0,
+            duration: PikoMotion.instant,
+            curve: PikoMotion.curve,
+            child: AnimatedContainer(
+              duration: PikoMotion.fast,
+              curve: PikoMotion.curve,
+              height: 28,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: widget.selected
+                    ? colors.activeItemBg
+                    : (_hovered ? colors.hoverBg : Colors.transparent),
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+                border: widget.selected
+                    ? Border.all(color: colors.borderStrong)
+                    : null,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(widget.icon, size: 14, color: foreground),
+                  const SizedBox(width: 5),
+                  Text(
+                    widget.label,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 12,
+                      fontWeight: widget.selected
+                          ? FontWeight.w700
+                          : FontWeight.w600,
+                      height: 1.1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RailButton extends StatefulWidget {
   const _RailButton({
     super.key,
@@ -1296,8 +1420,8 @@ class _RailButtonState extends State<_RailButton> {
               child: AnimatedContainer(
                 duration: PikoMotion.fast,
                 curve: PikoMotion.curve,
-                width: 30,
-                height: 28,
+                width: 34,
+                height: 30,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: widget.selected
@@ -1359,7 +1483,7 @@ class _SectionHeader extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: colors.textSecondary,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.1,
               ),
@@ -1433,21 +1557,24 @@ class _PickerTileState extends State<_PickerTile> {
     final isEmoji = entry.isEmoji;
     final isGif = entry.type == 'gif';
     final isSticker = entry.type == 'sticker';
-    final showSmall = isEmoji && widget.tab != MediaPickerTab.favorites;
+    final isFavoriteTab = widget.tab == MediaPickerTab.favorites;
+    final compactFavorite = isEmoji && !isFavoriteTab;
+    final emojiSize = isFavoriteTab ? 36.0 : 32.0;
+    final stickerSize = isFavoriteTab ? 84.0 : 76.0;
 
     final Widget visual;
     if (isStandardEmoji) {
-      visual = PikoFluentEmoji(value: entry.value, size: showSmall ? 22 : 26);
+      visual = PikoFluentEmoji(value: entry.value, size: emojiSize);
     } else if (isEmoji) {
       visual = PikoEmojiDisplay(
         value: entry.value,
         emojis: widget.emojis.values.toList(growable: false),
-        size: showSmall ? 22 : 26,
+        size: emojiSize,
       );
     } else if (entry.imageUrl == null) {
       visual = Icon(
         LucideIcons.imageOff,
-        size: isGif ? 20 : 22,
+        size: isGif ? 24 : 26,
         color: colors.textMuted,
       );
     } else if (isGif) {
@@ -1455,26 +1582,26 @@ class _PickerTileState extends State<_PickerTile> {
         url: entry.imageUrl!,
         width: double.infinity,
         height: double.infinity,
-        cacheWidth: 256,
-        cacheHeight: 256,
+        cacheWidth: 384,
+        cacheHeight: 384,
         fit: BoxFit.cover,
         errorWidget: Icon(
           LucideIcons.imageOff,
-          size: 20,
+          size: 24,
           color: colors.textMuted,
         ),
       );
     } else {
       visual = PikoMediaImage(
         url: entry.imageUrl!,
-        width: isSticker ? 64 : 62,
-        height: isSticker ? 64 : 62,
-        cacheWidth: 160,
-        cacheHeight: 160,
+        width: isSticker ? stickerSize : emojiSize,
+        height: isSticker ? stickerSize : emojiSize,
+        cacheWidth: isSticker ? 192 : 128,
+        cacheHeight: isSticker ? 192 : 128,
         fit: BoxFit.contain,
         errorWidget: Icon(
           LucideIcons.imageOff,
-          size: 22,
+          size: 24,
           color: colors.textMuted,
         ),
       );
@@ -1563,7 +1690,7 @@ class _PickerTileState extends State<_PickerTile> {
                   child: Padding(
                     padding: const EdgeInsets.all(2),
                     child: Container(
-                      padding: EdgeInsets.all(showSmall ? 1.5 : 3),
+                      padding: EdgeInsets.all(compactFavorite ? 1.5 : 3),
                       decoration: BoxDecoration(
                         color: colors.surfaceElevated,
                         shape: BoxShape.circle,
@@ -1571,7 +1698,7 @@ class _PickerTileState extends State<_PickerTile> {
                       ),
                       child: Icon(
                         LucideIcons.star,
-                        size: showSmall ? 10 : 13,
+                        size: compactFavorite ? 10 : 13,
                         color: widget.favorite
                             ? colors.accent
                             : colors.textSecondary,
@@ -1589,6 +1716,7 @@ class _PickerTileState extends State<_PickerTile> {
 
 class _SuggestionTile extends StatefulWidget {
   const _SuggestionTile({
+    super.key,
     required this.label,
     required this.onTap,
     this.imageUrl,
@@ -1655,7 +1783,7 @@ class _SuggestionTileState extends State<_SuggestionTile> {
                     widget.label,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

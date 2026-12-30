@@ -70,14 +70,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(PikoPopoverSurface), findsOneWidget);
-      for (final tooltip in ['Emojis', 'Stickers', 'GIFs', 'Favorites']) {
+      // Tabs use readable labels instead of icon-only buttons.
+      for (final tab in const <(String, String)>[
+        ('Emojis', 'emojis'),
+        ('Stickers', 'stickers'),
+        ('GIFs', 'gifs'),
+        ('Favorites', 'favorites'),
+      ]) {
         expect(
-          find.byWidgetPredicate(
-            (widget) => widget is PikoIconButton && widget.tooltip == tooltip,
-          ),
+          find.byKey(ValueKey<String>('picker-tab-${tab.$2}')),
           findsOneWidget,
         );
+        expect(find.text(tab.$1), findsOneWidget);
       }
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PikoIconButton && widget.tooltip == 'Emojis',
+        ),
+        findsNothing,
+      );
       expect(
         find.byWidgetPredicate(
           (widget) =>
@@ -85,7 +96,15 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Smileys & people'), findsOneWidget);
+      expect(find.text('Frequently Used'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('rail-frequent-emojis')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('frequent-emojis:emoji:👍')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey<String>('rail-emoji-category-smileys')),
         findsOneWidget,
@@ -98,6 +117,31 @@ void main() {
         find.byKey(const ValueKey<String>('rail-emoji-server-s-2')),
         findsOneWidget,
       );
+      // Order: Frequently Used, then server groups, built-in categories last.
+      final frequentY = tester
+          .getTopLeft(
+            find.byKey(const ValueKey<String>('rail-frequent-emojis')),
+          )
+          .dy;
+      final serverY = tester
+          .getTopLeft(
+            find.byKey(const ValueKey<String>('rail-emoji-server-s-1')),
+          )
+          .dy;
+      final categoryY = tester
+          .getTopLeft(
+            find.byKey(const ValueKey<String>('rail-emoji-category-smileys')),
+          )
+          .dy;
+      expect(frequentY, lessThan(serverY));
+      expect(serverY, lessThan(categoryY));
+      expect(find.text('Piko HQ'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('rail-emoji-category-smileys')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Smileys & people'), findsOneWidget);
 
       // Search spans built-in emojis and custom emojis from every server.
       await tester.enterText(find.byType(TextField), 'rocket');
@@ -220,10 +264,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Frequently Used'), findsNothing);
+    // Other users still get the fallback Frequently Used row, but never see
+    // another user's usage history.
+    expect(find.text('Frequently Used'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('rail-frequent-emojis')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('frequent-emojis:customEmoji:e-2')),
       findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('frequent-emojis:emoji:👍')),
+      findsOneWidget,
     );
   });
 
@@ -247,16 +301,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey<String>('emoji-server-s-1:customEmoji:e-1')),
-      findsNothing,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey<String>('rail-emoji-server-s-1')),
-    );
-    await tester.pumpAndSettle();
-
+    // Server groups are shown first and are immediately reachable.
     expect(find.text('Piko HQ'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('emoji-server-s-1:customEmoji:e-1')),
@@ -275,6 +320,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('emoji-server-s-1:customEmoji:e-1')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('rail-emoji-server-s-2')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('emoji-server-s-2:customEmoji:e-2')),
       findsOneWidget,
     );
   });
@@ -393,6 +447,10 @@ void main() {
 
     expect(find.text('Trending'), findsOneWidget);
     expect(find.text('Reactions'), findsOneWidget);
+    final suggestionSize = tester.getSize(
+      find.byKey(const ValueKey<String>('gif-suggestion-Trending')),
+    );
+    expect(suggestionSize.height, greaterThanOrEqualTo(70));
 
     await tester.enterText(find.byType(TextField), 'cats');
     await tester.pump(const Duration(milliseconds: 350));
@@ -400,6 +458,11 @@ void main() {
 
     expect(queries, contains('cats'));
     expect(find.byKey(const ValueKey<String>('gif-gif:g-1')), findsOneWidget);
+    final gifSize = tester.getSize(
+      find.byKey(const ValueKey<String>('gif-gif:g-1')),
+    );
+    expect(gifSize.width, greaterThan(150));
+    expect(gifSize.height, greaterThan(140));
 
     await tester.tap(find.byKey(const ValueKey<String>('gif-gif:g-1')));
     await tester.pumpAndSettle();
@@ -492,9 +555,15 @@ void main() {
         isTrue,
       );
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('emoji-category-smileys:emoji:😀')),
+      final emojiTile = find.byKey(
+        const ValueKey<String>('emoji-category-smileys:emoji:😀'),
       );
+      expect(emojiTile, findsOneWidget);
+      final tileSize = tester.getSize(emojiTile);
+      expect(tileSize.width, greaterThanOrEqualTo(40));
+      expect(tileSize.height, greaterThanOrEqualTo(40));
+
+      await tester.tap(emojiTile);
       await tester.pumpAndSettle();
       expect(inserted, '😀');
       expect(closed, isTrue);
