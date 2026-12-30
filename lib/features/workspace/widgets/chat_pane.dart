@@ -187,6 +187,7 @@ class _ChatPaneState extends State<ChatPane> {
   bool _slashDismissed = false;
   int _slashSelectedIndex = 0;
   int _emojiSelectedIndex = 0;
+  int _mentionSelectedIndex = 0;
   String _slashFilterKey = kSlashFilterAll;
   bool _showJumpToLatest = false;
   String? _highlightedMessageId;
@@ -237,6 +238,60 @@ class _ChatPaneState extends State<ChatPane> {
     final beforeCaret = value.substring(0, caret);
     final match = RegExp(r'(?:^|\s):([\w+-]*)$').firstMatch(beforeCaret);
     return match?.group(1);
+  }
+
+  String? get _mentionQuery {
+    if (_editingMessage != null || _slashDismissed) return null;
+    final value = _composerController.text;
+    final caret = _composerController.selection.extentOffset;
+    if (caret < 0 || caret > value.length) return null;
+    final match = RegExp(r'(?:^|\s)@([^\s@]*)$')
+        .firstMatch(value.substring(0, caret));
+    return match?.group(1);
+  }
+
+  List<_MentionComposeChoice> get _mentionSuggestions {
+    final query = _mentionQuery;
+    final serverId = widget.state.activeServerId;
+    if (query == null || serverId == null) return const [];
+    final normalized = query.toLowerCase();
+    final choices = <_MentionComposeChoice>[];
+    for (final id
+        in widget.state.membersByServer[serverId] ?? const <String>[]) {
+      final profile = widget.state.profiles[id];
+      if (profile == null) continue;
+      final name = profile.effectiveName;
+      if (name.toLowerCase().contains(normalized)) {
+        choices.add(_MentionComposeChoice(id: id, label: name));
+      }
+    }
+    for (final role
+        in widget.state.rolesByServer[serverId] ?? const <YapinRole>[]) {
+      if (role.mentionable && role.name.toLowerCase().contains(normalized)) {
+        choices.add(
+          _MentionComposeChoice(id: role.id, label: role.name, isRole: true),
+        );
+      }
+    }
+    return choices.take(8).toList();
+  }
+
+  void _pickMentionSuggestion(_MentionComposeChoice choice) {
+    final value = _composerController.value;
+    final caret = value.selection.extentOffset.clamp(0, value.text.length);
+    final before = value.text.substring(0, caret);
+    final match = RegExp(r'@([^\s@]*)$').firstMatch(before);
+    if (match == null) return;
+    final start = caret - match.group(0)!.length;
+    final token = choice.isRole ? '<@&${choice.id}>' : '<@${choice.id}>';
+    final insertion = '$token ';
+    final text = value.text.replaceRange(start, caret, insertion);
+    _composerController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: start + insertion.length),
+    );
+    _onComposerChanged(text);
+    _composerFocus.requestFocus();
   }
 
   List<_EmojiComposeChoice> get _emojiSuggestions {
@@ -636,6 +691,36 @@ class _ChatPaneState extends State<ChatPane> {
     }
 
     final emojiSuggestions = _emojiSuggestions;
+    final mentionSuggestions = _mentionSuggestions;
+    if (mentionSuggestions.isNotEmpty) {
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        setState(() => _slashDismissed = true);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+          event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        setState(() {
+          final delta = event.logicalKey == LogicalKeyboardKey.arrowDown
+              ? 1
+              : -1;
+          _mentionSelectedIndex =
+              (_mentionSelectedIndex + delta + mentionSuggestions.length) %
+              mentionSuggestions.length;
+        });
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.tab ||
+          event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+        _pickMentionSuggestion(
+          mentionSuggestions[_mentionSelectedIndex.clamp(
+            0,
+            mentionSuggestions.length - 1,
+          )],
+        );
+        return KeyEventResult.handled;
+      }
+    }
     if (emojiSuggestions.isNotEmpty) {
       if (event.logicalKey == LogicalKeyboardKey.escape) {
         setState(() => _slashDismissed = true);
@@ -1493,6 +1578,9 @@ class _ChatPaneState extends State<ChatPane> {
                         )
                       : null,
                   emojiSuggestions: _emojiSuggestions,
+                  mentionSuggestions: _mentionSuggestions,
+                  mentionSelectedIndex: _mentionSelectedIndex,
+                  onPickMentionSuggestion: _pickMentionSuggestion,
                   emojiSelectedIndex: _emojiSelectedIndex,
                   onPickEmojiSuggestion: _pickEmojiSuggestion,
                   onOpenPlusMenu: _openComposerPlusMenu,
@@ -3094,6 +3182,85 @@ class _ComposerTextController extends TextEditingController {
   }
 }
 
+class _MentionAutocompleteMenu extends StatelessWidget {
+  const _MentionAutocompleteMenu({
+    required this.choices,
+    required this.selectedIndex,
+    required this.onPick,
+  });
+
+  final List<_MentionComposeChoice> choices;
+  final int selectedIndex;
+  final ValueChanged<_MentionComposeChoice> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return PikoPopoverSurface(
+      margin: const EdgeInsets.only(bottom: 6),
+      borderRadius: PikoRadii.md,
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (var i = 0; i < choices.length; i++)
+            InkWell(
+              borderRadius: BorderRadius.circular(7),
+              onTap: () => onPick(choices[i]),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                decoration: BoxDecoration(
+                  color: i == selectedIndex
+                      ? colors.activeItemBg
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      choices[i].isRole
+                          ? LucideIcons.shield
+                          : LucideIcons.atSign,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        choices[i].label,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      choices[i].isRole ? 'Role' : 'Member',
+                      style: TextStyle(color: colors.textMuted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MentionComposeChoice {
+  const _MentionComposeChoice({
+    required this.id,
+    required this.label,
+    this.isRole = false,
+  });
+
+  final String id;
+  final String label;
+  final bool isRole;
+}
+
 class _EmojiAutocompleteMenu extends StatelessWidget {
   const _EmojiAutocompleteMenu({
     required this.emojis,
@@ -3195,6 +3362,9 @@ class _Composer extends StatelessWidget {
     this.emojiSuggestions = const <_EmojiComposeChoice>[],
     this.emojiSelectedIndex = 0,
     this.onPickEmojiSuggestion,
+    this.mentionSuggestions = const <_MentionComposeChoice>[],
+    this.mentionSelectedIndex = 0,
+    this.onPickMentionSuggestion,
     this.stagedFile,
     this.uploadProgress,
     this.onRemoveStagedFile,
@@ -3220,6 +3390,9 @@ class _Composer extends StatelessWidget {
   final List<_EmojiComposeChoice> emojiSuggestions;
   final int emojiSelectedIndex;
   final ValueChanged<_EmojiComposeChoice>? onPickEmojiSuggestion;
+  final List<_MentionComposeChoice> mentionSuggestions;
+  final int mentionSelectedIndex;
+  final ValueChanged<_MentionComposeChoice>? onPickMentionSuggestion;
   final VoidCallback onOpenPlusMenu;
   final ValueChanged<String> onChanged;
   final VoidCallback onCancelContext;
@@ -3257,7 +3430,16 @@ class _Composer extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          if (emojiSuggestions.isNotEmpty)
+          if (mentionSuggestions.isNotEmpty)
+            _MentionAutocompleteMenu(
+              choices: mentionSuggestions,
+              selectedIndex: mentionSelectedIndex.clamp(
+                0,
+                mentionSuggestions.length - 1,
+              ),
+              onPick: onPickMentionSuggestion ?? (_) {},
+            )
+          else if (emojiSuggestions.isNotEmpty)
             _EmojiAutocompleteMenu(
               emojis: emojiSuggestions,
               selectedIndex: emojiSelectedIndex.clamp(
