@@ -218,7 +218,7 @@ class PikoPlusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 24.0;
+    const size = 22.0;
     return Semantics(
       label: 'Yapin Plus $tier badge',
       image: true,
@@ -406,7 +406,7 @@ class PikoProfileBadgeChip extends StatelessWidget {
       child: Semantics(
         label: label,
         image: true,
-        child: SizedBox(width: 24, height: 24, child: _artwork(24)),
+        child: SizedBox(width: 22, height: 22, child: _artwork(22)),
       ),
     );
   }
@@ -576,8 +576,8 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: Wrap(
-          spacing: 4,
-          runSpacing: 4,
+          spacing: 8,
+          runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: chips,
         ),

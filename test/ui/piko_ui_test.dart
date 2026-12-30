@@ -373,7 +373,7 @@ void main() {
     expect(chip.assetPath, 'assets/badges/bot_dev.png');
     expect(
       tester.getSize(find.byType(PikoProfileBadgeChip)),
-      const Size(24, 24),
+      const Size(22, 22),
     );
   });
 
