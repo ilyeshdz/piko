@@ -885,6 +885,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               emojis: _emojiList,
               emojiById: _emojiById,
               servers: widget.servers,
+              usageCount: _hoveredEntry == null
+                  ? 0
+                  : (_usage[_hoveredEntry!.key]?.count ?? 0),
             ),
           ],
         ],
@@ -1301,6 +1304,7 @@ class _PickerDetailsFooter extends StatelessWidget {
     required this.emojis,
     required this.emojiById,
     required this.servers,
+    required this.usageCount,
   });
 
   final _PickerEntry? entry;
@@ -1308,6 +1312,7 @@ class _PickerDetailsFooter extends StatelessWidget {
   final List<YapinEmoji> emojis;
   final Map<String, YapinEmoji> emojiById;
   final List<YapinServer> servers;
+  final int usageCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1318,25 +1323,25 @@ class _PickerDetailsFooter extends StatelessWidget {
         : servers.where((item) => item.id == current!.serverId).firstOrNull;
     Widget icon = Icon(
       tab == MediaPickerTab.stickers ? LucideIcons.sticker : LucideIcons.smile,
-      size: 23,
+      size: 26,
       color: colors.textMuted,
     );
     if (current != null && current.isEmoji) {
       icon = current.type == 'emoji'
-          ? PikoFluentEmoji(value: current.value, size: 26)
+          ? PikoFluentEmoji(value: current.value, size: 40)
           : PikoEmojiDisplay(
               value: current.value,
               emojis: emojis,
               emojiById: emojiById,
-              size: 26,
+              size: 40,
             );
     } else if (current?.imageUrl case final url?) {
       icon = PikoMediaImage(
         url: url,
-        width: 30,
-        height: 30,
-        cacheWidth: 96,
-        cacheHeight: 96,
+        width: 40,
+        height: 40,
+        cacheWidth: 128,
+        cacheHeight: 128,
         fit: BoxFit.contain,
         errorWidget: Icon(LucideIcons.sticker, color: colors.textMuted),
       );
@@ -1349,13 +1354,13 @@ class _PickerDetailsFooter extends StatelessWidget {
           _ => 'Choose an emoji',
         };
     return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      color: colors.sidebarBg,
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      color: colors.railBg,
       child: Row(
         children: <Widget>[
-          SizedBox(width: 34, child: Center(child: icon)),
-          const SizedBox(width: 8),
+          SizedBox(width: 46, child: Center(child: icon)),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1367,7 +1372,7 @@ class _PickerDetailsFooter extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 12,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1375,11 +1380,36 @@ class _PickerDetailsFooter extends StatelessWidget {
                   server?.name ?? (current == null ? 'Hover to preview' : ' '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.textMuted, fontSize: 10.5),
+                  style: TextStyle(color: colors.textMuted, fontSize: 12),
                 ),
               ],
             ),
           ),
+          if (current != null && usageCount >= 3) ...[
+            const SizedBox(width: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: colors.accentSoft,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(LucideIcons.flame, size: 15, color: colors.accent),
+                  const SizedBox(width: 5),
+                  Text(
+                    'POPULAR',
+                    style: TextStyle(
+                      color: colors.accent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
