@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
@@ -407,6 +408,49 @@ void main() {
       expect(prefs.getStringList('piko_media_usage_u-me'), isNotEmpty);
     },
   );
+
+  testWidgets('sticker context menu saves to the shared favorites tab', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        ComposerMediaPicker(
+          userId: 'u-me',
+          initialTab: MediaPickerTab.stickers,
+          emojis: _emojis,
+          servers: _servers,
+          onLoadStickers: () async => const <YapinSticker>[
+            YapinSticker(
+              id: 'st-favorite',
+              name: 'Favorite sticker',
+              path: '/stickers/favorite.png',
+              serverId: 's-1',
+            ),
+          ],
+          onSearchGifs: (_) async => const <YapinGif>[],
+          onInsertText: (_) {},
+          onSendMedia: (_) {},
+          onClose: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sticker = find.byKey(
+      const ValueKey<String>('sticker-server-s-1:sticker:st-favorite'),
+    );
+    expect(sticker, findsOneWidget);
+    await tester.tap(sticker, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Add to favorites'), findsOneWidget);
+
+    await tester.tap(find.text('Add to favorites'));
+    await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    final favorites = prefs.getStringList('piko_media_favorites_u-me');
+    expect(favorites, isNotEmpty);
+    expect(favorites!.single, contains('st-favorite'));
+  });
 
   testWidgets('GIF tab shows suggestions, searches, and sends a selected GIF', (
     tester,

@@ -98,7 +98,6 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   final FocusNode _searchFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
   final List<_PickerEntry> _favorites = <_PickerEntry>[];
-  final List<_PickerEntry> _pinnedEmojis = <_PickerEntry>[];
   final Map<String, _UsageRecord> _usage = <String, _UsageRecord>{};
   final Map<String, YapinGif> _gifCategoryPreviews = <String, YapinGif>{};
   final Set<String> _collapsedSections = <String>{};
@@ -122,7 +121,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   bool _suppressScrollSync = false;
 
   String get _favoriteKey => 'piko_media_favorites_${widget.userId}';
-  String get _pinnedKey => 'piko_media_pinned_emojis_${widget.userId}';
+  String get _legacyPinnedKey => 'piko_media_pinned_emojis_${widget.userId}';
   String get _usageKey => 'piko_media_usage_${widget.userId}';
 
   @override
@@ -133,7 +132,6 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     _tab = widget.emojisOnly ? MediaPickerTab.emojis : widget.initialTab;
     _scrollController.addListener(_onScroll);
     _loadFavorites();
-    _loadPinnedEmojis();
     _loadUsage();
     if (_tab == MediaPickerTab.stickers) _loadStickers();
     if (_tab == MediaPickerTab.gifs) {
@@ -234,12 +232,29 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           parsed.add(_PickerEntry.fromJson(Map<String, dynamic>.from(value)));
         }
       }
+      // Keep favorites users previously pinned in the emoji-only picker.
+      final legacyRows =
+          prefs.getStringList(_legacyPinnedKey) ?? const <String>[];
+      for (final row in legacyRows) {
+        final value = jsonDecode(row);
+        if (value is! Map) continue;
+        final entry = _PickerEntry.fromJson(Map<String, dynamic>.from(value));
+        if (!parsed.any((item) => item.key == entry.key)) parsed.add(entry);
+      }
+      if (legacyRows.isNotEmpty) {
+        await prefs.setStringList(
+          _favoriteKey,
+          parsed.map((item) => jsonEncode(item.toJson())).toList(),
+        );
+        await prefs.remove(_legacyPinnedKey);
+      }
       if (mounted) {
         setState(() {
           _favorites
             ..clear()
             ..addAll(parsed);
           _favoritesLoaded = true;
+          _invalidateSections();
         });
       }
     } on Object {
@@ -281,38 +296,13 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     }
   }
 
-  Future<void> _loadPinnedEmojis() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final rows = prefs.getStringList(_pinnedKey) ?? const <String>[];
-      final entries = rows
-          .map((row) {
-            final value = jsonDecode(row);
-            return value is Map
-                ? _PickerEntry.fromJson(Map<String, dynamic>.from(value))
-                : null;
-          })
-          .whereType<_PickerEntry>()
-          .toList();
-      if (!mounted) return;
-      setState(() {
-        _pinnedEmojis
-          ..clear()
-          ..addAll(entries);
-        _invalidateSections();
-      });
-    } on Object {
-      // Pinning remains optional if local preferences cannot be read.
-    }
-  }
-
-  void _togglePinnedEmoji(_PickerEntry entry) {
+  void _toggleFavoriteEntry(_PickerEntry entry) {
     setState(() {
-      final index = _pinnedEmojis.indexWhere((item) => item.key == entry.key);
+      final index = _favorites.indexWhere((item) => item.key == entry.key);
       if (index >= 0) {
-        _pinnedEmojis.removeAt(index);
+        _favorites.removeAt(index);
       } else {
-        _pinnedEmojis.insert(0, entry);
+        _favorites.insert(0, entry);
       }
       _invalidateSections();
     });
@@ -320,8 +310,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       SharedPreferences.getInstance()
           .then(
             (prefs) => prefs.setStringList(
-              _pinnedKey,
-              _pinnedEmojis.map((item) => jsonEncode(item.toJson())).toList(),
+              _favoriteKey,
+              _favorites.map((item) => jsonEncode(item.toJson())).toList(),
             ),
           )
           .catchError((_) => false),
@@ -563,13 +553,16 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     if (cached != null && _sectionsCacheTab == _tab) return cached;
     final sections = <_PickerSection>[];
     if (_tab == MediaPickerTab.emojis) {
-      if (_pinnedEmojis.isNotEmpty) {
+      final emojiFavorites = _favorites
+          .where((entry) => entry.isEmoji)
+          .toList(growable: false);
+      if (emojiFavorites.isNotEmpty) {
         sections.add(
           _PickerSection(
-            id: 'pinned-emojis',
-            label: 'Pinned',
-            entries: List<_PickerEntry>.unmodifiable(_pinnedEmojis),
-            railIcon: LucideIcons.pin,
+            id: 'favorite-emojis',
+            label: 'Favorite emojis',
+            entries: emojiFavorites,
+            railIcon: LucideIcons.heart,
           ),
         );
       }
@@ -1069,13 +1062,14 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                               ),
                               entry: entry,
                               tab: _tab,
-                              favorite: _pinnedEmojis.any(
+                              favorite: _favorites.any(
                                 (item) => item.key == entry.key,
                               ),
                               emojis: _emojiList,
                               emojiById: _emojiById,
                               onPick: () => _pick(entry),
-                              onToggleFavorite: () => _togglePinnedEmoji(entry),
+                              onToggleFavorite: () =>
+                                  _toggleFavoriteEntry(entry),
                               onHover: (hovered) => setState(
                                 () => _hoveredEntry = hovered ? entry : null,
                               ),
@@ -1160,11 +1154,11 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               key: ValueKey<String>('search-${entry.key}'),
               entry: entry,
               tab: tab,
-              favorite: _pinnedEmojis.any((item) => item.key == entry.key),
+              favorite: _favorites.any((item) => item.key == entry.key),
               emojis: _emojiList,
               emojiById: _emojiById,
               onPick: () => _pick(entry),
-              onToggleFavorite: () => _togglePinnedEmoji(entry),
+              onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
                   setState(() => _hoveredEntry = hovered ? entry : null),
             );
@@ -1199,11 +1193,11 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               tab: entry.isEmoji
                   ? MediaPickerTab.emojis
                   : MediaPickerTab.stickers,
-              favorite: _pinnedEmojis.any((item) => item.key == entry.key),
+              favorite: _favorites.any((item) => item.key == entry.key),
               emojis: _emojiList,
               emojiById: _emojiById,
               onPick: () => _pick(entry),
-              onToggleFavorite: () => _togglePinnedEmoji(entry),
+              onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
                   setState(() => _hoveredEntry = hovered ? entry : null),
             );
@@ -1270,11 +1264,11 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               key: ValueKey<String>('gif-${entry.key}'),
               entry: entry,
               tab: MediaPickerTab.gifs,
-              favorite: _pinnedEmojis.any((item) => item.key == entry.key),
+              favorite: _favorites.any((item) => item.key == entry.key),
               emojis: _emojiList,
               emojiById: _emojiById,
               onPick: () => _pick(entry),
-              onToggleFavorite: () => _togglePinnedEmoji(entry),
+              onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
                   setState(() => _hoveredEntry = hovered ? entry : null),
             );
@@ -1939,10 +1933,8 @@ class _PickerTileState extends State<_PickerTile> {
       width: 246,
       entries: <PikoMenuEntry>[
         PikoMenuEntry(
-          label: widget.favorite
-              ? 'Unpin from emoji picker'
-              : 'Pin to emoji picker',
-          icon: LucideIcons.pin,
+          label: widget.favorite ? 'Remove from favorites' : 'Add to favorites',
+          icon: widget.favorite ? LucideIcons.heartOff : LucideIcons.heart,
           onTap: widget.onToggleFavorite,
         ),
         if (isEmoji && entry.type != 'emoji')
