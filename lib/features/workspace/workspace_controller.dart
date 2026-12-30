@@ -3900,11 +3900,15 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final current = List<YapinReaction>.from(
       state.reactionsByMessage[reaction.messageId] ?? const <YapinReaction>[],
     );
-    final exists = current.any(
+    final index = current.indexWhere(
       (r) => r.userId == reaction.userId && r.emoji == reaction.emoji,
     );
-    if (!exists) {
+    if (index >= 0) {
+      current[index] = reaction;
+    } else {
       current.add(reaction);
+    }
+    {
       final next = Map<String, List<YapinReaction>>.from(
         state.reactionsByMessage,
       )..[reaction.messageId] = current;

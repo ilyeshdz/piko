@@ -2845,6 +2845,9 @@ class _MessageRowState extends State<_MessageRow> {
                                             r.userId ==
                                             widget.state.currentUserId,
                                       );
+                                      final isSuper = entry.value.any(
+                                        (r) => r.isSuper,
+                                      );
                                       return InkWell(
                                         borderRadius: BorderRadius.circular(7),
                                         onTap: widget.canReact
@@ -2865,7 +2868,7 @@ class _MessageRowState extends State<_MessageRow> {
                                               7,
                                             ),
                                             border: Border.all(
-                                              color: mine
+                                              color: mine || isSuper
                                                   ? colors.accent
                                                   : colors.border,
                                             ),
@@ -2873,6 +2876,12 @@ class _MessageRowState extends State<_MessageRow> {
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: <Widget>[
+                                              if (isSuper)
+                                                Icon(
+                                                  LucideIcons.sparkles,
+                                                  size: 13,
+                                                  color: colors.accent,
+                                                ),
                                               PikoRichText(
                                                 text: entry.key,
                                                 emojisById:
