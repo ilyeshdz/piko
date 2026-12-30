@@ -44,6 +44,11 @@ void main() {
       'assets/emojis/fluent/1f680.svg',
     );
     expect(PikoFluentEmoji.hasAsset('X'), isFalse);
+    expect(PikoFluentEmoji.hasTwemojiAsset('🚀'), isTrue);
+    expect(
+      PikoFluentEmoji.twemojiAssetPathFor('🚀'),
+      'assets/emojis/twemoji/1f680.svg',
+    );
   });
 
   test('pikoSplitEmojiText keeps multi-codepoint emoji intact', () {
@@ -100,6 +105,22 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(SvgPicture), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrap(
+        const PikoEmojiSetScope(
+          emojiSet: PikoEmojiSet.twemoji,
+          child: PikoFluentEmoji(value: '🚀'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final twemoji = tester.widget<SvgPicture>(find.byType(SvgPicture));
+    expect(twemoji.bytesLoader, isA<SvgAssetLoader>());
+    expect(
+      (twemoji.bytesLoader as SvgAssetLoader).assetName,
+      'assets/emojis/twemoji/1f680.svg',
+    );
   });
 
   testWidgets('PikoRichText renders standard emoji with Fluent artwork', (

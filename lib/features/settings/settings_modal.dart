@@ -1338,6 +1338,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               items: PikoEmojiSet.values,
               labelBuilder: (set) => switch (set) {
                 PikoEmojiSet.fluent => 'Microsoft Fluent',
+                PikoEmojiSet.twemoji => 'Twemoji',
                 PikoEmojiSet.system => 'System emoji',
               },
               semanticLabel: 'Emoji style',

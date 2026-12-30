@@ -15,7 +15,7 @@ import 'piko_input.dart';
 import 'piko_tooltip.dart';
 import 'tokens.dart';
 
-enum PikoEmojiSet { fluent, system }
+enum PikoEmojiSet { fluent, twemoji, system }
 
 class PikoEmojiSetScope extends InheritedWidget {
   const PikoEmojiSetScope({
@@ -37,10 +37,10 @@ class PikoEmojiSetScope extends InheritedWidget {
       emojiSet != oldWidget.emojiSet;
 }
 
-/// Renders a standard emoji with Piko's bundled Microsoft Fluent artwork.
+/// Renders a standard emoji in the selected app-wide emoji style.
 ///
 /// Unbundled emoji fall back to the platform glyph so arbitrary text still
-/// remains visible.
+/// remains visible. The class name is retained for compatibility with callers.
 class PikoFluentEmoji extends StatelessWidget {
   const PikoFluentEmoji({
     super.key,
@@ -59,12 +59,24 @@ class PikoFluentEmoji extends StatelessWidget {
   static bool hasAsset(String value) =>
       kPikoFluentEmojiAssetKeys.contains(pikoEmojiAssetKey(value));
 
+  static String twemojiAssetPathFor(String value) =>
+      'assets/emojis/twemoji/${pikoEmojiAssetKey(value).replaceAll('-fe0f', '')}.svg';
+
+  static bool hasTwemojiAsset(String value) => kPikoTwemojiEmojiAssetKeys
+      .contains(pikoEmojiAssetKey(value).replaceAll('-fe0f', ''));
+
   @override
   Widget build(BuildContext context) {
     final label = semanticLabel ?? pikoEmojiName(value);
-    final useSystemGlyph =
-        PikoEmojiSetScope.maybeOf(context) == PikoEmojiSet.system;
-    if (useSystemGlyph || !hasAsset(value)) {
+    final emojiSet = PikoEmojiSetScope.maybeOf(context);
+    final assetPath = switch (emojiSet) {
+      PikoEmojiSet.fluent when hasAsset(value) => assetPathFor(value),
+      PikoEmojiSet.twemoji when hasTwemojiAsset(value) => twemojiAssetPathFor(
+        value,
+      ),
+      _ => null,
+    };
+    if (assetPath == null) {
       return Semantics(
         label: label,
         image: true,
@@ -82,7 +94,7 @@ class PikoFluentEmoji extends StatelessWidget {
       label: label,
       child: ExcludeSemantics(
         child: SvgPicture.asset(
-          assetPathFor(value),
+          assetPath,
           width: size,
           height: size,
           fit: BoxFit.contain,
