@@ -250,27 +250,54 @@ class _ChatPaneState extends State<ChatPane> {
     return match?.group(1);
   }
 
+  String? get _channelQuery {
+    if (_editingMessage != null || _slashDismissed) return null;
+    final value = _composerController.text;
+    final caret = _composerController.selection.extentOffset;
+    if (caret < 0 || caret > value.length) return null;
+    final match = RegExp(r'(?:^|\s)#([^\s#]*)$')
+        .firstMatch(value.substring(0, caret));
+    return match?.group(1);
+  }
+
   List<_MentionComposeChoice> get _mentionSuggestions {
-    final query = _mentionQuery;
     final serverId = widget.state.activeServerId;
-    if (query == null || serverId == null) return const [];
-    final normalized = query.toLowerCase();
+    if (serverId == null) return const [];
     final choices = <_MentionComposeChoice>[];
-    for (final id
-        in widget.state.membersByServer[serverId] ?? const <String>[]) {
-      final profile = widget.state.profiles[id];
-      if (profile == null) continue;
-      final name = profile.effectiveName;
-      if (name.toLowerCase().contains(normalized)) {
-        choices.add(_MentionComposeChoice(id: id, label: name));
+    final mentionQuery = _mentionQuery;
+    if (mentionQuery != null) {
+      final normalized = mentionQuery.toLowerCase();
+      for (final id
+          in widget.state.membersByServer[serverId] ?? const <String>[]) {
+        final profile = widget.state.profiles[id];
+        if (profile == null) continue;
+        final name = profile.effectiveName;
+        if (name.toLowerCase().contains(normalized)) {
+          choices.add(_MentionComposeChoice(id: id, label: name));
+        }
       }
-    }
-    for (final role
-        in widget.state.rolesByServer[serverId] ?? const <YapinRole>[]) {
-      if (role.mentionable && role.name.toLowerCase().contains(normalized)) {
-        choices.add(
-          _MentionComposeChoice(id: role.id, label: role.name, isRole: true),
-        );
+      for (final role
+          in widget.state.rolesByServer[serverId] ?? const <YapinRole>[]) {
+        if (role.mentionable && role.name.toLowerCase().contains(normalized)) {
+          choices.add(
+            _MentionComposeChoice(id: role.id, label: role.name, isRole: true),
+          );
+        }
+      }
+    } else {
+      final channelQuery = _channelQuery;
+      if (channelQuery == null) return const [];
+      final normalized = channelQuery.toLowerCase();
+      for (final channel in widget.state.channels) {
+        final name = channel.name;
+        if (channel.serverId == serverId &&
+            channel.isTextLike &&
+            name != null &&
+            name.toLowerCase().contains(normalized)) {
+          choices.add(
+            _MentionComposeChoice(id: channel.id, label: name, isChannel: true),
+          );
+        }
       }
     }
     return choices.take(8).toList();
@@ -280,10 +307,14 @@ class _ChatPaneState extends State<ChatPane> {
     final value = _composerController.value;
     final caret = value.selection.extentOffset.clamp(0, value.text.length);
     final before = value.text.substring(0, caret);
-    final match = RegExp(r'@([^\s@]*)$').firstMatch(before);
+    final match = RegExp(r'[@#]([^\s@#]*)$').firstMatch(before);
     if (match == null) return;
     final start = caret - match.group(0)!.length;
-    final token = choice.isRole ? '<@&${choice.id}>' : '<@${choice.id}>';
+    final token = choice.isChannel
+        ? '<#${choice.id}>'
+        : choice.isRole
+        ? '<@&${choice.id}>'
+        : '<@${choice.id}>';
     final insertion = '$token ';
     final text = value.text.replaceRange(start, caret, insertion);
     _composerController.value = TextEditingValue(
@@ -3218,7 +3249,9 @@ class _MentionAutocompleteMenu extends StatelessWidget {
                 child: Row(
                   children: <Widget>[
                     Icon(
-                      choices[i].isRole
+                      choices[i].isChannel
+                          ? LucideIcons.hash
+                          : choices[i].isRole
                           ? LucideIcons.shield
                           : LucideIcons.atSign,
                       size: 15,
@@ -3236,7 +3269,11 @@ class _MentionAutocompleteMenu extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      choices[i].isRole ? 'Role' : 'Member',
+                      choices[i].isChannel
+                          ? 'Channel'
+                          : choices[i].isRole
+                          ? 'Role'
+                          : 'Member',
                       style: TextStyle(color: colors.textMuted, fontSize: 11),
                     ),
                   ],
@@ -3254,11 +3291,13 @@ class _MentionComposeChoice {
     required this.id,
     required this.label,
     this.isRole = false,
+    this.isChannel = false,
   });
 
   final String id;
   final String label;
   final bool isRole;
+  final bool isChannel;
 }
 
 class _EmojiAutocompleteMenu extends StatelessWidget {
