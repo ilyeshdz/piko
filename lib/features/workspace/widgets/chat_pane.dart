@@ -230,6 +230,16 @@ class _ChatPaneState extends State<ChatPane> {
     return channel != null && widget.state.canSendInChannel(channel);
   }
 
+  /// Composer focus can be stolen by a closing popover or lost while the
+  /// active channel rebuilds. Request it after the current frame so the input
+  /// is attached and the initiating overlay has finished dismissing.
+  void _focusComposer() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.state.activeChannel?.isTextLike != true) return;
+      _composerFocus.requestFocus();
+    });
+  }
+
   bool get _canCreatePollInActiveChannel {
     final channel = widget.state.activeChannel;
     return channel != null && widget.state.canCreatePollInChannel(channel);
@@ -329,7 +339,7 @@ class _ChatPaneState extends State<ChatPane> {
       selection: TextSelection.collapsed(offset: start + insertion.length),
     );
     _onComposerChanged(text);
-    _composerFocus.requestFocus();
+    _focusComposer();
   }
 
   List<_EmojiComposeChoice> get _emojiSuggestions {
@@ -364,7 +374,7 @@ class _ChatPaneState extends State<ChatPane> {
       selection: TextSelection.collapsed(offset: start + insertion.length),
     );
     _onComposerChanged(text);
-    _composerFocus.requestFocus();
+    _focusComposer();
   }
 
   List<YapinCommand> get _filteredSlashCommands {
@@ -396,7 +406,7 @@ class _ChatPaneState extends State<ChatPane> {
         widget.onSendMessage(resolved, replyToId: _replyingTo?.id);
         setState(() => _replyingTo = null);
       }
-      _composerFocus.requestFocus();
+      _focusComposer();
       return;
     }
     if (cmd.options.isNotEmpty) {
@@ -409,7 +419,7 @@ class _ChatPaneState extends State<ChatPane> {
         _slashDismissed = false;
         _slashSelectedIndex = 0;
       });
-      _composerFocus.requestFocus();
+      _focusComposer();
       return;
     }
     if (!cmd.isBuiltIn && cid != null) {
@@ -425,7 +435,7 @@ class _ChatPaneState extends State<ChatPane> {
         commandName: cmd.name,
         args: '',
       );
-      _composerFocus.requestFocus();
+      _focusComposer();
     }
   }
 
@@ -456,7 +466,7 @@ class _ChatPaneState extends State<ChatPane> {
         _stagedFile = files.first;
         _editingMessage = null;
       });
-      _composerFocus.requestFocus();
+      _focusComposer();
     });
     _recSub = bridge.onRecordingTick.listen((tick) {
       if (!mounted || !_isRecordingVoice) return;
@@ -489,7 +499,7 @@ class _ChatPaneState extends State<ChatPane> {
       _stagedFile = files.first;
       _editingMessage = null;
     });
-    _composerFocus.requestFocus();
+    _focusComposer();
   }
 
   Future<void> _startVoiceRecording() async {
@@ -650,6 +660,9 @@ class _ChatPaneState extends State<ChatPane> {
       _pendingJumpMessageId = null;
       _composerController.clear();
       _searchController.clear();
+      if (widget.state.activeChannel?.isTextLike == true) {
+        _focusComposer();
+      }
     }
     final prevLen = oldWidget.state.activeMessages.length;
     final nextLen = widget.state.activeMessages.length;
@@ -945,7 +958,7 @@ class _ChatPaneState extends State<ChatPane> {
       selection: TextSelection.collapsed(offset: start + value.length),
     );
     _onComposerChanged(text);
-    _composerFocus.requestFocus();
+    _focusComposer();
   }
 
   void _sendPickerMedia(String content) {
@@ -979,7 +992,7 @@ class _ChatPaneState extends State<ChatPane> {
           .whenComplete(() {
             if (mounted) setState(() => _uploadProgress = null);
           });
-      _composerFocus.requestFocus();
+      _focusComposer();
       return;
     }
     if (text.isEmpty) return;
@@ -1025,7 +1038,7 @@ class _ChatPaneState extends State<ChatPane> {
     } else {
       widget.onSendMessage(text, replyToId: replying?.id);
     }
-    _composerFocus.requestFocus();
+    _focusComposer();
   }
 
   void _openReactionPicker(
@@ -1300,7 +1313,7 @@ class _ChatPaneState extends State<ChatPane> {
       _editingMessage = null;
       _replyingTo = message;
     });
-    _composerFocus.requestFocus();
+    _focusComposer();
   }
 
   void _startEdit(YapinMessage message) {
@@ -1312,7 +1325,7 @@ class _ChatPaneState extends State<ChatPane> {
         offset: message.content.length,
       );
     });
-    _composerFocus.requestFocus();
+    _focusComposer();
   }
 
   @override
