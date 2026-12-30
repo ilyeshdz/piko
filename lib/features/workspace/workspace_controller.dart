@@ -1870,26 +1870,25 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
-  Future<void> updateServerFolder(YapinServerFolder folder) async {
+  Future<String?> updateServerFolder(YapinServerFolder folder) async {
     final repo = _repo;
-    if (repo == null) return;
+    if (repo == null) return 'Not connected.';
     final previous = state.serverFolders;
     final next = previous
         .map((current) => current.id == folder.id ? folder : current)
         .toList();
     if (next.length == previous.length &&
         !previous.any((current) => current.id == folder.id)) {
-      return;
+      return 'This group no longer exists.';
     }
     state = state.copyWith(serverFolders: next);
     try {
       await repo.saveServerFolders(next);
+      return null;
     } on Object catch (err) {
-      if (!ref.mounted) return;
-      state = state.copyWith(
-        serverFolders: previous,
-        noticeMessage: 'Could not save group changes: $err',
-      );
+      if (!ref.mounted) return null;
+      state = state.copyWith(serverFolders: previous);
+      return err.toString();
     }
   }
 

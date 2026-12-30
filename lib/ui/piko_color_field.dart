@@ -31,6 +31,8 @@ class PikoColorField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PikoSettingsField(
     label: label,
+    stackControl: true,
+    alignControlStart: true,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

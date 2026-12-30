@@ -89,7 +89,7 @@ class ServerRail extends StatelessWidget {
   final VoidCallback onCreateServer;
   final ValueChanged<String> onSelectServer;
   final ValueChanged<String> onToggleFolder;
-  final ValueChanged<YapinServerFolder> onUpdateFolder;
+  final Future<String?> Function(YapinServerFolder) onUpdateFolder;
   final ValueChanged<String> onMarkServerRead;
   final ValueChanged<String> onJumpToUnread;
   final ValueChanged<String> onInvitePeople;

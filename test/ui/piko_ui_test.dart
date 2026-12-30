@@ -117,6 +117,9 @@ void main() {
     final swatches = tester.getRect(find.byType(PikoColorSwatchPicker));
     final customButton = tester.getRect(find.byType(PikoButton));
     expect(customButton.top, greaterThan(swatches.bottom));
+    final label = tester.getRect(find.text('Group color'));
+    expect(swatches.left, closeTo(label.left, 0.1));
+    expect(customButton.left, closeTo(label.left, 0.1));
   });
 
   testWidgets('unsaved changes bar stays inside its local modal layout', (

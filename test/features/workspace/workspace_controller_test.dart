@@ -358,6 +358,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   List<YapinServerFolder> savedFolders = <YapinServerFolder>[];
   List<String> savedServerOrder = <String>[];
+  bool failSaveFolders = false;
   final Set<String> mutedServers = <String>{};
   final Set<String> mutedChannels = <String>{};
 
@@ -366,6 +367,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
 
   @override
   Future<void> saveServerFolders(List<YapinServerFolder> folders) async {
+    if (failSaveFolders) throw StateError('save failed');
     savedFolders = List<YapinServerFolder>.from(folders);
   }
 
@@ -1759,6 +1761,21 @@ void main() {
       'Projects',
     );
     expect(fakeRepo.savedFolders.single.color, '#00AFF4');
+
+    fakeRepo.failSaveFolders = true;
+    final saveError = await ctrl.updateServerFolder(
+      folder.copyWith(name: 'Unsaved name'),
+    );
+    expect(saveError, contains('save failed'));
+    expect(
+      container.read(workspaceControllerProvider).noticeMessage,
+      isNull,
+    );
+    expect(
+      container.read(workspaceControllerProvider).serverFolders.single.name,
+      'Projects',
+    );
+    fakeRepo.failSaveFolders = false;
 
     await ctrl.removeServerFromFolder('s1');
     expect(container.read(workspaceControllerProvider).serverFolders, isEmpty);

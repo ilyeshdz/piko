@@ -11,12 +11,12 @@ class ServerFolderDialog extends StatefulWidget {
   });
 
   final YapinServerFolder folder;
-  final ValueChanged<YapinServerFolder> onSave;
+  final Future<String?> Function(YapinServerFolder) onSave;
 
   static Future<void> show({
     required BuildContext context,
     required YapinServerFolder folder,
-    required ValueChanged<YapinServerFolder> onSave,
+    required Future<String?> Function(YapinServerFolder) onSave,
   }) => showPikoDialog<void>(
     context: context,
     barrierLabel: 'Edit group',
@@ -30,6 +30,8 @@ class ServerFolderDialog extends StatefulWidget {
 class _ServerFolderDialogState extends State<ServerFolderDialog> {
   late final TextEditingController _name;
   late String _color;
+  bool _saving = false;
+  String? _error;
 
   static const _colors = <String>[
     '#5865F2',
@@ -57,11 +59,26 @@ class _ServerFolderDialogState extends State<ServerFolderDialog> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     final name = _name.text.trim();
     if (name.isEmpty) return;
-    widget.onSave(widget.folder.copyWith(name: name, color: _color));
-    Navigator.of(context).pop();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final error = await widget.onSave(
+      widget.folder.copyWith(name: name, color: _color),
+    );
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = error;
+    });
   }
 
   @override
@@ -86,17 +103,22 @@ class _ServerFolderDialogState extends State<ServerFolderDialog> {
           swatches: _colors,
           onChanged: (value) => setState(() => _color = value),
         ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          PikoBanner(message: _error!, variant: PikoBannerVariant.danger),
+        ],
       ],
     ),
     actions: [
       PikoButton(
         label: 'Cancel',
         variant: PikoButtonVariant.secondary,
-        onPressed: () => Navigator.of(context).pop(),
+        onPressed: _saving ? null : () => Navigator.of(context).pop(),
       ),
       PikoButton(
         label: 'Save changes',
-        onPressed: _name.text.trim().isEmpty ? null : _save,
+        loading: _saving,
+        onPressed: _saving || _name.text.trim().isEmpty ? null : _save,
       ),
     ],
   );

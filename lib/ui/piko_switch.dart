@@ -359,18 +359,22 @@ class PikoSettingsField extends StatelessWidget {
     required this.label,
     required this.child,
     this.description,
+    this.stackControl = false,
+    this.alignControlStart = false,
   });
 
   final String label;
   final String? description;
   final Widget child;
+  final bool stackControl;
+  final bool alignControlStart;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 520;
+        final wide = !stackControl && constraints.maxWidth >= 520;
         final details = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -414,7 +418,12 @@ class PikoSettingsField extends StatelessWidget {
           children: <Widget>[
             details,
             const SizedBox(height: 7),
-            Align(alignment: Alignment.centerRight, child: control),
+            Align(
+              alignment: alignControlStart
+                  ? Alignment.centerLeft
+                  : Alignment.centerRight,
+              child: control,
+            ),
           ],
         );
       },
