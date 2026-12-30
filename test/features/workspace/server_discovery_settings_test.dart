@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/platform/native_browser_bridge.dart';
+import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/workspace/widgets/server_discovery_settings_panel.dart';
 import 'package:piko/features/workspace/widgets/server_links_bar.dart';
 import 'package:piko/features/workspace/widgets/server_profile_panel.dart';
@@ -69,13 +71,30 @@ class _Stub extends WorkspaceController {
   }
 }
 
-Widget _host(_Stub stub, Widget child) => ProviderScope(
-  overrides: [workspaceControllerProvider.overrideWith(() => stub)],
-  child: MaterialApp(
-    theme: PikoTheme.forPreset(PikoThemePreset.oled),
-    home: Scaffold(body: SingleChildScrollView(child: child)),
-  ),
-);
+Widget _host(_Stub stub, Widget child, {NativeBrowserBridge? browserBridge}) =>
+    ProviderScope(
+      overrides: [
+        workspaceControllerProvider.overrideWith(() => stub),
+        if (browserBridge != null)
+          nativeBrowserBridgeProvider.overrideWithValue(browserBridge),
+      ],
+      child: MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(body: SingleChildScrollView(child: child)),
+      ),
+    );
+
+class _FakeBrowserBridge extends NativeBrowserBridge {
+  final List<String> openedUrls;
+
+  _FakeBrowserBridge(this.openedUrls);
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    openedUrls.add(url);
+    return true;
+  }
+}
 
 void main() {
   WorkspaceState state({List<ServerLink> links = const <ServerLink>[]}) =>
@@ -175,20 +194,31 @@ void main() {
     expect(find.text('Changes saved.'), findsOneWidget);
   });
 
-  testWidgets('links bar renders labels with host fallback', (tester) async {
-    final stub = _Stub(state());
-    await tester.pumpWidget(
-      _host(
-        stub,
-        const ServerLinksBar(
-          links: <ServerLink>[
-            ServerLink(label: 'Docs', url: 'https://docs.piko.app'),
-            ServerLink(label: '', url: 'https://www.example.com/x'),
-          ],
+  testWidgets(
+    'links bar renders one row per link and opens the link when a row is tapped',
+    (tester) async {
+      final bridge = _FakeBrowserBridge(<String>[]);
+      final stub = _Stub(state());
+      await tester.pumpWidget(
+        _host(
+          stub,
+          const ServerLinksBar(
+            links: <ServerLink>[
+              ServerLink(label: 'Docs', url: 'https://docs.piko.app'),
+              ServerLink(label: '', url: 'https://www.example.com/x'),
+            ],
+          ),
+          browserBridge: bridge,
         ),
-      ),
-    );
-    expect(find.text('Docs'), findsOneWidget);
-    expect(find.text('example.com'), findsOneWidget);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Docs'), findsOneWidget);
+      expect(find.text('example.com'), findsOneWidget);
+      // Each link is its own row: exactly one tap target per link.
+      expect(find.byType(GestureDetector), findsNWidgets(2));
+      await tester.tap(find.text('Docs'));
+      await tester.pump();
+      expect(bridge.openedUrls, <String>['https://docs.piko.app']);
+    },
+  );
 }
