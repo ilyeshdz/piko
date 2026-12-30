@@ -280,11 +280,15 @@ class PikoSettingsSection extends StatefulWidget {
     required this.title,
     required this.child,
     this.description,
+    this.compactHeading = false,
+    this.showDivider = true,
   });
 
   final String title;
   final String? description;
   final Widget child;
+  final bool compactHeading;
+  final bool showDivider;
 
   @override
   State<PikoSettingsSection> createState() => _PikoSettingsSectionState();
@@ -324,15 +328,17 @@ class _PikoSettingsSectionState extends State<PikoSettingsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Divider(height: 1, thickness: 1, color: colors.border),
-        const SizedBox(height: 14),
+        if (widget.showDivider) ...<Widget>[
+          Divider(height: 1, thickness: 1, color: colors.border),
+          const SizedBox(height: 14),
+        ],
         Text(
-          widget.title,
+          widget.compactHeading ? widget.title.toUpperCase() : widget.title,
           style: TextStyle(
             color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.25,
+            fontSize: widget.compactHeading ? 11 : 18,
+            fontWeight: FontWeight.w800,
+            letterSpacing: widget.compactHeading ? 0.75 : -0.25,
           ),
         ),
         if (widget.description != null) ...<Widget>[

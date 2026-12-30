@@ -1504,11 +1504,17 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ),
         ),
         const SizedBox(height: 18),
-        _QuickReactionsSettings(
-          values: settings.quickReactionEmojis,
-          emojis: workspace.emojisById,
-          onChanged: controller.setQuickReactionEmojis,
-          onOpenPicker: _openQuickReactionPicker,
+        PikoSettingsSection(
+          title: 'Quick reactions',
+          description: 'Your go-to emojis, one click away on every message. Server emojis work too.',
+          compactHeading: true,
+          showDivider: false,
+          child: _QuickReactionsSettings(
+            values: settings.quickReactionEmojis,
+            emojis: workspace.emojisById,
+            onChanged: controller.setQuickReactionEmojis,
+            onOpenPicker: _openQuickReactionPicker,
+          ),
         ),
       ],
     );
@@ -2482,21 +2488,6 @@ class _QuickReactionsSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          'QUICK REACTIONS',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.75,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          'Your go-to emojis, one click away on every message. Server emojis work too. Follows your account to every device.',
-          style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
-        ),
-        const SizedBox(height: 10),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(16),

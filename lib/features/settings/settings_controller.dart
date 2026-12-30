@@ -19,7 +19,7 @@ class PikoSettingsState {
     this.emojiSet = PikoEmojiSet.fluent,
     this.appZoom = 100,
     this.chatFontSize = 14,
-    this.quickReactionEmojis = const <String>['👍', '❤️', '🚀', '😄', '✨'],
+    this.quickReactionEmojis = const <String>['👍', '❤️', '🚀'],
     this.messageGroupSpacing = 9,
     this.compactMode = false,
     this.showTypingIndicators = true,

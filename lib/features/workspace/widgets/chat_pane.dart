@@ -30,7 +30,16 @@ import 'slash_command_menu.dart';
 import 'voice_message_player.dart';
 import 'mention_popovers.dart';
 
-const List<String> _quickEmojis = <String>['👍', '❤️', '🚀', '😄', '✨'];
+const List<String> _quickEmojis = <String>['👍', '❤️', '🚀'];
+
+String _quickReactionEmojiName(String value, Iterable<YapinEmoji> emojis) {
+  final customMatch = RegExp(r'^<a?:([^:]+):([^>]+)>$').firstMatch(value);
+  if (customMatch == null) return pikoEmojiName(value);
+  final emoji = emojis
+      .where((item) => item.id == customMatch.group(2))
+      .firstOrNull;
+  return emoji?.name ?? customMatch.group(1) ?? 'Custom emoji';
+}
 
 class ChatPane extends StatefulWidget {
   const ChatPane({
@@ -2396,11 +2405,13 @@ class _QuickReactionButton extends StatefulWidget {
     super.key,
     required this.emoji,
     this.emojis = const <YapinEmoji>[],
+    required this.tooltipLabel,
     required this.onTap,
   });
 
   final String emoji;
   final List<YapinEmoji> emojis;
+  final String tooltipLabel;
   final VoidCallback onTap;
 
   @override
@@ -2415,12 +2426,12 @@ class _QuickReactionButtonState extends State<_QuickReactionButton> {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     return PikoTooltip(
-      label: 'Click to react',
-      description: pikoEmojiName(widget.emoji),
+      label: widget.tooltipLabel,
+      description: 'Click to react',
       direction: PikoTooltipDirection.bottom,
       child: Semantics(
         button: true,
-        label: 'React with ${pikoEmojiName(widget.emoji)}',
+        label: 'React with ${widget.tooltipLabel}',
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hovered = true),
@@ -3152,14 +3163,16 @@ class _MessageRowState extends State<_MessageRow> {
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         if (widget.canReact)
-                          for (final emoji in widget.quickReactionEmojis.take(
-                            3,
-                          ))
+                          for (final emoji in widget.quickReactionEmojis)
                             _QuickReactionButton(
                               key: ValueKey<String>('quick-$emoji'),
                               emoji: emoji,
                               emojis: widget.state.emojisById.values.toList(
                                 growable: false,
+                              ),
+                              tooltipLabel: _quickReactionEmojiName(
+                                emoji,
+                                widget.state.emojisById.values,
                               ),
                               onTap: () => widget.onToggleReaction(emoji),
                             ),
