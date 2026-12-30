@@ -203,6 +203,7 @@ void main() {
     );
 
     expect(find.text('@Alex'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('@Alex')).style?.fontSize, 12);
     expect(find.text('#general'), findsOneWidget);
     expect(find.text('@Staff'), findsOneWidget);
     expect(find.text(':cat:'), findsOneWidget);

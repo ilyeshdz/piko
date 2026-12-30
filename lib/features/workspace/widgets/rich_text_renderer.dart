@@ -690,7 +690,7 @@ class _MentionPillState extends State<_MentionPill> {
   Widget build(BuildContext context) {
     final pill = Container(
       margin: const EdgeInsets.symmetric(horizontal: 1),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
       decoration: BoxDecoration(
         color: widget.color.withValues(alpha: _hovered ? 0.34 : 0.2),
         borderRadius: BorderRadius.circular(4),
@@ -699,9 +699,9 @@ class _MentionPillState extends State<_MentionPill> {
         widget.label,
         style: TextStyle(
           color: widget.color.withValues(alpha: 0.96),
-          fontSize: 13,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
-          height: 1.25,
+          height: 1.15,
           decoration: widget.onTapDown != null && _hovered
               ? TextDecoration.underline
               : null,
