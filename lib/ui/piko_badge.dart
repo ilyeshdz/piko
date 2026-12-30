@@ -284,31 +284,31 @@ class PikoProfileBadgeChip extends StatelessWidget {
 
   String get _description {
     if (label == 'Bot account') {
-      return 'Identifies an automated Yapin account. How to get it: create or register a bot account.';
+      return 'Automated Yapin account.';
     }
-    if (label.toLowerCase().contains('bot developer')) {
-      return 'Recognizes a developer who builds bots for Yapin. How to get it: publish or register an eligible bot.';
+    if (label.toLowerCase().contains('bot creator')) {
+      return 'Created and registered a Yapin bot.';
     }
     if (label.startsWith('Verified:')) {
-      return 'Confirms this profile’s verified identity. How to get it: complete Yapin’s verification process.';
+      return 'Identity verified by Yapin.';
     }
     if (label == 'Partner') {
-      return 'Recognizes a Yapin partner community. How to get it: be selected for the Yapin Partner program.';
+      return 'Selected Yapin partner community.';
     }
     if (label == 'Management' || label.contains('Manager')) {
-      return 'Recognizes a Yapin team or community leadership role. How to get it: be appointed by the Yapin team.';
+      return 'Yapin leadership role • Appointed by the team.';
     }
     if (label == 'Early Supporter') {
-      return 'Commemorates early support for Yapin. This historical badge was awarded during the early supporter period.';
+      return 'Supported Yapin during early access.';
     }
     if (label == 'Bug Hunter') {
-      return 'Recognizes help finding bugs in Yapin. How to get it: report a valid issue accepted by the Yapin team.';
+      return 'Reported a bug accepted by Yapin.';
     }
     if (label == 'Supporter') {
-      return 'Recognizes support for Yapin. How to get it: qualify through a Yapin supporter program.';
+      return 'Yapin supporter program member.';
     }
     if (label.toLowerCase().contains('streak')) {
-      return 'Marks a current $label. How to get it: send a message on consecutive days; the badge evolves as your streak grows.';
+      return 'Chat on consecutive days to reach this streak.';
     }
     if (label.endsWith('level badge')) {
       final range = switch (label.split(' ').first.toLowerCase()) {
@@ -321,24 +321,24 @@ class PikoProfileBadgeChip extends StatelessWidget {
         'cosmic' => 'levels 30–39',
         _ => 'level 40 and above',
       };
-      return 'Shows account progression at $range. How to get it: earn account experience by using Yapin.';
+      return 'Account progress • $range • Earn XP on Yapin.';
     }
     if (label.startsWith('Creator Tier')) {
-      return 'Recognizes a Yapin creator. The badge evolves with creator tier; eligibility is set by the Yapin creator program.';
+      return 'Yapin creator program • ${label.replaceFirst('Creator ', '')}.';
     }
     if (label.startsWith('Yapin Plus Gifter Tier')) {
-      return 'Recognizes Plus gifts sent to other members. The badge evolves with gifting tier; eligibility is based on gifts sent.';
+      return 'Yapin Plus gifts sent • ${label.replaceFirst('Yapin Plus Gifter ', '')}.';
     }
     if (label.startsWith('Staff') || label.contains('Moderator')) {
-      return 'Recognizes a Yapin staff or moderation role. How to get it: appointed by the Yapin team.';
+      return 'Yapin team role • Appointed staff.';
     }
     if (label.contains('Artist') || label.contains('Art Manager')) {
-      return 'Recognizes an artist or art leadership role on Yapin. How to get it: appointed by the Yapin team.';
+      return 'Yapin art team role • Appointed artist.';
     }
     if (label.contains('Community')) {
-      return 'Recognizes a community support or leadership role. How to get it: appointed by the Yapin team.';
+      return 'Community team role • Appointed by Yapin.';
     }
-    return 'Yapin profile badge for a special role or achievement. Eligibility is set by Yapin.';
+    return 'Yapin role or achievement badge.';
   }
 
   @override
@@ -576,7 +576,19 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'lead_manager':
         return (
           LucideIcons.shield,
-          label,
+          switch (key) {
+            'staff' => 'Staff',
+            'management' => 'Management',
+            'head_mod' => 'Head Moderator',
+            'mod' => 'Moderator',
+            'staff_t1' => 'Staff Tier 1',
+            'staff_t3' => 'Staff Tier 3',
+            'staff_t6' => 'Staff Tier 6',
+            'staff_t12' => 'Staff Tier 12',
+            'former_staff' => 'Former Staff',
+            'lead_manager' => 'Lead Manager',
+            _ => 'Staff',
+          },
           const Color(0xFF818CF8),
           switch (key) {
             'management' || 'lead_manager' => 'management',
@@ -623,7 +635,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'botdev':
         return (
           LucideIcons.code,
-          'Bot developer',
+          'Bot Creator',
           const Color(0xFF38BDF8),
           'bot_developer',
         );
