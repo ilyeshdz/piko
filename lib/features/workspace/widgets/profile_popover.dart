@@ -1610,6 +1610,7 @@ class _MutualFriendRow extends StatelessWidget {
     );
     return InkWell(
       onTap: onTap,
+      mouseCursor: SystemMouseCursors.click,
       borderRadius: BorderRadius.circular(PikoRadii.sm),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
@@ -1655,6 +1656,7 @@ class _MutualServerRow extends StatelessWidget {
     final iconUrl = YapinMediaUrlBuilder.resolve('icons', server.iconPath);
     return InkWell(
       onTap: onTap,
+      mouseCursor: SystemMouseCursors.click,
       borderRadius: BorderRadius.circular(PikoRadii.sm),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),

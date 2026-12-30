@@ -195,6 +195,9 @@ Future<void> showRoleInfoPopover({
                     for (final m in members.take(5))
                       InkWell(
                         borderRadius: BorderRadius.circular(PikoRadii.sm),
+                        mouseCursor: onTapMember == null
+                            ? SystemMouseCursors.basic
+                            : SystemMouseCursors.click,
                         onTap: onTapMember == null
                             ? null
                             : () {
