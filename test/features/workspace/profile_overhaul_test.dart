@@ -372,9 +372,10 @@ void main() {
       );
 
       expect(find.byType(PikoPlusBadge), findsOneWidget);
-      expect(find.text('PLUS'), findsOneWidget);
-      expect(find.text('PIKO'), findsOneWidget);
-      expect(find.text('Lv.24'), findsOneWidget);
+      expect(find.text('PLUS'), findsNothing);
+      expect(find.text('PIKO'), findsNothing);
+      expect(find.text('Lv.24'), findsNothing);
+      expect(find.byType(PikoProfileBadgeChip), findsOneWidget);
       expect(find.text('Site'), findsOneWidget);
       // Inline DM input replaces the Message button, and clicking the avatar opens full profile.
       expect(find.text('View full profile'), findsNothing);

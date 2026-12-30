@@ -2979,9 +2979,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final repo = _repo;
     if (repo == null) return null;
     try {
-      final server = await repo.fetchPublicServerById(serverId);
+      final server = await repo.fetchServerTagInfo(serverId);
       if (!ref.mounted) return null;
-      if (server == null || !server.discoverable) return null;
       return server;
     } on Object catch (err) {
       if (!ref.mounted) return null;

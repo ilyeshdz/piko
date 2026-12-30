@@ -219,6 +219,7 @@ abstract class WorkspaceRepository {
   Future<YapinInviteCard?> fetchInviteCard(String code);
   Future<String> joinServerByInvite(String code);
   Future<YapinServer?> fetchPublicServerById(String serverId);
+  Future<YapinServer?> fetchServerTagInfo(String serverId);
   Future<List<YapinServer>> fetchDiscoverableServers({String query = ''});
   Future<List<YapinCommunityBot>> fetchCommunityBots({
     String query = '',
@@ -1528,6 +1529,16 @@ class LiveYapinRepository implements WorkspaceRepository {
     );
     if (raw is! List || raw.isEmpty || raw.first is! Map) return null;
     return YapinServer.fromJson(Map<String, dynamic>.from(raw.first as Map));
+  }
+
+  @override
+  Future<YapinServer?> fetchServerTagInfo(String serverId) async {
+    final raw = await httpClient.rpc(
+      'tag_server',
+      params: <String, dynamic>{'sid': serverId},
+    );
+    if (raw is! Map) return null;
+    return YapinServer.fromJson(Map<String, dynamic>.from(raw));
   }
 
   @override
@@ -4130,6 +4141,10 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<YapinServer?> fetchPublicServerById(String serverId) async =>
+      _demoDiscoverableServers.where((s) => s.id == serverId).firstOrNull;
+
+  @override
+  Future<YapinServer?> fetchServerTagInfo(String serverId) async =>
       _demoDiscoverableServers.where((s) => s.id == serverId).firstOrNull;
 
   @override

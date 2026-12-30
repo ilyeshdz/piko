@@ -3,6 +3,49 @@ import '../utils/text_initials.dart';
 const Object _styleSentinel = Object();
 const Object _profileSentinel = Object();
 
+class YapinChatStreak {
+  const YapinChatStreak({this.current = 0, this.best = 0, this.lastDay});
+
+  final int current;
+  final int best;
+  final String? lastDay;
+
+  int get activeCount {
+    if (current <= 0 || lastDay == null || lastDay!.isEmpty) return 0;
+    final parsed = _parseDay(lastDay!);
+    if (parsed == null) return 0;
+    final today = DateTime.now().toUtc();
+    final currentDay = DateTime.utc(today.year, today.month, today.day);
+    final yesterday = currentDay.subtract(const Duration(days: 1));
+    return parsed.isBefore(yesterday) ? 0 : current;
+  }
+
+  static DateTime? _parseDay(String raw) {
+    final text = raw.trim();
+    if (RegExp(r'^\d{8}$').hasMatch(text)) {
+      final year = int.parse(text.substring(0, 4));
+      final month = int.parse(text.substring(4, 6));
+      final day = int.parse(text.substring(6, 8));
+      return DateTime.utc(year, month, day);
+    }
+    return DateTime.tryParse(text)?.toUtc();
+  }
+
+  factory YapinChatStreak.fromJson(dynamic raw) {
+    if (raw is! Map) return const YapinChatStreak();
+    final data = Map<String, dynamic>.from(raw);
+    final currentRaw = data['cur'] ?? data['current'];
+    final bestRaw = data['best'];
+    return YapinChatStreak(
+      current: currentRaw is num
+          ? currentRaw.toInt()
+          : int.tryParse('$currentRaw') ?? 0,
+      best: bestRaw is num ? bestRaw.toInt() : int.tryParse('$bestRaw') ?? 0,
+      lastDay: data['last_day']?.toString(),
+    );
+  }
+}
+
 /// Typography, color, and animation styling stored in `profiles.name_style`.
 ///
 /// Valid keys in the backend constraint: `f` (font enum), `c` (`#RRGGBB`),
@@ -243,6 +286,7 @@ class YapinProfile {
     this.nameStyle,
     this.nameBanner,
     this.accountLevel,
+    this.chatStreak,
     this.giftsGiven = 0,
     this.links = const <YapinProfileLink>[],
   });
@@ -277,6 +321,7 @@ class YapinProfile {
   final YapinNameStyle? nameStyle;
   final String? nameBanner;
   final int? accountLevel;
+  final YapinChatStreak? chatStreak;
   final int giftsGiven;
   final List<YapinProfileLink> links;
 
@@ -324,6 +369,7 @@ class YapinProfile {
     Object? avatarDeco = _profileSentinel,
     Object? nameStyle = _profileSentinel,
     Object? nameBanner = _profileSentinel,
+    Object? chatStreak = _profileSentinel,
     List<YapinProfileLink>? links,
   }) {
     return YapinProfile(
@@ -371,6 +417,9 @@ class YapinProfile {
           ? this.nameBanner
           : nameBanner as String?,
       accountLevel: accountLevel,
+      chatStreak: identical(chatStreak, _profileSentinel)
+          ? this.chatStreak
+          : chatStreak as YapinChatStreak?,
       giftsGiven: giftsGiven,
       links: links ?? this.links,
     );
@@ -415,6 +464,7 @@ class YapinProfile {
       nameStyle: incoming.nameStyle ?? nameStyle,
       nameBanner: incoming.nameBanner ?? nameBanner,
       accountLevel: incoming.accountLevel ?? accountLevel,
+      chatStreak: incoming.chatStreak ?? chatStreak,
       giftsGiven: incoming.giftsGiven > 0 ? incoming.giftsGiven : giftsGiven,
       links: incoming.links.isNotEmpty ? incoming.links : links,
     );
@@ -516,6 +566,9 @@ class YapinProfile {
           ? json['name_banner'] as String
           : null,
       accountLevel: _parseInt(json['account_level']),
+      chatStreak: json['chat_streak'] == null
+          ? null
+          : YapinChatStreak.fromJson(json['chat_streak']),
       giftsGiven: _parseInt(json['gifts_given']) ?? 0,
       links: links,
     );
@@ -554,6 +607,12 @@ class YapinProfile {
         'name_style': nameStyle!.toJson(),
       if (nameBanner != null) 'name_banner': nameBanner,
       if (accountLevel != null) 'account_level': accountLevel,
+      if (chatStreak != null)
+        'chat_streak': <String, dynamic>{
+          'cur': chatStreak!.current,
+          'best': chatStreak!.best,
+          if (chatStreak!.lastDay != null) 'last_day': chatStreak!.lastDay,
+        },
       if (giftsGiven > 0) 'gifts_given': giftsGiven,
       if (links.isNotEmpty) 'links': links.map((l) => l.toJson()).toList(),
     };

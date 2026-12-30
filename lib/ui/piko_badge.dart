@@ -1,5 +1,6 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/models/channel.dart';
 import '../core/models/profile.dart';
@@ -198,23 +199,53 @@ class PikoNewBadge extends StatelessWidget {
 /// Gradient `PLUS` subscription pill shown strictly inside profile popovers
 /// and full profile modals (never inline next to chat messages).
 class PikoPlusBadge extends StatelessWidget {
-  const PikoPlusBadge({super.key, this.compact = false});
+  const PikoPlusBadge({super.key, this.compact = false, this.plusSince});
 
   final bool compact;
+  final DateTime? plusSince;
+
+  String get tier {
+    final months = plusSince == null
+        ? 1
+        : (DateTime.now().difference(plusSince!).inDays ~/ 30).clamp(1, 60);
+    if (months >= 60) return 'amethyst';
+    if (months >= 36) return 'emerald';
+    if (months >= 24) return 'ruby';
+    if (months >= 12) return 'frost';
+    if (months >= 6) return 'gold';
+    if (months >= 3) return 'silver';
+    return 'bronze';
+  }
+
+  Color get _color => switch (tier) {
+    'silver' => const Color(0xFFB8C5D6),
+    'gold' => const Color(0xFFF6C453),
+    'frost' => const Color(0xFF80D7FF),
+    'ruby' => const Color(0xFFFF657A),
+    'emerald' => const Color(0xFF4ED69B),
+    'amethyst' => const Color(0xFFB785FF),
+    _ => const Color(0xFFC78355),
+  };
 
   @override
   Widget build(BuildContext context) {
-    return PikoBadgePill(
-      label: 'PLUS',
-      icon: LucideIcons.sparkles,
-      gradient: const LinearGradient(
-        colors: <Color>[Color(0xFFFB6C5B), Color(0xFF9B5CF6)],
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
+    final size = compact ? 22.0 : 25.0;
+    final color = '#${_color.toARGB32().toRadixString(16).substring(2)}';
+    return Semantics(
+      label: 'Yapin Plus $tier badge',
+      image: true,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: SvgPicture.string(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+          '<path d="M16 2.5 28 7v8.4c0 7.1-4.9 11.6-12 14.1C8.9 27 4 22.5 4 15.4V7z" fill="$color" fill-opacity=".2" stroke="$color" stroke-width="2.2"/>'
+          '<path d="m16 7 2.2 5.2 5.6.4-4.3 3.6 1.4 5.4-4.9-3-4.9 3 1.4-5.4-4.3-3.6 5.6-.4z" fill="$color"/>'
+          '</svg>',
+          width: size,
+          height: size,
+        ),
       ),
-      foregroundColor: Colors.white,
-      compact: compact,
-      letterSpacing: 0.45,
     );
   }
 }
@@ -355,7 +386,7 @@ class PikoChannelIcon extends StatelessWidget {
   }
 }
 
-/// Profile badge bar rendering `BOT`, `PLUS`, server tag, verified, level, and
+/// Profile badge bar rendering `BOT`, `PLUS`, verified, level, and
 /// other profile badges. `PikoPlusBadge` is strictly rendered here (and never
 /// inline next to chat messages).
 class PikoProfileBadgeStrip extends StatelessWidget {
@@ -386,14 +417,10 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       chips.add(
         PikoTooltip(
           label: 'Yapin Plus',
-          artwork: const PikoPlusBadge(),
-          child: PikoPlusBadge(compact: compact),
+          artwork: PikoPlusBadge(plusSince: profile.plusSince),
+          child: PikoPlusBadge(compact: compact, plusSince: profile.plusSince),
         ),
       );
-    }
-    final tag = profile.effectiveTag;
-    if (tag != null) {
-      chips.add(PikoServerTagBadge(tag: tag));
     }
     if (profile.isVerified) {
       chips.add(
@@ -405,30 +432,25 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       );
     }
     if (profile.accountLevel != null && profile.accountLevel! > 0) {
+      chips.add(_PikoLevelBadge(level: profile.accountLevel!));
+    }
+    final activeStreak = profile.chatStreak?.activeCount ?? 0;
+    if (activeStreak > 0) {
       chips.add(
-        PikoBadgePill(
-          label: 'Lv.${profile.accountLevel}',
-          backgroundColor: colors.composerBg,
-          foregroundColor: colors.textSecondary,
-          borderColor: colors.borderStrong,
-          fontSize: 9.5,
-          letterSpacing: 0.2,
+        PikoProfileBadgeChip(
+          icon: LucideIcons.flame,
+          label: '$activeStreak day chat streak',
+          color: const Color(0xFFFF8A4C),
         ),
       );
     }
     for (final raw in profile.badges) {
       final b = raw.toLowerCase();
-      if (b == 'bot' || b == 'plus') continue;
+      if (b == 'bot' || b == 'plus' || b == 'server_tag') continue;
       final spec = _badgeSpec(b);
-      if (spec != null) {
-        chips.add(
-          PikoProfileBadgeChip(
-            icon: spec.icon,
-            label: spec.label,
-            color: spec.color,
-          ),
-        );
-      }
+      chips.add(
+        PikoProfileBadgeChip(icon: spec.$1, label: spec.$2, color: spec.$3),
+      );
     }
 
     if (chips.isEmpty) return const SizedBox.shrink();
@@ -449,40 +471,97 @@ class PikoProfileBadgeStrip extends StatelessWidget {
     );
   }
 
-  ({IconData icon, String label, Color color})? _badgeSpec(String key) {
+  (IconData, String, Color) _badgeSpec(String key) {
+    final normalized = key.replaceAll('_', ' ').trim();
+    final label = normalized.isEmpty
+        ? 'Yapin badge'
+        : normalized
+              .split(' ')
+              .map(
+                (part) => part.isEmpty
+                    ? ''
+                    : '${part[0].toUpperCase()}${part.substring(1)}',
+              )
+              .join(' ');
     switch (key) {
       case 'staff':
-        return (
-          icon: LucideIcons.shield,
-          label: 'Staff',
-          color: const Color(0xFF818CF8),
-        );
+      case 'management':
+      case 'head_mod':
+      case 'mod':
+      case 'staff_t1':
+      case 'staff_t3':
+      case 'staff_t6':
+      case 'staff_t12':
+      case 'former_staff':
+        return (LucideIcons.shield, label, const Color(0xFF818CF8));
       case 'partner':
-        return (
-          icon: LucideIcons.home,
-          label: 'Partner',
-          color: const Color(0xFF60A5FA),
-        );
+        return (LucideIcons.home, 'Partner', const Color(0xFF60A5FA));
       case 'early':
-        return (
-          icon: LucideIcons.bolt,
-          label: 'Early Supporter',
-          color: const Color(0xFFFBBF24),
-        );
+      case 'og':
+        return (LucideIcons.bolt, 'Early Supporter', const Color(0xFFFBBF24));
       case 'supporter':
-        return (
-          icon: LucideIcons.heart,
-          label: 'Supporter',
-          color: const Color(0xFFFB7185),
-        );
+        return (LucideIcons.heart, 'Supporter', const Color(0xFFFB7185));
       case 'bug_hunter':
-        return (
-          icon: LucideIcons.bug,
-          label: 'Bug Hunter',
-          color: const Color(0xFF34D399),
-        );
+        return (LucideIcons.bug, 'Bug Hunter', const Color(0xFF34D399));
+      case 'developer':
+      case 'botdev':
+        return (LucideIcons.code, 'Bot developer', const Color(0xFF38BDF8));
+      case 'creator_1':
+      case 'creator_2':
+      case 'creator_3':
+        return (LucideIcons.video, 'Creator', const Color(0xFFFF6B9D));
+      case 'artist':
+      case 'lead_artist':
+      case 'art_manager':
+      case 'head_art_manager':
+        return (LucideIcons.palette, label, const Color(0xFFB785FF));
+      case 'community_helper':
+      case 'community_manager':
+      case 'lead_community_manager':
+        return (LucideIcons.users, label, const Color(0xFF4ED69B));
+      case 'gifter_1':
+      case 'gifter_2':
+      case 'gifter_3':
+      case 'gifter_4':
+        return (LucideIcons.gift, 'Yapin Plus gifter', const Color(0xFFF6C453));
+      case 'streak_7':
+      case 'streak_lv7':
+      case 'streak_30':
+      case 'streak_lv14':
+      case 'streak_100':
+      case 'streak_lv30':
+      case 'streak_lv90':
+      case 'streak_lv180':
+      case 'streak_365':
+      case 'streak_lv365':
+        return (LucideIcons.flame, 'Chat streak', const Color(0xFFFF8A4C));
       default:
-        return null;
+        return (LucideIcons.award, label, const Color(0xFFB785FF));
     }
+  }
+}
+
+class _PikoLevelBadge extends StatelessWidget {
+  const _PikoLevelBadge({required this.level});
+
+  final int level;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, icon, color) = switch (level) {
+      >= 40 => ('Legend', LucideIcons.crown, const Color(0xFFFFD166)),
+      >= 30 => ('Cosmic', LucideIcons.orbit, const Color(0xFFB785FF)),
+      >= 25 => ('Prismatic', LucideIcons.gem, const Color(0xFF62D5FF)),
+      >= 20 => ('Aurora', LucideIcons.sparkles, const Color(0xFF4ED69B)),
+      >= 15 => ('Neon', LucideIcons.zap, const Color(0xFFFB7185)),
+      >= 10 => ('Gold', LucideIcons.star, const Color(0xFFF6C453)),
+      >= 5 => ('Silver', LucideIcons.shield, const Color(0xFFB8C5D6)),
+      _ => ('Bronze', LucideIcons.shield, const Color(0xFFC78355)),
+    };
+    return PikoProfileBadgeChip(
+      icon: icon,
+      label: '$label level badge',
+      color: color,
+    );
   }
 }

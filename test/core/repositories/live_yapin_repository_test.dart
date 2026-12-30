@@ -150,6 +150,49 @@ void main() {
     },
   );
 
+  test(
+    'server tag preview uses the tag_server lookup for private servers',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        if (options.path.endsWith('/rpc/tag_server')) {
+          return _jsonBody(<String, dynamic>{
+            'id': 'server-private',
+            'name': 'WWII',
+            'owner_id': 'owner-1',
+            'icon_path': 'wwii/icon.webp',
+            'tag': 'WWII',
+            'discoverable': false,
+            'member_count': 17,
+          });
+        }
+        return _jsonBody(<String, dynamic>{}, statusCode: 404);
+      });
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+
+      final server = await repo.fetchServerTagInfo('server-private');
+
+      expect(server?.name, 'WWII');
+      expect(server?.iconPath, 'wwii/icon.webp');
+      expect(server?.discoverable, isFalse);
+      expect(adapter.requests.single.uri.path, endsWith('/rpc/tag_server'));
+      expect(adapter.requests.single.body, <String, dynamic>{
+        'sid': 'server-private',
+      });
+    },
+  );
+
   test('bootstrap unpacks bootstrap_v5 packed response and falls back on 42883/PGRST202', () async {
     final adapter = _FakeAdapter((options) async {
       if (options.path.endsWith('/rpc/bootstrap_v5')) {
