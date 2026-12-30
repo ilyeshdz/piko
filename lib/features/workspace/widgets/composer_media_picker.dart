@@ -108,6 +108,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   List<YapinSticker> _stickers = const <YapinSticker>[];
   List<YapinGif> _gifs = const <YapinGif>[];
   Timer? _searchDebounce;
+  Future<void>? _favoritesLoad;
   int _gifSearchSerial = 0;
   bool _favoritesLoaded = false;
   bool _usageLoaded = false;
@@ -131,7 +132,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     _emojiById = widget.emojis;
     _tab = widget.emojisOnly ? MediaPickerTab.emojis : widget.initialTab;
     _scrollController.addListener(_onScroll);
-    _loadFavorites();
+    _favoritesLoad = _loadFavorites();
     _loadUsage();
     if (_tab == MediaPickerTab.stickers) _loadStickers();
     if (_tab == MediaPickerTab.gifs) {
@@ -176,9 +177,13 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     super.dispose();
   }
 
-  void selectTab(MediaPickerTab tab) {
+  Future<void> selectTab(MediaPickerTab tab) async {
     if (!mounted) return;
     if (widget.emojisOnly && tab != MediaPickerTab.emojis) return;
+    if (tab == MediaPickerTab.favorites && !_favoritesLoaded) {
+      await _favoritesLoad;
+      if (!mounted) return;
+    }
     setState(() {
       _tab = tab;
       _searchController.clear();
@@ -194,7 +199,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
-    if (tab == MediaPickerTab.stickers) _loadStickers();
+    if (tab == MediaPickerTab.stickers) unawaited(_loadStickers());
     if (tab == MediaPickerTab.gifs) {
       _searchFocus.requestFocus();
       unawaited(_loadGifCategoryPreviews());
@@ -296,7 +301,10 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     }
   }
 
-  void _toggleFavoriteEntry(_PickerEntry entry) {
+  Future<void> _toggleFavoriteEntry(_PickerEntry entry) async {
+    if (!_favoritesLoaded) await _favoritesLoad;
+    if (!mounted) return;
+
     setState(() {
       final index = _favorites.indexWhere((item) => item.key == entry.key);
       if (index >= 0) {
@@ -306,14 +314,12 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       }
       _invalidateSections();
     });
+    final favoriteRows = _favorites
+        .map((item) => jsonEncode(item.toJson()))
+        .toList(growable: false);
     unawaited(
       SharedPreferences.getInstance()
-          .then(
-            (prefs) => prefs.setStringList(
-              _favoriteKey,
-              _favorites.map((item) => jsonEncode(item.toJson())).toList(),
-            ),
-          )
+          .then((prefs) => prefs.setStringList(_favoriteKey, favoriteRows))
           .catchError((_) => false),
     );
   }
@@ -483,7 +489,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
 
   List<_PickerEntry> _searchEntries(String query) {
     final normalized = query.trim().toLowerCase();
-    if (normalized.isEmpty) return const <_PickerEntry>[];
+    if (normalized.isEmpty && _tab != MediaPickerTab.favorites) {
+      return const <_PickerEntry>[];
+    }
     switch (_tab) {
       case MediaPickerTab.emojis:
         final entries = <_PickerEntry>[];
@@ -848,7 +856,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                                           LucideIcons.smile,
                                       },
                                       selected: _tab == tab,
-                                      onTap: () => selectTab(tab),
+                                      onTap: () => unawaited(selectTab(tab)),
                                     ),
                                   ),
                               ],
@@ -1281,6 +1289,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   /// Exposed for tests and callers that want to know when persisted data is
   /// ready to render.
   bool get isUsageLoaded => _usageLoaded;
+
+  Future<void> get favoritesReady => _favoritesLoad ?? Future<void>.value();
 }
 
 class _PickerEntry {

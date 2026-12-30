@@ -445,11 +445,101 @@ void main() {
     expect(find.text('Add to favorites'), findsOneWidget);
 
     await tester.tap(find.text('Add to favorites'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
     await tester.pumpAndSettle();
     final prefs = await SharedPreferences.getInstance();
     final favorites = prefs.getStringList('piko_media_favorites_u-me');
     expect(favorites, isNotEmpty);
+    final favoritesPickerKey = GlobalKey<ComposerMediaPickerState>();
+    await tester.pumpWidget(
+      _host(
+        ComposerMediaPicker(
+          key: favoritesPickerKey,
+          userId: 'u-me',
+          initialTab: MediaPickerTab.favorites,
+          emojis: _emojis,
+          servers: _servers,
+          onLoadStickers: () async => const <YapinSticker>[],
+          onSearchGifs: (_) async => const <YapinGif>[],
+          onInsertText: (_) {},
+          onSendMedia: (_) {},
+          onClose: () {},
+        ),
+      ),
+    );
+    await favoritesPickerKey.currentState!.favoritesReady;
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('favorite-sticker:st-favorite')),
+      findsOneWidget,
+    );
     expect(favorites!.single, contains('st-favorite'));
+  });
+
+  testWidgets('favorites tab renders saved emoji, sticker and GIF entries', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'piko_media_favorites_u-me': <String>[
+        jsonEncode(<String, String>{
+          'type': 'emoji',
+          'id': '👍',
+          'label': 'thumbs up',
+          'value': '👍',
+        }),
+        jsonEncode(<String, String>{
+          'type': 'sticker',
+          'id': 'st-1',
+          'label': 'party sticker',
+          'value': '<sticker:st-1>',
+          'image_url': 'https://example.com/sticker.png',
+        }),
+        jsonEncode(<String, String>{
+          'type': 'gif',
+          'id': 'g-1',
+          'label': 'party GIF',
+          'value': 'https://example.com/party.gif',
+          'image_url': 'https://example.com/party.png',
+        }),
+      ],
+    });
+    final pickerKey = GlobalKey<ComposerMediaPickerState>();
+    await tester.pumpWidget(
+      _host(
+        ComposerMediaPicker(
+          key: pickerKey,
+          userId: 'u-me',
+          initialTab: MediaPickerTab.favorites,
+          emojis: _emojis,
+          servers: _servers,
+          onLoadStickers: () async => const <YapinSticker>[],
+          onSearchGifs: (_) async => const <YapinGif>[],
+          onInsertText: (_) {},
+          onSendMedia: (_) {},
+          onClose: () {},
+        ),
+      ),
+    );
+    await pickerKey.currentState!.favoritesReady;
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save emojis, stickers, or GIFs here.'), findsNothing);
+    expect(find.byType(GridView), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('favorite-emoji:👍')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('favorite-sticker:st-1')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('favorite-gif:g-1')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('GIF tab shows suggestions, searches, and sends a selected GIF', (

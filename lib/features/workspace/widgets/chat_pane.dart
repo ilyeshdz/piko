@@ -851,7 +851,8 @@ class _ChatPaneState extends State<ChatPane> {
 
   void _openMediaPicker(MediaPickerTab tab) {
     if (_mediaPickerOpen) {
-      _mediaPickerKey.currentState?.selectTab(tab);
+      final picker = _mediaPickerKey.currentState;
+      if (picker != null) unawaited(picker.selectTab(tab));
       return;
     }
     setState(() => _mediaPickerOpen = true);
