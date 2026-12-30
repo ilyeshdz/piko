@@ -356,6 +356,27 @@ void main() {
     expect(find.text('Member of the Yapin team'), findsNothing);
   });
 
+  testWidgets('maps Yapin bot_dev key to the Bot Developer artwork', (
+    tester,
+  ) async {
+    const profile = YapinProfile(
+      id: 'user-1',
+      username: 'builder',
+      badges: <String>['bot_dev'],
+    );
+    await tester.pumpWidget(_wrap(PikoProfileBadgeStrip(profile: profile)));
+
+    final chip = tester.widget<PikoProfileBadgeChip>(
+      find.byType(PikoProfileBadgeChip),
+    );
+    expect(chip.label, 'Bot Developer');
+    expect(chip.assetPath, 'assets/badges/bot_developer.png');
+    expect(
+      tester.getSize(find.byType(PikoProfileBadgeChip)),
+      const Size(24, 24),
+    );
+  });
+
   testWidgets(
     'PikoTooltip renders compact bounded bubble on hover for all directions and dismisses',
     (tester) async {

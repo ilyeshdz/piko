@@ -283,62 +283,91 @@ class PikoProfileBadgeChip extends StatelessWidget {
         );
 
   String get _description {
-    if (label == 'Bot account') {
-      return 'Automated Yapin account.';
-    }
-    if (label.toLowerCase().contains('bot creator')) {
-      return 'Created and registered a Yapin bot.';
-    }
-    if (label.startsWith('Verified:')) {
-      return 'Identity verified by Yapin.';
-    }
-    if (label == 'Partner') {
-      return 'Selected Yapin partner community.';
-    }
-    if (label == 'Management' || label.contains('Manager')) {
-      return 'Yapin leadership role • Appointed by the team.';
-    }
-    if (label == 'Early Supporter') {
-      return 'Supported Yapin during early access.';
-    }
-    if (label == 'Bug Hunter') {
-      return 'Reported a bug accepted by Yapin.';
-    }
-    if (label == 'Supporter') {
-      return 'Yapin supporter program member.';
-    }
-    if (label.toLowerCase().contains('streak')) {
-      return 'Chat on consecutive days to reach this streak.';
-    }
-    if (label.endsWith('level badge')) {
-      final range = switch (label.split(' ').first.toLowerCase()) {
-        'bronze' => 'levels 1–4',
-        'silver' => 'levels 5–9',
-        'gold' => 'levels 10–14',
-        'neon' => 'levels 15–19',
-        'aurora' => 'levels 20–24',
-        'prismatic' => 'levels 25–29',
-        'cosmic' => 'levels 30–39',
-        _ => 'level 40 and above',
-      };
-      return 'Account progress • $range • Earn XP on Yapin.';
-    }
-    if (label.startsWith('Creator Tier')) {
-      return 'Yapin creator program • ${label.replaceFirst('Creator ', '')}.';
-    }
-    if (label.startsWith('Yapin Plus Gifter Tier')) {
-      return 'Yapin Plus gifts sent • ${label.replaceFirst('Yapin Plus Gifter ', '')}.';
-    }
-    if (label.startsWith('Staff') || label.contains('Moderator')) {
-      return 'Yapin team role • Appointed staff.';
-    }
-    if (label.contains('Artist') || label.contains('Art Manager')) {
-      return 'Yapin art team role • Appointed artist.';
-    }
-    if (label.contains('Community')) {
-      return 'Community team role • Appointed by Yapin.';
-    }
-    return 'Yapin role or achievement badge.';
+    return switch (label) {
+      'Bot' || 'Bot account' => 'Bot account run by its owner.',
+      'Bot Developer' => 'Builds bots for Yapin.',
+      'Yapin Bot' => 'Made and run by Yapin.',
+      'Verified Bot' => 'Bot checked by Yapin.',
+      'Verified' || 'Verified: null' => 'Identity verified by Yapin.',
+      'Yapin Partner' => 'Owns an active Yapin Partner server.',
+      'Yapin Management' => 'Runs Yapin’s staff team.',
+      'Early Bird' => 'Here from the start.',
+      'OG' => 'One of Yapin’s first 1,000 members.',
+      'Bug Hunter' => 'Found and reported a real bug.',
+      'Supporter' => 'Supports Yapin.',
+      'Lead Manager' => 'Leads Yapin Management.',
+      'Head Moderator' => 'Leads Yapin’s moderator team.',
+      'Moderator' => 'Yapin moderator.',
+      'Art Manager' => 'Staff in the Official Yapper Artists server.',
+      'Dev Manager' => 'Staff in the Yapper Developers server.',
+      'Head Art Manager' => 'Leads Yapin’s art staff.',
+      'Lead Artist' => 'Leads Yapin’s art staff.',
+      'Art Moderator' => 'Reviews decorations for Yapin.',
+      'Staff' => 'Yapin staff member.',
+      '1 Month on Staff' => 'Staff member for one month.',
+      '3 Months on Staff' => 'Staff member for three months.',
+      '6 Months on Staff' => 'Staff member for six months.',
+      '1 Year on Staff' => 'Staff member for one year.',
+      'Former Staff' => 'Previously on the Yapin staff team.',
+      'Developer' => 'Works on Yapin.',
+      'Lead Community Manager' => 'Leads Yapin Community Managers.',
+      'Community Manager' => 'Helps run the Yapin community.',
+      'Creator' => 'Creator Program member.',
+      'Pro Creator' => 'Pro tier of the Creator Program.',
+      'Elite Creator' => 'Top tier of the Creator Program.',
+      'Community Helper' => 'Helps people in the community.',
+      'Artist' => 'Creates decorations and profile effects.',
+      'Gifter' => 'Gifts Plus to people.',
+      'Big Gifter' => 'Gifted Plus 10+ times.',
+      'Super Gifter' => 'Gifted Plus 25+ times.',
+      'Legendary Gifter' => 'Gifted Plus 50+ times.',
+      '7 Day Streak' => 'Chatted 7 days in a row.',
+      '14 Day Streak' => 'Chatted 14 days in a row.',
+      '30 Day Streak' => 'Chatted 30 days in a row.',
+      '90 Day Streak' => 'Chatted 90 days in a row.',
+      '100 Day Streak' => 'Chatted 100 days in a row.',
+      '180 Day Streak' => 'Chatted 180 days in a row.',
+      '365 Day Streak' => 'Chatted every day for a year.',
+      'Advent 2026' => 'Opened every Advent door through door 24.',
+      'Advent Completionist' => 'Opened every Advent door in 2026.',
+      _ when label.startsWith('Santa 2026') =>
+        'Gifting Season 2026 • ${label.split(' ').last}.',
+      'Translator' => 'Helped translate Yapin.',
+      'Event Winner' => 'Won a Yapin community event.',
+      _ when label.startsWith('Verified:') => 'Identity verified by Yapin.',
+      _ when label.endsWith('level badge') => _levelDescription(label),
+      _ when label.startsWith('Yapin Plus ') => _plusDescription(label),
+      _ => 'Yapin profile badge.',
+    };
+  }
+
+  String _levelDescription(String value) {
+    final tier = value.split(' ').first.toLowerCase();
+    final range = switch (tier) {
+      'bronze' => 'Levels 1–4.',
+      'silver' => 'Levels 5–9.',
+      'gold' => 'Levels 10–14.',
+      'neon' => 'Levels 15–19.',
+      'aurora' => 'Levels 20–24.',
+      'prismatic' => 'Levels 25–29.',
+      'cosmic' => 'Levels 30–39.',
+      _ => 'Level 40 and above.',
+    };
+    return 'Account level • $range';
+  }
+
+  String _plusDescription(String value) {
+    final tier = value.split(' ').last.toLowerCase();
+    final months = switch (tier) {
+      'silver' => '3–5 months',
+      'gold' => '6–11 months',
+      'frost' => '12–23 months',
+      'ruby' => '24–35 months',
+      'emerald' => '36–59 months',
+      'amethyst' => '60+ months',
+      _ => '1–2 months',
+    };
+    return 'Yapin Plus • $months.';
   }
 
   @override
@@ -548,7 +577,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       'amethyst' => '60 months or more',
       _ => '1–2 months',
     };
-    return 'Yapin Plus tenure badge for $months of Plus membership.';
+    return 'Plus membership • $months.';
   }
 
   (IconData, String, Color, String?) _badgeSpec(String key) {
@@ -568,6 +597,7 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'management':
       case 'head_mod':
       case 'mod':
+      case 'dev_manager':
       case 'staff_t1':
       case 'staff_t3':
       case 'staff_t6':
@@ -578,20 +608,21 @@ class PikoProfileBadgeStrip extends StatelessWidget {
           LucideIcons.shield,
           switch (key) {
             'staff' => 'Staff',
-            'management' => 'Management',
+            'management' => 'Yapin Management',
             'head_mod' => 'Head Moderator',
             'mod' => 'Moderator',
-            'staff_t1' => 'Staff Tier 1',
-            'staff_t3' => 'Staff Tier 3',
-            'staff_t6' => 'Staff Tier 6',
-            'staff_t12' => 'Staff Tier 12',
+            'dev_manager' => 'Dev Manager',
+            'staff_t1' => '1 Month on Staff',
+            'staff_t3' => '3 Months on Staff',
+            'staff_t6' => '6 Months on Staff',
+            'staff_t12' => '1 Year on Staff',
             'former_staff' => 'Former Staff',
             'lead_manager' => 'Lead Manager',
             _ => 'Staff',
           },
           const Color(0xFF818CF8),
           switch (key) {
-            'management' || 'lead_manager' => 'management',
+            'management' || 'lead_manager' || 'dev_manager' => 'management',
             'head_mod' => 'head_moderator',
             'mod' => 'moderator',
             'staff_t1' => 'staff_tier_1',
@@ -605,18 +636,19 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'partner':
         return (
           LucideIcons.home,
-          'Partner',
+          'Yapin Partner',
           const Color(0xFF60A5FA),
           'partner',
         );
       case 'early':
-      case 'og':
         return (
           LucideIcons.bolt,
-          'Early Supporter',
+          'Early Bird',
           const Color(0xFFFBBF24),
           'early',
         );
+      case 'og':
+        return (LucideIcons.bolt, 'OG', const Color(0xFFFBBF24), 'early');
       case 'supporter':
         return (
           LucideIcons.heart,
@@ -632,21 +664,35 @@ class PikoProfileBadgeStrip extends StatelessWidget {
           'bug_hunter',
         );
       case 'developer':
+        return (LucideIcons.code, 'Developer', const Color(0xFF38BDF8), null);
+      case 'bot_dev':
       case 'botdev':
         return (
           LucideIcons.code,
-          'Bot Creator',
+          'Bot Developer',
           const Color(0xFF38BDF8),
           'bot_developer',
         );
       case 'creator_1':
+        return (
+          LucideIcons.video,
+          'Creator',
+          const Color(0xFFFF6B9D),
+          'creator_tier_1',
+        );
       case 'creator_2':
+        return (
+          LucideIcons.video,
+          'Pro Creator',
+          const Color(0xFFFF6B9D),
+          'creator_tier_2',
+        );
       case 'creator_3':
         return (
           LucideIcons.video,
-          'Creator Tier ${key.substring(key.length - 1)}',
+          'Elite Creator',
           const Color(0xFFFF6B9D),
-          'creator_${key.substring(key.length - 1)}',
+          'creator_tier_3',
         );
       case 'artist':
       case 'lead_artist':
@@ -669,9 +715,62 @@ class PikoProfileBadgeStrip extends StatelessWidget {
       case 'gifter_4':
         return (
           LucideIcons.gift,
-          'Yapin Plus Gifter Tier ${key.substring(key.length - 1)}',
+          switch (key) {
+            'gifter_1' => 'Gifter',
+            'gifter_2' => 'Big Gifter',
+            'gifter_3' => 'Super Gifter',
+            _ => 'Legendary Gifter',
+          },
           const Color(0xFFF6C453),
           'gifter_tier_${key.substring(key.length - 1)}',
+        );
+      case 'advent_2026':
+        return (
+          LucideIcons.calendarDays,
+          'Advent 2026',
+          const Color(0xFF4ED69B),
+          null,
+        );
+      case 'advent_complete':
+        return (
+          LucideIcons.calendarCheck,
+          'Advent Completionist',
+          const Color(0xFFF6C453),
+          null,
+        );
+      case 'santa_2026':
+      case 'santa_2026_2':
+      case 'santa_2026_3':
+      case 'santa_2026_4':
+        final tier = key == 'santa_2026' ? 1 : int.parse(key.substring(11));
+        return (
+          LucideIcons.gift,
+          'Santa 2026 • Tier $tier',
+          const Color(0xFFFF6B6B),
+          'gifter_tier_$tier',
+        );
+      case 'translator':
+        return (
+          LucideIcons.languages,
+          'Translator',
+          const Color(0xFF4ED69B),
+          null,
+        );
+      case 'event_winner':
+        return (
+          LucideIcons.trophy,
+          'Event Winner',
+          const Color(0xFFF6C453),
+          null,
+        );
+      case 'official_bot':
+        return (LucideIcons.bot, 'Yapin Bot', const Color(0xFF80CFFF), 'bot');
+      case 'verified_bot':
+        return (
+          LucideIcons.badgeCheck,
+          'Verified Bot',
+          const Color(0xFF38BDF8),
+          'verified',
         );
       case 'streak_7':
       case 'streak_lv7':
