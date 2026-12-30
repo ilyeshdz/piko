@@ -3537,7 +3537,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           mentionsByChannel: mentions,
         );
       case RtServerOrChannelEvent():
-        if (event.eventType == 'server' && event.operation == 'DELETE') {
+        if (event.eventType == 'server' &&
+            (event.operation == 'DELETE' ||
+                event.record?['deleted_at'] != null)) {
           final deleted = event.oldRecord ?? event.record;
           final serverId =
               deleted?['id']?.toString() ??

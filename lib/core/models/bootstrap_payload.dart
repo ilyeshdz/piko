@@ -140,6 +140,9 @@ class BootstrapPayload {
 
     final servers = unpackTable(json['servers'])
         .map(YapinServer.fromJson)
+        // Yapin includes soft-deleted servers in bootstrap so its web client
+        // can show the restore screen. They should not remain in Piko's rail.
+        .where((server) => server.deletedAt == null)
         .toList();
     final serverOrder =
         profiles[currentUserId]?.serverOrder ?? const <String>[];

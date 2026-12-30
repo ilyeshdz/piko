@@ -5,6 +5,21 @@ import 'package:piko/core/models/profile.dart';
 
 void main() {
   group('BootstrapPayload', () {
+    test('omits servers soft-deleted in Yapin bootstrap responses', () {
+      final payload = BootstrapPayload.fromJson(<String, dynamic>{
+        'servers': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'active', 'name': 'Active'},
+          <String, dynamic>{
+            'id': 'deleted',
+            'name': 'Deleted',
+            'deleted_at': '2026-12-29T12:00:00Z',
+          },
+        ],
+      }, currentUserId: 'u-me');
+
+      expect(payload.servers.map((server) => server.id), <String>['active']);
+    });
+
     test('hydrates packed Yapin bootstrap_fast / bootstrap_v5 JSON', () {
       final payload = BootstrapPayload.fromJson(<String, dynamic>{
         'profiles': <Map<String, dynamic>>[

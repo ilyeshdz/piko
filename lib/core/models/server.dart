@@ -14,6 +14,7 @@ class YapinServer {
     this.description = '',
     this.memberCount = 0,
     this.createdAt,
+    this.deletedAt,
     this.partnerSince,
     this.discoverable = true,
     this.tag,
@@ -37,6 +38,10 @@ class YapinServer {
   final String description;
   final int memberCount;
   final DateTime? createdAt;
+
+  /// Yapin keeps deleted servers in the trash for a short recovery window.
+  /// They remain in bootstrap responses during that window.
+  final DateTime? deletedAt;
   final DateTime? partnerSince;
   final bool discoverable;
   final String? tag;
@@ -95,6 +100,7 @@ class YapinServer {
       description: description ?? this.description,
       memberCount: memberCount,
       createdAt: createdAt,
+      deletedAt: deletedAt,
       partnerSince: partnerSince,
       discoverable: discoverable ?? this.discoverable,
       tag: tag,
@@ -133,6 +139,9 @@ class YapinServer {
       memberCount: rawCount is num ? rawCount.toInt() : 0,
       createdAt: json['created_at'] is String
           ? DateTime.tryParse(json['created_at'] as String)?.toUtc()
+          : null,
+      deletedAt: json['deleted_at'] is String
+          ? DateTime.tryParse(json['deleted_at'] as String)?.toUtc()
           : null,
       partnerSince: json['partner_since'] is String
           ? DateTime.tryParse(json['partner_since'] as String)?.toUtc()
