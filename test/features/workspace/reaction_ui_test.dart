@@ -104,6 +104,13 @@ void main() {
                 compactMode: false,
                 showTypingIndicators: false,
                 sendOnEnter: true,
+                quickReactionEmojis: const <String>[
+                  '👍',
+                  '❤️',
+                  '🚀',
+                  '🎉',
+                  '🔥',
+                ],
                 onSendMessage: (_, {replyToId}) async {},
                 onEditMessage: (_, _, _) async {},
                 onDeleteMessage: (_, _) async {},
@@ -188,14 +195,14 @@ void main() {
       expect(reactionCalls.last.emoji, '😂');
       expect(reactionCalls.last.superReaction, isFalse);
 
-      // Hovering the message reveals three quick reaction buttons.
+      // Hovering the message reveals every configured quick reaction button.
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(normalPill));
       await tester.pumpAndSettle();
 
-      for (final emoji in <String>['👍', '❤️', '🚀']) {
+      for (final emoji in <String>['👍', '❤️', '🚀', '🎉', '🔥']) {
         expect(find.byKey(ValueKey<String>('quick-$emoji')), findsOneWidget);
       }
 

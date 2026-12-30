@@ -1507,8 +1507,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         PikoSettingsSection(
           title: 'Quick reactions',
           description: 'Your go-to emojis, one click away on every message. Server emojis work too.',
-          compactHeading: true,
-          showDivider: false,
           child: _QuickReactionsSettings(
             values: settings.quickReactionEmojis,
             emojis: workspace.emojisById,
