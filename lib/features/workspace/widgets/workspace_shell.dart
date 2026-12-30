@@ -871,6 +871,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       onSearchGifs: controller.searchComposerGifs,
                       isFavorite: isFavorite,
                       compactMode: settings.compactMode,
+                      quickReactionEmojis: settings.quickReactionEmojis,
                       showTypingIndicators: settings.showTypingIndicators,
                       sendOnEnter: settings.sendOnEnter,
                       developerMode: settings.developerMode,

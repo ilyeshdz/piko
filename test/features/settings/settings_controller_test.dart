@@ -274,4 +274,33 @@ void main() {
     expect(second.read(settingsControllerProvider).chatFontSize, 18);
     expect(second.read(settingsControllerProvider).messageGroupSpacing, 16);
   });
+
+  test('quick reactions support five unique saved emojis', () async {
+    final first = ProviderContainer();
+    final controller = first.read(settingsControllerProvider.notifier);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    controller.setQuickReactionEmojis(['🔥', '🎉', '🔥', '✅', '👀', '✨', '🚀']);
+    expect(first.read(settingsControllerProvider).quickReactionEmojis, [
+      '🔥',
+      '🎉',
+      '✅',
+      '👀',
+      '✨',
+    ]);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    first.dispose();
+    final second = ProviderContainer();
+    addTearDown(second.dispose);
+    second.read(settingsControllerProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(second.read(settingsControllerProvider).quickReactionEmojis, [
+      '🔥',
+      '🎉',
+      '✅',
+      '👀',
+      '✨',
+    ]);
+  });
 }

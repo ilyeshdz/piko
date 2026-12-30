@@ -94,15 +94,17 @@ class PikoMemberRow extends StatelessWidget {
                   Row(
                     children: [
                       Flexible(
-                        child: PikoStyledName(
-                          text: name,
-                          nameStyle: nameStyle,
-                          fallbackColor: roleColor ?? colors.textPrimary,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          hoverUnderline: true,
-                          ignoreCosmeticsScope: ignoreCosmeticsScope,
-                          opacity: contentOpacity,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: PikoStyledName(
+                            text: name,
+                            nameStyle: nameStyle,
+                            fallbackColor: roleColor ?? colors.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            ignoreCosmeticsScope: ignoreCosmeticsScope,
+                            opacity: contentOpacity,
+                          ),
                         ),
                       ),
                       if (isBot) ...[

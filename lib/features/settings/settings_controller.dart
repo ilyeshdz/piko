@@ -19,6 +19,7 @@ class PikoSettingsState {
     this.emojiSet = PikoEmojiSet.fluent,
     this.appZoom = 100,
     this.chatFontSize = 14,
+    this.quickReactionEmojis = const <String>['👍', '❤️', '🚀', '😄', '✨'],
     this.messageGroupSpacing = 9,
     this.compactMode = false,
     this.showTypingIndicators = true,
@@ -52,6 +53,7 @@ class PikoSettingsState {
   final PikoEmojiSet emojiSet;
   final int appZoom;
   final int chatFontSize;
+  final List<String> quickReactionEmojis;
   final int messageGroupSpacing;
   final bool compactMode;
   final bool showTypingIndicators;
@@ -95,6 +97,7 @@ class PikoSettingsState {
     PikoEmojiSet? emojiSet,
     int? appZoom,
     int? chatFontSize,
+    List<String>? quickReactionEmojis,
     int? messageGroupSpacing,
     bool? compactMode,
     bool? showTypingIndicators,
@@ -128,6 +131,7 @@ class PikoSettingsState {
       emojiSet: emojiSet ?? this.emojiSet,
       appZoom: appZoom ?? this.appZoom,
       chatFontSize: chatFontSize ?? this.chatFontSize,
+      quickReactionEmojis: quickReactionEmojis ?? this.quickReactionEmojis,
       messageGroupSpacing: messageGroupSpacing ?? this.messageGroupSpacing,
       compactMode: compactMode ?? this.compactMode,
       showTypingIndicators: showTypingIndicators ?? this.showTypingIndicators,
@@ -172,6 +176,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kEmojiSet = 'piko.settings.emojiSet';
   static const String _kAppZoom = 'piko.settings.appZoom';
   static const String _kChatFontSize = 'piko.settings.chatFontSize';
+  static const String _kQuickReactionEmojis =
+      'piko.settings.quickReactionEmojis';
   static const String _kMessageGroupSpacing =
       'piko.settings.messageGroupSpacing';
   static const String _kCompact = 'piko.settings.compact';
@@ -231,6 +237,10 @@ class SettingsController extends Notifier<PikoSettingsState> {
         appZoom: (prefs.getInt(_kAppZoom) ?? state.appZoom).clamp(50, 200),
         chatFontSize: (prefs.getInt(_kChatFontSize) ?? state.chatFontSize)
             .clamp(12, 24),
+        quickReactionEmojis: _normalizeQuickReactionEmojis(
+          prefs.getStringList(_kQuickReactionEmojis) ??
+              state.quickReactionEmojis,
+        ),
         messageGroupSpacing:
             (prefs.getInt(_kMessageGroupSpacing) ?? state.messageGroupSpacing)
                 .clamp(0, 24),
@@ -436,6 +446,20 @@ class SettingsController extends Notifier<PikoSettingsState> {
     state = state.copyWith(chatFontSize: next);
     _save((p) => p.setInt(_kChatFontSize, next));
   }
+
+  void setQuickReactionEmojis(List<String> values) {
+    final next = _normalizeQuickReactionEmojis(values);
+    state = state.copyWith(quickReactionEmojis: next);
+    _save((prefs) => prefs.setStringList(_kQuickReactionEmojis, next));
+  }
+
+  static List<String> _normalizeQuickReactionEmojis(List<String> values) =>
+      values
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toSet()
+          .take(5)
+          .toList(growable: false);
 
   void setMessageGroupSpacing(int value) {
     final next = value.clamp(0, 24);

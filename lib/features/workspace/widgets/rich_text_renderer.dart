@@ -717,10 +717,6 @@ class _MentionPillState extends State<_MentionPill> {
           fontSize: widget.fontSize,
           fontWeight: FontWeight.w500,
           height: widget.height,
-          decoration: widget.onTapDown != null && _hovered
-              ? TextDecoration.underline
-              : null,
-          decorationColor: widget.color,
         ),
       ),
     );

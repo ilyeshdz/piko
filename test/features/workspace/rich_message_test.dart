@@ -216,10 +216,27 @@ void main() {
       isTrue,
     );
     expect(find.text('#general'), findsOneWidget);
+    expect(
+      tester
+          .widgetList<MouseRegion>(
+            find.ancestor(
+              of: find.text('#general'),
+              matching: find.byType(MouseRegion),
+            ),
+          )
+          .any((region) => region.cursor == SystemMouseCursors.click),
+      isTrue,
+    );
     expect(find.text('@Staff'), findsOneWidget);
     expect(find.text(':cat:'), findsOneWidget);
     expect(find.text('Join Server'), findsOneWidget);
     expect(find.text('12 Online'), findsOneWidget);
+
+    await tester.sendEventToBinding(
+      PointerHoverEvent(position: tester.getCenter(find.text('@Alex'))),
+    );
+    await tester.pump();
+    expect(tester.widget<Text>(find.text('@Alex')).style?.decoration, isNull);
 
     await tester.tap(find.text('@Alex'));
     expect(tappedUser, uid);

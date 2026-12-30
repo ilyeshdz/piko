@@ -1471,30 +1471,105 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   Widget _buildChatTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final controller = ref.read(settingsControllerProvider.notifier);
-    return PikoSettingsSection(
-      title: 'Chat behavior',
-      description: 'Control message sending and live conversation feedback.',
-      child: Column(
-        children: <Widget>[
-          PikoSettingTile(
-            title: 'Press Enter to send',
-            description: 'When enabled, Enter sends messages and Shift+Enter inserts a newline.',
-            trailing: PikoSwitch(
-              value: settings.sendOnEnter,
-              onChanged: (_) => controller.toggleSendOnEnter(),
-            ),
+    final customEmojis = ref
+        .watch(workspaceControllerProvider)
+        .emojisById
+        .values
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        PikoSettingsSection(
+          title: 'Chat behavior',
+          description:
+              'Control message sending and live conversation feedback.',
+          child: Column(
+            children: <Widget>[
+              PikoSettingTile(
+                title: 'Press Enter to send',
+                description: 'When enabled, Enter sends messages and Shift+Enter inserts a newline.',
+                trailing: PikoSwitch(
+                  value: settings.sendOnEnter,
+                  onChanged: (_) => controller.toggleSendOnEnter(),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Show typing indicators',
+                description: 'Show who is currently typing beneath the message timeline.',
+                trailing: PikoSwitch(
+                  value: settings.showTypingIndicators,
+                  onChanged: (_) => controller.toggleTypingIndicators(),
+                ),
+              ),
+            ],
           ),
-          PikoSettingTile(
-            title: 'Show typing indicators',
-            description:
-                'Show who is currently typing beneath the message timeline.',
-            trailing: PikoSwitch(
-              value: settings.showTypingIndicators,
-              onChanged: (_) => controller.toggleTypingIndicators(),
-            ),
+        ),
+        const SizedBox(height: 18),
+        PikoSettingsSection(
+          title: 'Quick reactions',
+          description: 'Choose up to five emojis for the message hover toolbar and context menu.',
+          child: Column(
+            children: <Widget>[
+              for (
+                var index = 0;
+                index < settings.quickReactionEmojis.length;
+                index++
+              )
+                PikoSettingTile(
+                  title: 'Reaction ${index + 1}',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      PikoEmojiInput(
+                        value: settings.quickReactionEmojis[index],
+                        emojis: customEmojis,
+                        onChanged: (value) {
+                          final next = [...settings.quickReactionEmojis];
+                          if (value == null || value.isEmpty) {
+                            next.removeAt(index);
+                          } else {
+                            next[index] = value;
+                          }
+                          controller.setQuickReactionEmojis(next);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      PikoIconButton(
+                        icon: LucideIcons.x,
+                        tooltip: 'Remove reaction ${index + 1}',
+                        size: 36,
+                        iconSize: 16,
+                        onPressed: () {
+                          final next = [...settings.quickReactionEmojis]
+                            ..removeAt(index);
+                          controller.setQuickReactionEmojis(next);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              if (settings.quickReactionEmojis.length < 5)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: PikoEmojiInput(
+                      value: null,
+                      emojis: customEmojis,
+                      onChanged: (value) {
+                        if (value == null || value.isEmpty) return;
+                        controller.setQuickReactionEmojis([
+                          ...settings.quickReactionEmojis,
+                          value,
+                        ]);
+                      },
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

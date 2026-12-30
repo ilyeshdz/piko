@@ -917,7 +917,7 @@ class _ChannelRowState extends State<_ChannelRow> {
                     fontWeight: widget.selected || widget.unreadCount > 0
                         ? FontWeight.w600
                         : FontWeight.w500,
-                    hoverUnderline: true,
+                    hoverUnderline: false,
                   )
                 else
                   Text(

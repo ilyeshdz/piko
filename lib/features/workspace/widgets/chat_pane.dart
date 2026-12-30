@@ -41,6 +41,7 @@ class ChatPane extends StatefulWidget {
     required this.compactMode,
     required this.showTypingIndicators,
     required this.sendOnEnter,
+    this.quickReactionEmojis = _quickEmojis,
     required this.onSendMessage,
     required this.onEditMessage,
     required this.onDeleteMessage,
@@ -89,6 +90,7 @@ class ChatPane extends StatefulWidget {
   final bool compactMode;
   final bool showTypingIndicators;
   final bool sendOnEnter;
+  final List<String> quickReactionEmojis;
   final bool canManageMessages;
   final bool developerMode;
   final VoidCallback? onAddGroupMembers;
@@ -1599,6 +1601,8 @@ class _ChatPaneState extends State<ChatPane> {
                                                 )
                                                 .messageGroupSpacing
                                                 .toDouble(),
+                                            quickReactionEmojis:
+                                                widget.quickReactionEmojis,
                                             isOwn:
                                                 message.authorId ==
                                                 state.currentUserId,
@@ -2391,10 +2395,12 @@ class _QuickReactionButton extends StatefulWidget {
   const _QuickReactionButton({
     super.key,
     required this.emoji,
+    this.emojis = const <YapinEmoji>[],
     required this.onTap,
   });
 
   final String emoji;
+  final List<YapinEmoji> emojis;
   final VoidCallback onTap;
 
   @override
@@ -2442,7 +2448,11 @@ class _QuickReactionButtonState extends State<_QuickReactionButton> {
                   color: _hovered ? colors.hoverBg : Colors.transparent,
                   borderRadius: BorderRadius.circular(PikoRadii.sm),
                 ),
-                child: PikoFluentEmoji(value: widget.emoji, size: 17),
+                child: PikoEmojiDisplay(
+                  value: widget.emoji,
+                  emojis: widget.emojis,
+                  size: 17,
+                ),
               ),
             ),
           ),
@@ -2458,6 +2468,7 @@ class _MessageRow extends StatefulWidget {
     required this.grouped,
     required this.compact,
     required this.groupSpacing,
+    required this.quickReactionEmojis,
     required this.isOwn,
     required this.isHighlighted,
     required this.canManageMessages,
@@ -2494,6 +2505,7 @@ class _MessageRow extends StatefulWidget {
   final bool grouped;
   final bool compact;
   final double groupSpacing;
+  final List<String> quickReactionEmojis;
   final bool isOwn;
   final bool isHighlighted;
   final bool canManageMessages;
@@ -2557,7 +2569,7 @@ class _MessageRowState extends State<_MessageRow> {
             icon: LucideIcons.smilePlus,
             hasSubmenu: true,
             submenuEntries: <PikoMenuEntry>[
-              for (final emoji in _quickEmojis)
+              for (final emoji in widget.quickReactionEmojis)
                 PikoMenuEntry(
                   label: emoji,
                   onTap: () => widget.onToggleReaction(emoji),
@@ -2770,7 +2782,7 @@ class _MessageRowState extends State<_MessageRow> {
                                             fallbackColor: nameColor,
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w600,
-                                            hoverUnderline: true,
+                                            hoverUnderline: false,
                                           ),
                                         ),
                                       ),
@@ -3140,10 +3152,15 @@ class _MessageRowState extends State<_MessageRow> {
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         if (widget.canReact)
-                          for (final emoji in _quickEmojis.take(3))
+                          for (final emoji in widget.quickReactionEmojis.take(
+                            3,
+                          ))
                             _QuickReactionButton(
                               key: ValueKey<String>('quick-$emoji'),
                               emoji: emoji,
+                              emojis: widget.state.emojisById.values.toList(
+                                growable: false,
+                              ),
                               onTap: () => widget.onToggleReaction(emoji),
                             ),
                         if (widget.canReact)
@@ -3289,8 +3306,6 @@ class _ReplyPreviewState extends State<_ReplyPreview> {
                   color: _hovered ? colors.textPrimary : colors.textSecondary,
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
-                  decoration: _hovered ? TextDecoration.underline : null,
-                  decorationColor: colors.textPrimary,
                 ),
               ),
               const SizedBox(width: 6),
