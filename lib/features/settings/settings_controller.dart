@@ -23,6 +23,7 @@ class PikoSettingsState {
     this.messageGroupSpacing = 9,
     this.compactMode = false,
     this.showTypingIndicators = true,
+    this.showMessageEmbeds = true,
     this.sendOnEnter = true,
     this.micMuted = false,
     this.deafened = false,
@@ -58,6 +59,7 @@ class PikoSettingsState {
   final int messageGroupSpacing;
   final bool compactMode;
   final bool showTypingIndicators;
+  final bool showMessageEmbeds;
   final bool sendOnEnter;
   final bool micMuted;
   final bool deafened;
@@ -103,6 +105,7 @@ class PikoSettingsState {
     int? messageGroupSpacing,
     bool? compactMode,
     bool? showTypingIndicators,
+    bool? showMessageEmbeds,
     bool? sendOnEnter,
     bool? micMuted,
     bool? deafened,
@@ -138,6 +141,7 @@ class PikoSettingsState {
       messageGroupSpacing: messageGroupSpacing ?? this.messageGroupSpacing,
       compactMode: compactMode ?? this.compactMode,
       showTypingIndicators: showTypingIndicators ?? this.showTypingIndicators,
+      showMessageEmbeds: showMessageEmbeds ?? this.showMessageEmbeds,
       sendOnEnter: sendOnEnter ?? this.sendOnEnter,
       micMuted: micMuted ?? this.micMuted,
       deafened: deafened ?? this.deafened,
@@ -186,6 +190,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
       'piko.settings.messageGroupSpacing';
   static const String _kCompact = 'piko.settings.compact';
   static const String _kTyping = 'piko.settings.typing';
+  static const String _kShowMessageEmbeds = 'piko.settings.showMessageEmbeds';
   static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
   static const String _kFavorites = 'piko.settings.favorites';
   static const String _kTrustedLinkDomains = 'piko.settings.trustedLinkDomains';
@@ -253,6 +258,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
         compactMode: prefs.getBool(_kCompact) ?? state.compactMode,
         showTypingIndicators:
             prefs.getBool(_kTyping) ?? state.showTypingIndicators,
+        showMessageEmbeds:
+            prefs.getBool(_kShowMessageEmbeds) ?? state.showMessageEmbeds,
         sendOnEnter: prefs.getBool(_kSendOnEnter) ?? state.sendOnEnter,
         favoriteChannelIds:
             prefs.getStringList(_kFavorites)?.toSet() ??
@@ -497,6 +504,12 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.showTypingIndicators;
     state = state.copyWith(showTypingIndicators: next);
     _save((p) => p.setBool(_kTyping, next));
+  }
+
+  void toggleShowMessageEmbeds() {
+    final next = !state.showMessageEmbeds;
+    state = state.copyWith(showMessageEmbeds: next);
+    _save((prefs) => prefs.setBool(_kShowMessageEmbeds, next));
   }
 
   void toggleSendOnEnter() {

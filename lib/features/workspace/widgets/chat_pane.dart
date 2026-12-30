@@ -1611,6 +1611,11 @@ class _ChatPaneState extends State<ChatPane> {
                                                 )
                                                 .messageGroupSpacing
                                                 .toDouble(),
+                                            showMessageEmbeds: ref
+                                                .watch(
+                                                  settingsControllerProvider,
+                                                )
+                                                .showMessageEmbeds,
                                             quickReactionEmojis:
                                                 widget.quickReactionEmojis,
                                             isOwn:
@@ -2480,6 +2485,7 @@ class _MessageRow extends StatefulWidget {
     required this.grouped,
     required this.compact,
     required this.groupSpacing,
+    required this.showMessageEmbeds,
     required this.quickReactionEmojis,
     required this.isOwn,
     required this.isHighlighted,
@@ -2517,6 +2523,7 @@ class _MessageRow extends StatefulWidget {
   final bool grouped;
   final bool compact;
   final double groupSpacing;
+  final bool showMessageEmbeds;
   final List<String> quickReactionEmojis;
   final bool isOwn;
   final bool isHighlighted;
@@ -2924,21 +2931,23 @@ class _MessageRowState extends State<_MessageRow> {
                                     ),
                                 ],
                               ),
-                            for (final embed in msg.embeds)
-                              PikoEmbedCard(
-                                embed: embed,
-                                profiles: widget.state.profiles,
-                                channels: widget.state.allChannels,
-                                roles: serverRoles,
-                                emojisById: widget.state.emojisById,
-                                onLinkTap: widget.onLinkTap,
-                                onUserMentionTap: widget.onUserMentionTap,
-                                onChannelMentionTap: widget.onChannelMentionTap,
-                                onChannelMentionInfoTap:
-                                    widget.onChannelMentionInfoTap,
-                                onRoleMentionTap: widget.onRoleMentionTap,
-                                onSaveImage: widget.onSaveImage,
-                              ),
+                            if (widget.showMessageEmbeds)
+                              for (final embed in msg.embeds)
+                                PikoEmbedCard(
+                                  embed: embed,
+                                  profiles: widget.state.profiles,
+                                  channels: widget.state.allChannels,
+                                  roles: serverRoles,
+                                  emojisById: widget.state.emojisById,
+                                  onLinkTap: widget.onLinkTap,
+                                  onUserMentionTap: widget.onUserMentionTap,
+                                  onChannelMentionTap:
+                                      widget.onChannelMentionTap,
+                                  onChannelMentionInfoTap:
+                                      widget.onChannelMentionInfoTap,
+                                  onRoleMentionTap: widget.onRoleMentionTap,
+                                  onSaveImage: widget.onSaveImage,
+                                ),
                             if (msg.rawComponents.isNotEmpty ||
                                 msg.components.isNotEmpty)
                               PikoComponentsView(

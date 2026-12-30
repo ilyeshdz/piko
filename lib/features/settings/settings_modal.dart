@@ -1538,6 +1538,14 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                   onChanged: (_) => controller.toggleTypingIndicators(),
                 ),
               ),
+              PikoSettingTile(
+                title: 'Show rich previews in chat',
+                description: 'Show link and server embed cards. Turn this off to keep chat lighter and reduce image loading.',
+                trailing: PikoSwitch(
+                  value: settings.showMessageEmbeds,
+                  onChanged: (_) => controller.toggleShowMessageEmbeds(),
+                ),
+              ),
             ],
           ),
         ),

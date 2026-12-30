@@ -97,3 +97,7 @@ Piko already has settings tabs for **Profile, Account, Privacy, Appearance, Them
 
 Potential follow-ups based on the request: implement only when Piko's API and feature behavior support them. The strongest verified parity candidates are account data export, profile privacy controls (including comments, owned servers, streak, suggestions), read receipts, friend/DM/group reachability, blocked-user behavior, and account authorized-app visibility/revocation. Device-local candidates include Lite/media-preview rendering, streamer mode, visual motion/performance, and per-event notifications. Incoming polls, sensitive-content filtering, and a profile-wide audience selector were not found in the inspected settings and need API/behavior confirmation before treating them as parity work. The proposed “do not auto-render direct media links” control remains a plausible Piko-specific option even if Yepin has no matching control.
 
+## Piko follow-up implementation
+
+Piko now has a device-local **Show rich previews in chat** switch under Chat. It defaults on and persists locally. When off, chat still shows message text, attachments, polls, and invite cards; it suppresses message embed cards, including their remote preview images. This mirrors Yepin's Lite-mode tap-to-load direction while preserving a direct user choice. Direct image URLs written as plain message text are not independently rendered as images by Piko today, so this setting does not claim to control that behavior.
+

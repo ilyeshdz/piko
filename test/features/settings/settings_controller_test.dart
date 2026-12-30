@@ -25,6 +25,7 @@ void main() {
     expect(state.primaryColorHex, '#A855FF');
     expect(state.compactMode, isFalse);
     expect(state.showTypingIndicators, isTrue);
+    expect(state.showMessageEmbeds, isTrue);
     expect(state.sendOnEnter, isTrue);
     expect(state.micMuted, isFalse);
     expect(state.deafened, isFalse);
@@ -57,6 +58,7 @@ void main() {
     ctrl.toggleCompactMode();
     ctrl.toggleSendOnEnter();
     ctrl.toggleTypingIndicators();
+    ctrl.toggleShowMessageEmbeds();
     ctrl.toggleHetznerProxy();
     ctrl.toggleBinaryRealtime();
     ctrl.toggleDeveloperMode();
@@ -64,6 +66,7 @@ void main() {
     expect(state.compactMode, isTrue);
     expect(state.sendOnEnter, isFalse);
     expect(state.showTypingIndicators, isFalse);
+    expect(state.showMessageEmbeds, isFalse);
     expect(state.useHetznerProxy, isFalse);
     expect(state.useBinaryRealtime, isTrue);
     expect(state.developerMode, isTrue);
@@ -154,6 +157,7 @@ void main() {
       ctrl1.setThemePreset(PikoThemePreset.obsidian);
       ctrl1.toggleFavoriteChannel('ch-1');
       ctrl1.toggleCompactMode();
+      ctrl1.toggleShowMessageEmbeds();
       ctrl1.setFontFamily('Lato');
       ctrl1.setEmojiSet(PikoEmojiSet.system);
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -167,6 +171,7 @@ void main() {
       expect(restored.themePreset, PikoThemePreset.obsidian);
       expect(restored.favoriteChannelIds, <String>{'ch-1'});
       expect(restored.compactMode, isTrue);
+      expect(restored.showMessageEmbeds, isFalse);
       expect(restored.fontFamily, 'Lato');
       expect(restored.emojiSet, PikoEmojiSet.system);
     },
