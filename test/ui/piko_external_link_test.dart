@@ -38,7 +38,20 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('https://example.com/page'), findsOneWidget);
-    expect(find.text('Trust example.com links from now on'), findsOneWidget);
+    expect(
+      find.text('Trust example.com links from now on', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.byType(PikoExternalLinkTrustOption), findsOneWidget);
+    final urlDisplay = tester.widget<SelectableText>(
+      find.byType(SelectableText),
+    );
+    final urlSpans = (urlDisplay.textSpan as TextSpan).children!
+        .whereType<TextSpan>()
+        .toList();
+    expect(urlSpans[0].text, 'https://');
+    expect(urlSpans[1].text, 'example.com');
+    expect(urlSpans[1].style?.fontWeight, FontWeight.w600);
     expect(find.text('Go Back'), findsOneWidget);
     expect(find.text('Visit Site'), findsOneWidget);
 
