@@ -101,6 +101,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   final Map<String, YapinGif> _gifCategoryPreviews = <String, YapinGif>{};
   final Set<String> _collapsedSections = <String>{};
   late List<YapinEmoji> _emojiList;
+  late Map<String, YapinEmoji> _emojiById;
   List<_PickerSection>? _sectionsCache;
   MediaPickerTab? _sectionsCacheTab;
   List<YapinSticker> _stickers = const <YapinSticker>[];
@@ -125,6 +126,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   void initState() {
     super.initState();
     _emojiList = widget.emojis.values.toList(growable: false);
+    _emojiById = widget.emojis;
     _tab = widget.emojisOnly ? MediaPickerTab.emojis : widget.initialTab;
     _scrollController.addListener(_onScroll);
     _loadFavorites();
@@ -149,6 +151,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         oldWidget.emojis.length != widget.emojis.length;
     if (emojisChanged) {
       _emojiList = widget.emojis.values.toList(growable: false);
+      _emojiById = widget.emojis;
     }
     if (emojisChanged || !identical(oldWidget.servers, widget.servers)) {
       _invalidateSections();
@@ -880,6 +883,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               entry: _hoveredEntry,
               tab: _tab,
               emojis: _emojiList,
+              emojiById: _emojiById,
               servers: widget.servers,
             ),
           ],
@@ -1035,6 +1039,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                               tab: _tab,
                               favorite: _isFavorite(entry),
                               emojis: _emojiList,
+                              emojiById: _emojiById,
                               onPick: () => _pick(entry),
                               onToggleFavorite: () => _toggleFavorite(entry),
                               onHover: (hovered) => setState(
@@ -1123,6 +1128,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               tab: tab,
               favorite: _isFavorite(entry),
               emojis: _emojiList,
+              emojiById: _emojiById,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
               onHover: (hovered) =>
@@ -1161,6 +1167,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                   : MediaPickerTab.stickers,
               favorite: _isFavorite(entry),
               emojis: _emojiList,
+              emojiById: _emojiById,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
               onHover: (hovered) =>
@@ -1231,6 +1238,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               tab: MediaPickerTab.gifs,
               favorite: _isFavorite(entry),
               emojis: _emojiList,
+              emojiById: _emojiById,
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavorite(entry),
               onHover: (hovered) =>
@@ -1291,12 +1299,14 @@ class _PickerDetailsFooter extends StatelessWidget {
     required this.entry,
     required this.tab,
     required this.emojis,
+    required this.emojiById,
     required this.servers,
   });
 
   final _PickerEntry? entry;
   final MediaPickerTab tab;
   final List<YapinEmoji> emojis;
+  final Map<String, YapinEmoji> emojiById;
   final List<YapinServer> servers;
 
   @override
@@ -1314,7 +1324,12 @@ class _PickerDetailsFooter extends StatelessWidget {
     if (current != null && current.isEmoji) {
       icon = current.type == 'emoji'
           ? PikoFluentEmoji(value: current.value, size: 26)
-          : PikoEmojiDisplay(value: current.value, emojis: emojis, size: 26);
+          : PikoEmojiDisplay(
+              value: current.value,
+              emojis: emojis,
+              emojiById: emojiById,
+              size: 26,
+            );
     } else if (current?.imageUrl case final url?) {
       icon = PikoMediaImage(
         url: url,
@@ -1689,6 +1704,7 @@ class _PickerTile extends StatefulWidget {
     required this.tab,
     required this.favorite,
     required this.emojis,
+    required this.emojiById,
     required this.onPick,
     required this.onToggleFavorite,
     required this.onHover,
@@ -1698,6 +1714,7 @@ class _PickerTile extends StatefulWidget {
   final MediaPickerTab tab;
   final bool favorite;
   final List<YapinEmoji> emojis;
+  final Map<String, YapinEmoji> emojiById;
   final VoidCallback onPick;
   final VoidCallback onToggleFavorite;
   final ValueChanged<bool> onHover;
@@ -1730,6 +1747,7 @@ class _PickerTileState extends State<_PickerTile> {
       visual = PikoEmojiDisplay(
         value: entry.value,
         emojis: widget.emojis,
+        emojiById: widget.emojiById,
         size: emojiSize,
       );
     } else if (entry.imageUrl == null) {
@@ -1846,31 +1864,27 @@ class _PickerTileState extends State<_PickerTile> {
           Positioned(
             top: 0,
             right: 0,
-            child: PikoTooltip(
+            child: Semantics(
+              button: true,
               label: widget.favorite ? 'Remove favorite' : 'Add favorite',
-              direction: PikoTooltipDirection.bottom,
-              child: Semantics(
-                button: true,
-                label: widget.favorite ? 'Remove favorite' : 'Add favorite',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onToggleFavorite,
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: Container(
-                      padding: EdgeInsets.all(compactFavorite ? 1.5 : 3),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceElevated,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: colors.border),
-                      ),
-                      child: Icon(
-                        LucideIcons.star,
-                        size: compactFavorite ? 10 : 13,
-                        color: widget.favorite
-                            ? colors.accent
-                            : colors.textSecondary,
-                      ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onToggleFavorite,
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Container(
+                    padding: EdgeInsets.all(compactFavorite ? 1.5 : 3),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceElevated,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colors.border),
+                    ),
+                    child: Icon(
+                      LucideIcons.star,
+                      size: compactFavorite ? 10 : 13,
+                      color: widget.favorite
+                          ? colors.accent
+                          : colors.textSecondary,
                     ),
                   ),
                 ),

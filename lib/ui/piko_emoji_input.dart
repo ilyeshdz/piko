@@ -70,17 +70,21 @@ class PikoEmojiDisplay extends StatelessWidget {
     super.key,
     required this.value,
     this.emojis = const [],
+    this.emojiById = const {},
     this.size = 22,
   });
   final String value;
   final List<YapinEmoji> emojis;
+  final Map<String, YapinEmoji> emojiById;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final match = RegExp(r'^<a?:([^:]+):([^>]+)>$').firstMatch(value);
     if (match == null) return PikoFluentEmoji(value: value, size: size);
-    final emoji = emojis.where((item) => item.id == match.group(2)).firstOrNull;
+    final emoji =
+        emojiById[match.group(2)] ??
+        emojis.where((item) => item.id == match.group(2)).firstOrNull;
     final url = emoji == null
         ? null
         : YapinMediaUrlBuilder.resolve('emojis', emoji.path);
