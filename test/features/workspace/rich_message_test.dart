@@ -204,6 +204,17 @@ void main() {
 
     expect(find.text('@Alex'), findsOneWidget);
     expect(tester.widget<Text>(find.text('@Alex')).style?.fontSize, 14);
+    expect(
+      tester
+          .widgetList<MouseRegion>(
+            find.ancestor(
+              of: find.text('@Alex'),
+              matching: find.byType(MouseRegion),
+            ),
+          )
+          .any((region) => region.cursor == SystemMouseCursors.click),
+      isTrue,
+    );
     expect(find.text('#general'), findsOneWidget);
     expect(find.text('@Staff'), findsOneWidget);
     expect(find.text(':cat:'), findsOneWidget);

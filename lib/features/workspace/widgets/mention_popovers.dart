@@ -269,32 +269,16 @@ Future<void> showServerInfoPopover({
     builder: (dialogContext) {
       final localAnchor = pikoPopoverLocalPosition(dialogContext, anchor);
       final size = MediaQuery.of(dialogContext).size;
-      final width = math.min(430.0, math.max(0.0, size.width - 32.0));
       const margin = 16.0;
       const gap = 10.0;
-      final desiredHeight = math.min(240.0, math.max(0.0, size.height - 32));
+      final left = localAnchor.dx + gap;
+      final width = math.min(320.0, math.max(0.0, size.width - margin - left));
+      final desiredHeight = math.min(520.0, math.max(0.0, size.height - 32));
       final sideTop = (localAnchor.dy - desiredHeight / 2)
           .clamp(margin, math.max(margin, size.height - desiredHeight - margin))
           .toDouble();
-      final hasRoomOnRight =
-          localAnchor.dx + gap + width <= size.width - margin;
-      final hasRoomOnLeft = localAnchor.dx - gap - width >= margin;
-      final fallback = pikoPopoverRect(
-        anchor: Rect.fromLTWH(localAnchor.dx, localAnchor.dy, 1, 1),
-        viewport: size,
-        desired: Size(width, math.min(360.0, math.max(0.0, size.height - 32))),
-        margin: margin,
-        gap: gap,
-      );
-      final left = hasRoomOnRight
-          ? localAnchor.dx + gap
-          : hasRoomOnLeft
-          ? localAnchor.dx - gap - width
-          : fallback.left;
-      final top = hasRoomOnRight || hasRoomOnLeft ? sideTop : fallback.top;
-      final height = hasRoomOnRight || hasRoomOnLeft
-          ? desiredHeight
-          : fallback.height;
+      final top = sideTop;
+      final height = desiredHeight;
       final colors = dialogContext.pikoColors;
       final current = server;
       final iconUrl = current == null
