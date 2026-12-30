@@ -87,6 +87,12 @@ Never weaken or bypass this test to ship a feature faster.
 
 ## 3. Feature Creation & Stability Guidelines
 
+### Customization & Settings Discovery
+- For every new feature, decide whether its behavior, visibility, or resource use should be user-configurable. Consider accessibility, privacy, safety, notification, and performance needs; make a setting when a meaningful user preference exists, and record why when it does not.
+- Before implementing settings for a feature that mirrors Yepin, inspect the current Yepin web client settings and behavior when available. Document the observed label, choices, default, scope, and behavior; distinguish verified behavior from assumptions or unavailable account-only details.
+- Place settings in the existing settings section that best matches their purpose (profile/privacy, communication, notifications, chat/display, account, or connections). Avoid adding a setting only because it is technically possible; describe its effect clearly and choose a safe, predictable default.
+- Keep settings state persistent and typed through the established settings model/controller/repository flow. Ensure dependent feature behavior reads the setting, and cover defaults, changes, and disabled/enabled behavior in tests.
+
 ### State Management
 - Keep feature state immutable with `const` constructors, safe defaults, and `copyWith` (using a `_sentinel` object for nullable fields that need to be explicitly cleared, matching `WorkspaceState`).
 - Manage state and side effects through Riverpod `NotifierProvider`s. Avoid mutating global singletons or storing business state inside widgets.
