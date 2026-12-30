@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/models/emoji.dart';
 import '../../../core/models/media_picker.dart';
@@ -1766,7 +1768,6 @@ class _PickerTileState extends State<_PickerTile> {
     final isGif = entry.type == 'gif';
     final isSticker = entry.type == 'sticker';
     final isFavoriteTab = widget.tab == MediaPickerTab.favorites;
-    final compactFavorite = isEmoji && !isFavoriteTab;
     final emojiSize = isFavoriteTab ? 36.0 : 32.0;
     final stickerSize = isFavoriteTab ? 84.0 : 76.0;
 
@@ -1883,42 +1884,69 @@ class _PickerTileState extends State<_PickerTile> {
     final wrappedTile = Semantics(
       button: true,
       label: entry.label,
-      child: tile,
+      child: GestureDetector(
+        onSecondaryTapDown: (event) =>
+            _showContextMenu(context, event.globalPosition),
+        child: tile,
+      ),
     );
 
-    return Stack(
-      clipBehavior: Clip.none,
-      children: <Widget>[
-        Positioned.fill(child: wrappedTile),
-        if (_hovered || widget.favorite)
-          Positioned(
-            top: 0,
-            right: 0,
-            child: Semantics(
-              button: true,
-              label: widget.favorite ? 'Remove favorite' : 'Add favorite',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onToggleFavorite,
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Container(
-                    padding: EdgeInsets.all(compactFavorite ? 1.5 : 3),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceElevated,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: colors.border),
-                    ),
-                    child: Icon(
-                      LucideIcons.star,
-                      size: compactFavorite ? 10 : 13,
-                      color: widget.favorite
-                          ? colors.accent
-                          : colors.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
+    return wrappedTile;
+  }
+
+  void _showContextMenu(BuildContext context, Offset position) {
+    final entry = widget.entry;
+    final imageUrl = entry.imageUrl;
+    final isEmoji = entry.isEmoji;
+    final type = isEmoji
+        ? 'emoji'
+        : (entry.type == 'sticker' ? 'sticker' : 'GIF');
+    final browserUrl =
+        imageUrl ??
+        'https://emojipedia.org/${Uri.encodeComponent(entry.value)}';
+    showPikoPopoverMenu(
+      context: context,
+      position: position,
+      width: 246,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: widget.favorite
+              ? 'Unpin from emoji picker'
+              : 'Pin to emoji picker',
+          icon: LucideIcons.pin,
+          onTap: widget.onToggleFavorite,
+        ),
+        if (isEmoji && entry.type != 'emoji')
+          PikoMenuEntry(
+            label: 'Copy emoji ID',
+            icon: LucideIcons.copy,
+            onTap: () => Clipboard.setData(ClipboardData(text: entry.id)),
+          ),
+        if (imageUrl != null) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Copy $type URL',
+            icon: LucideIcons.link,
+            onTap: () => Clipboard.setData(ClipboardData(text: imageUrl)),
+          ),
+        ],
+        PikoMenuEntry(
+          label: 'Open $type in browser',
+          icon: LucideIcons.externalLink,
+          onTap: () => launchUrl(
+            Uri.parse(browserUrl),
+            mode: LaunchMode.externalApplication,
+          ),
+        ),
+        if (imageUrl != null)
+          PikoMenuEntry(
+            label: 'Reverse image search',
+            icon: LucideIcons.search,
+            onTap: () => launchUrl(
+              Uri.https('lens.google.com', '/uploadbyurl', <String, String>{
+                'url': imageUrl,
+              }),
+              mode: LaunchMode.externalApplication,
             ),
           ),
       ],
