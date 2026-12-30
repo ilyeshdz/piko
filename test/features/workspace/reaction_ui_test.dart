@@ -221,6 +221,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Member'), findsOneWidget);
       expect(find.byType(PikoAvatar), findsNWidgets(2));
+      final memberSuggestion = find.ancestor(
+        of: find.text('Member'),
+        matching: find.byType(InkWell),
+      );
+      expect(
+        tester.widget<InkWell>(memberSuggestion.first).mouseCursor,
+        SystemMouseCursors.click,
+      );
       await tester.tap(find.text('Member'));
       await tester.pumpAndSettle();
       var composerEditable = tester.widget<EditableText>(

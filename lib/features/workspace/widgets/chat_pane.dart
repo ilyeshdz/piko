@@ -2170,6 +2170,7 @@ class _UnreadBannerBar extends StatelessWidget {
           const Spacer(),
           InkWell(
             onTap: onMarkAsRead,
+            mouseCursor: SystemMouseCursors.click,
             borderRadius: BorderRadius.circular(4),
             child: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -3450,6 +3451,7 @@ class _MentionAutocompleteMenu extends StatelessWidget {
           for (var i = 0; i < choices.length; i++)
             InkWell(
               borderRadius: BorderRadius.circular(7),
+              mouseCursor: SystemMouseCursors.click,
               onTap: () => onPick(choices[i]),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -3550,6 +3552,7 @@ class _EmojiAutocompleteMenu extends StatelessWidget {
           for (var i = 0; i < emojis.length; i++)
             InkWell(
               borderRadius: BorderRadius.circular(7),
+              mouseCursor: SystemMouseCursors.click,
               onTap: () => onPick(emojis[i]),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
