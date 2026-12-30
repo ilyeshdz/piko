@@ -1,0 +1,664 @@
+{
+  "name": "Piko Profile Badges",
+  "version": "1.0.0",
+  "canvas": {
+    "width": 32,
+    "height": 32,
+    "content_width": 24,
+    "content_height": 24,
+    "padding": 4,
+    "background": "transparent",
+    "format": "RGBA PNG"
+  },
+  "count": 65,
+  "badges": [
+    {
+      "id": "bot",
+      "display_name": "Bot",
+      "description": "Owner-run bot account.",
+      "group": "Account & identity",
+      "family": "bot",
+      "file": "png/bot.png",
+      "source": "svg/bot.svg"
+    },
+    {
+      "id": "official_bot",
+      "display_name": "Yapin Bot",
+      "description": "Bot made and run by Yapin.",
+      "group": "Account & identity",
+      "family": "bot",
+      "file": "png/official_bot.png",
+      "source": "svg/official_bot.svg"
+    },
+    {
+      "id": "verified_bot",
+      "display_name": "Verified Bot",
+      "description": "Bot checked by Yapin.",
+      "group": "Account & identity",
+      "family": "bot",
+      "file": "png/verified_bot.png",
+      "source": "svg/verified_bot.svg"
+    },
+    {
+      "id": "bot_dev",
+      "display_name": "Bot Developer",
+      "description": "Develops bots.",
+      "group": "Account & identity",
+      "family": "bot",
+      "file": "png/bot_dev.png",
+      "source": "svg/bot_dev.svg"
+    },
+    {
+      "id": "developer",
+      "display_name": "Developer",
+      "description": "Works on Yapin.",
+      "group": "Account & identity",
+      "family": "developer",
+      "file": "png/developer.png",
+      "source": "svg/developer.svg"
+    },
+    {
+      "id": "verified",
+      "display_name": "Verified",
+      "description": "Verified profile identity.",
+      "group": "Account & identity",
+      "family": "verified",
+      "file": "png/verified.png",
+      "source": "svg/verified.svg"
+    },
+    {
+      "id": "partner",
+      "display_name": "Yapin Partner",
+      "description": "Owner of an active Yapin Partner server.",
+      "group": "Community & recognition",
+      "family": "partner",
+      "file": "png/partner.png",
+      "source": "svg/partner.svg"
+    },
+    {
+      "id": "early",
+      "display_name": "Early Bird",
+      "description": "Early Yapin member.",
+      "group": "Community & recognition",
+      "family": "early",
+      "file": "png/early.png",
+      "source": "svg/early.svg"
+    },
+    {
+      "id": "og",
+      "display_name": "OG",
+      "description": "One of Yapin’s first 1,000 members.",
+      "group": "Community & recognition",
+      "family": "og",
+      "file": "png/og.png",
+      "source": "svg/og.svg"
+    },
+    {
+      "id": "bug_hunter",
+      "display_name": "Bug Hunter",
+      "description": "Found and reported a real bug.",
+      "group": "Community & recognition",
+      "family": "bug",
+      "file": "png/bug_hunter.png",
+      "source": "svg/bug_hunter.svg"
+    },
+    {
+      "id": "community_helper",
+      "display_name": "Community Helper",
+      "description": "Helps people in the community.",
+      "group": "Community & recognition",
+      "family": "helper",
+      "file": "png/community_helper.png",
+      "source": "svg/community_helper.svg"
+    },
+    {
+      "id": "community_manager",
+      "display_name": "Community Manager",
+      "description": "Helps run the community.",
+      "group": "Community & recognition",
+      "family": "community-management",
+      "file": "png/community_manager.png",
+      "source": "svg/community_manager.svg"
+    },
+    {
+      "id": "lead_community_manager",
+      "display_name": "Lead Community Manager",
+      "description": "Leads the Community Managers.",
+      "group": "Community & recognition",
+      "family": "community-management",
+      "file": "png/lead_community_manager.png",
+      "source": "svg/lead_community_manager.svg"
+    },
+    {
+      "id": "artist",
+      "display_name": "Artist",
+      "description": "Creates decorations and profile effects.",
+      "group": "Community & recognition",
+      "family": "artist",
+      "file": "png/artist.png",
+      "source": "svg/artist.svg"
+    },
+    {
+      "id": "translator",
+      "display_name": "Translator",
+      "description": "Helped translate Yapin.",
+      "group": "Community & recognition",
+      "family": "translator",
+      "file": "png/translator.png",
+      "source": "svg/translator.svg"
+    },
+    {
+      "id": "event_winner",
+      "display_name": "Event Winner",
+      "description": "Won a Yapin community event.",
+      "group": "Community & recognition",
+      "family": "event",
+      "file": "png/event_winner.png",
+      "source": "svg/event_winner.svg"
+    },
+    {
+      "id": "staff",
+      "display_name": "Staff",
+      "description": "Member of the Yapin staff team.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/staff.png",
+      "source": "svg/staff.svg"
+    },
+    {
+      "id": "staff_t1",
+      "display_name": "1 Month on Staff",
+      "description": "Has been on staff for at least 1 month.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/staff_t1.png",
+      "source": "svg/staff_t1.svg"
+    },
+    {
+      "id": "staff_t3",
+      "display_name": "3 Months on Staff",
+      "description": "Has been on staff for at least 3 months.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/staff_t3.png",
+      "source": "svg/staff_t3.svg"
+    },
+    {
+      "id": "staff_t6",
+      "display_name": "6 Months on Staff",
+      "description": "Has been on staff for at least 6 months.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/staff_t6.png",
+      "source": "svg/staff_t6.svg"
+    },
+    {
+      "id": "staff_t12",
+      "display_name": "1 Year on Staff",
+      "description": "Has been on staff for at least 1 year.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/staff_t12.png",
+      "source": "svg/staff_t12.svg"
+    },
+    {
+      "id": "former_staff",
+      "display_name": "Former Staff",
+      "description": "Former member of the Yapin staff team.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/former_staff.png",
+      "source": "svg/former_staff.svg"
+    },
+    {
+      "id": "mod",
+      "display_name": "Moderator",
+      "description": "Moderates Yapin.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/mod.png",
+      "source": "svg/mod.svg"
+    },
+    {
+      "id": "head_mod",
+      "display_name": "Head Moderator",
+      "description": "Leads the moderation team.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/head_mod.png",
+      "source": "svg/head_mod.svg"
+    },
+    {
+      "id": "management",
+      "display_name": "Yapin Management",
+      "description": "Member of Yapin management.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/management.png",
+      "source": "svg/management.svg"
+    },
+    {
+      "id": "lead_manager",
+      "display_name": "Lead Manager",
+      "description": "Leads the management team.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/lead_manager.png",
+      "source": "svg/lead_manager.svg"
+    },
+    {
+      "id": "art_manager",
+      "display_name": "Art Manager",
+      "description": "Manages art and decoration work.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/art_manager.png",
+      "source": "svg/art_manager.svg"
+    },
+    {
+      "id": "dev_manager",
+      "display_name": "Dev Manager",
+      "description": "Manages development work.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/dev_manager.png",
+      "source": "svg/dev_manager.svg"
+    },
+    {
+      "id": "head_art_manager",
+      "display_name": "Head Art Manager",
+      "description": "Leads art management.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/head_art_manager.png",
+      "source": "svg/head_art_manager.svg"
+    },
+    {
+      "id": "lead_artist",
+      "display_name": "Lead Artist",
+      "description": "Leads artists.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/lead_artist.png",
+      "source": "svg/lead_artist.svg"
+    },
+    {
+      "id": "art_moderator",
+      "display_name": "Art Moderator",
+      "description": "Moderates art and decorations.",
+      "group": "Staff & moderation",
+      "family": "staff-shield",
+      "file": "png/art_moderator.png",
+      "source": "svg/art_moderator.svg"
+    },
+    {
+      "id": "creator_1",
+      "display_name": "Creator",
+      "description": "Creator program member.",
+      "group": "Creator program",
+      "family": "creator",
+      "file": "png/creator_1.png",
+      "source": "svg/creator_1.svg",
+      "tier": 1
+    },
+    {
+      "id": "creator_2",
+      "display_name": "Pro Creator",
+      "description": "Pro tier in the creator program.",
+      "group": "Creator program",
+      "family": "creator",
+      "file": "png/creator_2.png",
+      "source": "svg/creator_2.svg",
+      "tier": 2
+    },
+    {
+      "id": "creator_3",
+      "display_name": "Elite Creator",
+      "description": "Elite tier in the creator program.",
+      "group": "Creator program",
+      "family": "creator",
+      "file": "png/creator_3.png",
+      "source": "svg/creator_3.svg",
+      "tier": 3
+    },
+    {
+      "id": "plus_bronze",
+      "display_name": "Bronze",
+      "description": "1–2 months of Yapin Plus.",
+      "group": "Yapin Plus tenure",
+      "family": "plus",
+      "file": "png/plus_bronze.png",
+      "source": "svg/plus_bronze.svg",
+      "tier": "bronze"
+    },
+    {
+      "id": "plus_silver",
+      "display_name": "Silver",
+      "description": "3–5 months of Yapin Plus.",
+      "group": "Yapin Plus tenure",
+      "family": "plus",
+      "file": "png/plus_silver.png",
+      "source": "svg/plus_silver.svg",
+      "tier": "silver"
+    },
+    {
+      "id": "plus_gold",
+      "display_name": "Gold",
+      "description": "6–11 months of Yapin Plus.",
+      "group": "Yapin Plus tenure",
+      "family": "plus",
+      "file": "png/plus_gold.png",
+      "source": "svg/plus_gold.svg",
+      "tier": "gold"
+    },
+    {
+      "id": "plus_frost",
+      "display_name": "Frost",
+      "description": "12–23 months of Yapin Plus.",
+      "group": "Yapin Plus tenure",
+      "family": "plus",
+      "file": "png/plus_frost.png",
+      "source": "svg/plus_frost.svg",
+      "tier": "frost"
+    },
+    {
+      "id": "plus_ruby",
+      "display_name": "Ruby",
+      "description": "24–35 months of Yapin Plus.",
+      "group": "Yapin Plus tenure",
+      "family": "plus",
+      "file": "png/plus_ruby.png",
+      "source": "svg/plus_ruby.svg",
+      "tier": "ruby"
+    },
+    {
+      "id": "plus_emerald",
+      "display_name": "Emerald",
+      "description": "36–59 months of Yapin Plus.",
+      "group": "Yapin Plus tenure",
+      "family": "plus",
+      "file": "png/plus_emerald.png",
+      "source": "svg/plus_emerald.svg",
+      "tier": "emerald"
+    },
+    {
+      "id": "plus_amethyst",
+      "display_name": "Amethyst",
+      "description": "60+ months of Yapin Plus.",
+      "group": "Yapin Plus tenure",
+      "family": "plus",
+      "file": "png/plus_amethyst.png",
+      "source": "svg/plus_amethyst.svg",
+      "tier": "amethyst"
+    },
+    {
+      "id": "gifter_1",
+      "display_name": "Gifter",
+      "description": "Gifted Plus.",
+      "group": "Yapin Plus gifters",
+      "family": "plus-gift",
+      "file": "png/gifter_1.png",
+      "source": "svg/gifter_1.svg",
+      "tier": 1
+    },
+    {
+      "id": "gifter_2",
+      "display_name": "Big Gifter",
+      "description": "Gifted Plus 10+ times.",
+      "group": "Yapin Plus gifters",
+      "family": "plus-gift",
+      "file": "png/gifter_2.png",
+      "source": "svg/gifter_2.svg",
+      "tier": 2
+    },
+    {
+      "id": "gifter_3",
+      "display_name": "Super Gifter",
+      "description": "Gifted Plus 25+ times.",
+      "group": "Yapin Plus gifters",
+      "family": "plus-gift",
+      "file": "png/gifter_3.png",
+      "source": "svg/gifter_3.svg",
+      "tier": 3
+    },
+    {
+      "id": "gifter_4",
+      "display_name": "Legendary Gifter",
+      "description": "Gifted Plus 50+ times.",
+      "group": "Yapin Plus gifters",
+      "family": "plus-gift",
+      "file": "png/gifter_4.png",
+      "source": "svg/gifter_4.svg",
+      "tier": 4
+    },
+    {
+      "id": "streak_7",
+      "display_name": "7-day Streak",
+      "description": "Chatted 7 days in a row.",
+      "group": "Chat streak",
+      "family": "streak-flame",
+      "file": "png/streak_7.png",
+      "source": "svg/streak_7.svg",
+      "tier": 7
+    },
+    {
+      "id": "streak_14",
+      "display_name": "14-day Streak",
+      "description": "Chatted 14 days in a row.",
+      "group": "Chat streak",
+      "family": "streak-flame",
+      "file": "png/streak_14.png",
+      "source": "svg/streak_14.svg",
+      "tier": 14
+    },
+    {
+      "id": "streak_30",
+      "display_name": "30-day Streak",
+      "description": "Chatted 30 days in a row.",
+      "group": "Chat streak",
+      "family": "streak-flame",
+      "file": "png/streak_30.png",
+      "source": "svg/streak_30.svg",
+      "tier": 30
+    },
+    {
+      "id": "streak_90",
+      "display_name": "90-day Streak",
+      "description": "Chatted 90 days in a row.",
+      "group": "Chat streak",
+      "family": "streak-flame",
+      "file": "png/streak_90.png",
+      "source": "svg/streak_90.svg",
+      "tier": 90
+    },
+    {
+      "id": "streak_180",
+      "display_name": "180-day Streak",
+      "description": "Chatted 180 days in a row.",
+      "group": "Chat streak",
+      "family": "streak-flame",
+      "file": "png/streak_180.png",
+      "source": "svg/streak_180.svg",
+      "tier": 180
+    },
+    {
+      "id": "streak_365",
+      "display_name": "365-day Streak",
+      "description": "Chatted every day for a year.",
+      "group": "Chat streak",
+      "family": "streak-flame",
+      "file": "png/streak_365.png",
+      "source": "svg/streak_365.svg",
+      "tier": 365
+    },
+    {
+      "id": "advent_2026",
+      "display_name": "Advent 2026",
+      "description": "Opened the Advent calendar through door 24.",
+      "group": "Advent & seasonal events",
+      "family": "advent",
+      "file": "png/advent_2026.png",
+      "source": "svg/advent_2026.svg"
+    },
+    {
+      "id": "advent_complete",
+      "display_name": "Advent Completionist",
+      "description": "Opened every Advent door in 2026.",
+      "group": "Advent & seasonal events",
+      "family": "advent",
+      "file": "png/advent_complete.png",
+      "source": "svg/advent_complete.svg"
+    },
+    {
+      "id": "santa_2026",
+      "display_name": "Santa 2026, Tier 1",
+      "description": "Gifted someone during Gifting Season 2026.",
+      "group": "Advent & seasonal events",
+      "family": "santa-gift",
+      "file": "png/santa_2026.png",
+      "source": "svg/santa_2026.svg",
+      "tier": 1
+    },
+    {
+      "id": "santa_2026_2",
+      "display_name": "Santa 2026, Tier 2",
+      "description": "Gave 5+ gifts during Gifting Season 2026.",
+      "group": "Advent & seasonal events",
+      "family": "santa-gift",
+      "file": "png/santa_2026_2.png",
+      "source": "svg/santa_2026_2.svg",
+      "tier": 2
+    },
+    {
+      "id": "santa_2026_3",
+      "display_name": "Santa 2026, Tier 3",
+      "description": "Gave 10+ gifts during Gifting Season 2026.",
+      "group": "Advent & seasonal events",
+      "family": "santa-gift",
+      "file": "png/santa_2026_3.png",
+      "source": "svg/santa_2026_3.svg",
+      "tier": 3
+    },
+    {
+      "id": "santa_2026_4",
+      "display_name": "Santa 2026, Tier 4",
+      "description": "Gave 25+ gifts during Gifting Season 2026.",
+      "group": "Advent & seasonal events",
+      "family": "santa-gift",
+      "file": "png/santa_2026_4.png",
+      "source": "svg/santa_2026_4.svg",
+      "tier": 4
+    },
+    {
+      "id": "level_bronze",
+      "display_name": "Bronze",
+      "description": "Account levels 1–4.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_bronze.png",
+      "source": "svg/level_bronze.svg",
+      "tier": 1
+    },
+    {
+      "id": "level_silver",
+      "display_name": "Silver",
+      "description": "Account levels 5–9.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_silver.png",
+      "source": "svg/level_silver.svg",
+      "tier": 2
+    },
+    {
+      "id": "level_gold",
+      "display_name": "Gold",
+      "description": "Account levels 10–14.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_gold.png",
+      "source": "svg/level_gold.svg",
+      "tier": 3
+    },
+    {
+      "id": "level_neon",
+      "display_name": "Neon",
+      "description": "Account levels 15–19.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_neon.png",
+      "source": "svg/level_neon.svg",
+      "tier": 4
+    },
+    {
+      "id": "level_aurora",
+      "display_name": "Aurora",
+      "description": "Account levels 20–24.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_aurora.png",
+      "source": "svg/level_aurora.svg",
+      "tier": 5
+    },
+    {
+      "id": "level_prismatic",
+      "display_name": "Prismatic",
+      "description": "Account levels 25–29.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_prismatic.png",
+      "source": "svg/level_prismatic.svg",
+      "tier": 6
+    },
+    {
+      "id": "level_cosmic",
+      "display_name": "Cosmic",
+      "description": "Account levels 30–39.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_cosmic.png",
+      "source": "svg/level_cosmic.svg",
+      "tier": 7
+    },
+    {
+      "id": "level_legend",
+      "display_name": "Legend",
+      "description": "Account level 40+.",
+      "group": "Account level evolution",
+      "family": "account-level",
+      "file": "png/level_legend.png",
+      "source": "svg/level_legend.svg",
+      "tier": 8
+    }
+  ],
+  "validation": {
+    "individual_pngs": 65,
+    "all_rgba_32x32": true,
+    "all_alpha_bounds": [
+      4,
+      4,
+      28,
+      28
+    ],
+    "all_padding_transparent": true,
+    "exact_alpha_silhouette_match_families": [
+      "bot",
+      "community-management",
+      "staff-shield",
+      "creator",
+      "plus",
+      "plus-gift",
+      "streak-flame",
+      "advent",
+      "santa-gift",
+      "account-level"
+    ],
+    "preview_sizes_px": [
+      16,
+      24
+    ],
+    "preview_themes": [
+      "dark",
+      "light"
+    ]
+  }
+}

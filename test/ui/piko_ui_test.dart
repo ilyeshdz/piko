@@ -341,7 +341,7 @@ void main() {
     addTearDown(mouse.removePointer);
     await mouse.moveTo(tester.getCenter(find.byType(PikoProfileBadgeChip)));
     await tester.pump();
-    expect(find.text('Yapin team role • Appointed staff.'), findsOneWidget);
+    expect(find.text('Yapin staff member.'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -370,11 +370,75 @@ void main() {
       find.byType(PikoProfileBadgeChip),
     );
     expect(chip.label, 'Bot Developer');
-    expect(chip.assetPath, 'assets/badges/bot_developer.png');
+    expect(chip.assetPath, 'assets/badges/bot_dev.png');
     expect(
       tester.getSize(find.byType(PikoProfileBadgeChip)),
       const Size(24, 24),
     );
+  });
+
+  testWidgets('loads supplied artwork for Yapin badge IDs', (tester) async {
+    const profile = YapinProfile(
+      id: 'user-2',
+      username: 'badge-check',
+      badges: <String>[
+        'bot',
+        'official_bot',
+        'verified_bot',
+        'bot_dev',
+        'developer',
+        'verified',
+        'partner',
+        'early',
+        'og',
+        'bug_hunter',
+        'community_helper',
+        'community_manager',
+        'lead_community_manager',
+        'artist',
+        'translator',
+        'event_winner',
+        'staff',
+        'staff_t1',
+        'staff_t3',
+        'staff_t6',
+        'staff_t12',
+        'former_staff',
+        'mod',
+        'head_mod',
+        'management',
+        'lead_manager',
+        'art_manager',
+        'dev_manager',
+        'head_art_manager',
+        'lead_artist',
+        'art_moderator',
+        'creator_1',
+        'creator_2',
+        'creator_3',
+        'gifter_1',
+        'gifter_2',
+        'gifter_3',
+        'gifter_4',
+        'streak_7',
+        'streak_14',
+        'streak_30',
+        'streak_90',
+        'streak_180',
+        'streak_365',
+        'advent_2026',
+        'advent_complete',
+        'santa_2026',
+        'santa_2026_2',
+        'santa_2026_3',
+        'santa_2026_4',
+      ],
+    );
+    await tester.pumpWidget(_wrap(PikoProfileBadgeStrip(profile: profile)));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(PikoProfileBadgeChip), findsNWidgets(50));
   });
 
   testWidgets(
