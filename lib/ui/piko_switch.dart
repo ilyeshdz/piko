@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
@@ -158,7 +160,92 @@ class PikoSettingTile extends StatelessWidget {
   }
 }
 
-class PikoSettingsSection extends StatelessWidget {
+class PikoSettingsSectionTarget {
+  const PikoSettingsSectionTarget({
+    required this.id,
+    required this.title,
+    required this.context,
+  });
+
+  final String id;
+  final String title;
+  final BuildContext context;
+}
+
+/// Collects visible settings sections so a settings sidebar can build its
+/// section tree from the widgets that are actually rendered.
+class PikoSettingsSectionRegistry extends ChangeNotifier {
+  final Map<Object, (String, BuildContext)> _sections =
+      <Object, (String, BuildContext)>{};
+  bool _notificationScheduled = false;
+  bool _disposed = false;
+
+  List<PikoSettingsSectionTarget> get targets {
+    final occurrences = <String, int>{};
+    return <PikoSettingsSectionTarget>[
+      for (final (title, context) in _sections.values)
+        () {
+          final base = title
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+              .replaceAll(RegExp(r'^-|-$'), '');
+          final key = base.isEmpty ? 'section' : base;
+          final occurrence = (occurrences[key] ?? 0) + 1;
+          occurrences[key] = occurrence;
+          return PikoSettingsSectionTarget(
+            id: '$key-$occurrence',
+            title: title,
+            context: context,
+          );
+        }(),
+    ];
+  }
+
+  void register(Object token, String title, BuildContext context) {
+    _sections[token] = (title, context);
+    _scheduleNotification();
+  }
+
+  void unregister(Object token) {
+    if (_sections.remove(token) != null) _scheduleNotification();
+  }
+
+  void _scheduleNotification() {
+    if (_notificationScheduled || _disposed) return;
+    _notificationScheduled = true;
+    scheduleMicrotask(() {
+      _notificationScheduled = false;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _sections.clear();
+    super.dispose();
+  }
+}
+
+class PikoSettingsSectionScope
+    extends InheritedNotifier<PikoSettingsSectionRegistry> {
+  const PikoSettingsSectionScope({
+    super.key,
+    required this.registry,
+    required super.child,
+  }) : super(notifier: registry);
+
+  final PikoSettingsSectionRegistry registry;
+
+  static PikoSettingsSectionRegistry? maybeOf(BuildContext context) {
+    final widget = context
+        .getElementForInheritedWidgetOfExactType<PikoSettingsSectionScope>()
+        ?.widget;
+    return widget is PikoSettingsSectionScope ? widget.registry : null;
+  }
+}
+
+class PikoSettingsSection extends StatefulWidget {
   const PikoSettingsSection({
     super.key,
     required this.title,
@@ -171,6 +258,38 @@ class PikoSettingsSection extends StatelessWidget {
   final Widget child;
 
   @override
+  State<PikoSettingsSection> createState() => _PikoSettingsSectionState();
+}
+
+class _PikoSettingsSectionState extends State<PikoSettingsSection> {
+  final Object _token = Object();
+  PikoSettingsSectionRegistry? _registry;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextRegistry = PikoSettingsSectionScope.maybeOf(context);
+    if (identical(nextRegistry, _registry)) return;
+    _registry?.unregister(_token);
+    _registry = nextRegistry;
+    _registry?.register(_token, widget.title, context);
+  }
+
+  @override
+  void didUpdateWidget(covariant PikoSettingsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.title != widget.title) {
+      _registry?.register(_token, widget.title, context);
+    }
+  }
+
+  @override
+  void dispose() {
+    _registry?.unregister(_token);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     return Column(
@@ -179,7 +298,7 @@ class PikoSettingsSection extends StatelessWidget {
         Divider(height: 1, thickness: 1, color: colors.border),
         const SizedBox(height: 14),
         Text(
-          title,
+          widget.title,
           style: TextStyle(
             color: colors.textPrimary,
             fontSize: 18,
@@ -187,10 +306,10 @@ class PikoSettingsSection extends StatelessWidget {
             letterSpacing: -0.25,
           ),
         ),
-        if (description != null) ...<Widget>[
+        if (widget.description != null) ...<Widget>[
           const SizedBox(height: 5),
           Text(
-            description!,
+            widget.description!,
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: 13,
@@ -199,7 +318,7 @@ class PikoSettingsSection extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 14),
-        child,
+        widget.child,
       ],
     );
   }

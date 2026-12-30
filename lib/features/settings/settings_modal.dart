@@ -97,6 +97,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   String? _saveError;
   bool _confirmThemeReset = false;
   final GlobalKey _themeEditorAnchor = GlobalKey();
+  final PikoSettingsSectionRegistry _sectionRegistry =
+      PikoSettingsSectionRegistry();
+  String? _activeSectionId;
   PikoCacheStats? _cacheStats;
   late String _avatarDecoDraft;
   late String _profileEffectDraft;
@@ -154,7 +157,28 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _accentHexController.dispose();
     _accentHex2Controller.dispose();
     _keybindCaptureFocus.dispose();
+    _sectionRegistry.dispose();
     super.dispose();
+  }
+
+  void _selectTab(SettingsTab tab) {
+    if (_activeTab == tab) return;
+    setState(() {
+      _activeTab = tab;
+      _activeSectionId = null;
+    });
+  }
+
+  void _jumpToSettingsSection(PikoSettingsSectionTarget target) {
+    setState(() => _activeSectionId = target.id);
+    unawaited(
+      Scrollable.ensureVisible(
+        target.context,
+        alignment: 0.02,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeInOutCubic,
+      ),
+    );
   }
 
   Future<void> _saveProfile() async {
@@ -542,7 +566,31 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                         ],
                         if (appTabs.isNotEmpty) ...<Widget>[
                           _SidebarGroupLabel('App settings'),
-                          for (final tab in appTabs) _navRow(tab),
+                          AnimatedBuilder(
+                            animation: _sectionRegistry,
+                            builder: (context, _) {
+                              final sections = _sectionRegistry.targets;
+                              return Column(
+                                children: [
+                                  for (final tab in appTabs) ...[
+                                    _navRow(
+                                      tab,
+                                      expanded:
+                                          _activeTab == tab &&
+                                          sections.isNotEmpty,
+                                    ),
+                                    if (_activeTab == tab &&
+                                        sections.isNotEmpty)
+                                      _SettingsSectionTree(
+                                        targets: sections,
+                                        selectedId: _activeSectionId,
+                                        onTap: _jumpToSettingsSection,
+                                      ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
                         ],
                       ],
                     ),
@@ -583,8 +631,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                             items: SettingsTab.values,
                             value: _activeTab,
                             labelBuilder: (tab) => tab.label,
-                            onChanged: (tab) =>
-                                setState(() => _activeTab = tab),
+                            onChanged: _selectTab,
                           ),
                         )
                       else
@@ -616,7 +663,10 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                       Expanded(
                         child: SingleChildScrollView(
                           padding: EdgeInsets.all(compact ? 12 : 24),
-                          child: _buildTabBody(context, profile),
+                          child: PikoSettingsSectionScope(
+                            registry: _sectionRegistry,
+                            child: _buildTabBody(context, profile),
+                          ),
                         ),
                       ),
                       if (_activeTab == SettingsTab.profile &&
@@ -637,11 +687,12 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     );
   }
 
-  Widget _navRow(SettingsTab tab) {
+  Widget _navRow(SettingsTab tab, {bool expanded = false}) {
     return _SettingsNavRow(
       tab: tab,
       selected: _activeTab == tab,
-      onTap: () => setState(() => _activeTab = tab),
+      expanded: expanded,
+      onTap: () => _selectTab(tab),
     );
   }
 
@@ -1824,11 +1875,13 @@ class _SettingsNavRow extends StatefulWidget {
     required this.tab,
     required this.selected,
     required this.onTap,
+    this.expanded = false,
   });
 
   final SettingsTab tab;
   final bool selected;
   final VoidCallback onTap;
+  final bool expanded;
 
   @override
   State<_SettingsNavRow> createState() => _SettingsNavRowState();
@@ -1880,7 +1933,110 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
                     ),
                   ),
                 ),
+                if (widget.expanded)
+                  Icon(LucideIcons.chevronDown, size: 15, color: fg),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSectionTree extends StatelessWidget {
+  const _SettingsSectionTree({
+    required this.targets,
+    required this.selectedId,
+    required this.onTap,
+  });
+
+  final List<PikoSettingsSectionTarget> targets;
+  final String? selectedId;
+  final ValueChanged<PikoSettingsSectionTarget> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Padding(
+      padding: const EdgeInsets.only(left: 20, right: 0, top: 2, bottom: 6),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: colors.borderStrong)),
+        ),
+        padding: const EdgeInsets.only(left: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final target in targets)
+              _SettingsSectionTreeItem(
+                title: target.title,
+                selected: target.id == selectedId,
+                onTap: () => onTap(target),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSectionTreeItem extends StatefulWidget {
+  const _SettingsSectionTreeItem({
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_SettingsSectionTreeItem> createState() =>
+      _SettingsSectionTreeItemState();
+}
+
+class _SettingsSectionTreeItemState extends State<_SettingsSectionTreeItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final highlighted = widget.selected || _hovered;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Semantics(
+            button: true,
+            selected: widget.selected,
+            label: widget.title,
+            child: AnimatedContainer(
+              duration: PikoMotion.fast,
+              curve: PikoMotion.curve,
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: highlighted ? colors.activeItemBg : Colors.transparent,
+                borderRadius: BorderRadius.circular(PikoRadii.xs),
+              ),
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: highlighted ? colors.textPrimary : colors.textMuted,
+                  fontSize: 12.5,
+                  fontWeight: widget.selected
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                ),
+              ),
             ),
           ),
         ),

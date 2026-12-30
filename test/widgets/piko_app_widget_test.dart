@@ -230,6 +230,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Profile preview'), findsOneWidget);
 
+      // The settings tree is generated from the currently rendered sections.
+      await tester.tap(find.text('Themes').first);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Theme'), findsOneWidget);
+      expect(find.bySemanticsLabel('Your themes'), findsOneWidget);
+      expect(find.bySemanticsLabel('Colors and fonts'), findsOneWidget);
+      expect(find.bySemanticsLabel('Share and back up'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Colors and fonts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit your profile'));
+      await tester.pumpAndSettle();
+
       final nameplateRow = find.ancestor(
         of: find.text('Nameplate'),
         matching: find.byType(PikoSettingTile),
@@ -317,9 +329,9 @@ void main() {
       // Themes have their own settings section, separate from Appearance.
       await tester.tap(find.text('Themes'));
       await tester.pumpAndSettle();
-      expect(find.text('Your themes'), findsOneWidget);
+      expect(find.text('Your themes'), findsNWidgets(2));
       expect(find.text('Theme'), findsWidgets);
-      expect(find.text('Colors and fonts'), findsOneWidget);
+      expect(find.text('Colors and fonts'), findsNWidgets(2));
       expect(find.text('Typography'), findsOneWidget);
       expect(find.text('Surfaces'), findsOneWidget);
       expect(find.text('Theme name'), findsOneWidget);

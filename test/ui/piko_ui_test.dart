@@ -67,6 +67,36 @@ void main() {
     expect(find.text('Manage your custom themes.'), findsOneWidget);
   });
 
+  testWidgets('PikoSettingsSectionRegistry follows rendered section widgets', (
+    tester,
+  ) async {
+    final registry = PikoSettingsSectionRegistry();
+    addTearDown(registry.dispose);
+
+    await tester.pumpWidget(
+      _wrap(
+        PikoSettingsSectionScope(
+          registry: registry,
+          child: const Column(
+            children: [
+              PikoSettingsSection(title: 'Base theme', child: Text('Palette')),
+              PikoSettingsSection(
+                title: 'Colors and fonts',
+                child: Text('Editor'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(registry.targets.map((target) => target.title), [
+      'Base theme',
+      'Colors and fonts',
+    ]);
+  });
+
   testWidgets('PikoButton sizes keep a compact but consistent hit area', (
     tester,
   ) async {
