@@ -67,6 +67,28 @@ void main() {
     expect(find.text('Manage your custom themes.'), findsOneWidget);
   });
 
+  testWidgets('PikoColorField keeps alpha values when editing theme colors', (
+    tester,
+  ) async {
+    String? selected;
+    await tester.pumpWidget(
+      _wrap(
+        PikoColorField(
+          label: 'Soft accent',
+          value: '#80112233',
+          allowAlpha: true,
+          onChanged: (value) => selected = value,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('#80112233'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use color'));
+    await tester.pumpAndSettle();
+    expect(selected, '#80112233');
+  });
+
   testWidgets('unsaved changes bar stays inside its local modal layout', (
     tester,
   ) async {

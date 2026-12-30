@@ -27,10 +27,7 @@ class _CustomThemeEditorInlineState extends State<CustomThemeEditorInline> {
     text: widget.theme.name,
   );
   late final TextEditingController _search = TextEditingController();
-  late final Map<String, TextEditingController> _colorInputs =
-      <String, TextEditingController>{};
   final Set<String> _expandedGroups = <String>{};
-  String? _invalidToken;
 
   static const Map<String, String> _labels = <String, String>{
     'titlebarBg': 'Window title bar',
@@ -93,30 +90,11 @@ class _CustomThemeEditorInlineState extends State<CustomThemeEditorInline> {
   ];
 
   @override
-  void initState() {
-    super.initState();
-    _syncColorInputs();
-  }
-
-  @override
   void didUpdateWidget(covariant CustomThemeEditorInline oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.theme.id != widget.theme.id) {
       _theme = widget.theme;
       _name.text = widget.theme.name;
-      _syncColorInputs();
-    }
-  }
-
-  void _syncColorInputs() {
-    final base = PikoColors.forPreset(_theme.basePreset);
-    for (final token in PikoColors.editableColorTokens) {
-      final value = _theme.colors[token] ?? _rgbHex(base.colorHex(token));
-      final input = _colorInputs.putIfAbsent(
-        token,
-        () => TextEditingController(),
-      );
-      input.text = value;
     }
   }
 
@@ -124,9 +102,6 @@ class _CustomThemeEditorInlineState extends State<CustomThemeEditorInline> {
   void dispose() {
     _name.dispose();
     _search.dispose();
-    for (final input in _colorInputs.values) {
-      input.dispose();
-    }
     super.dispose();
   }
 
@@ -139,12 +114,10 @@ class _CustomThemeEditorInlineState extends State<CustomThemeEditorInline> {
   void _setColor(String token, String value) {
     final normalized = value.trim().toUpperCase();
     if (!RegExp(r'^#(?:[0-9A-F]{6}|[0-9A-F]{8})$').hasMatch(normalized)) {
-      setState(() => _invalidToken = token);
       return;
     }
     final nextColors = Map<String, String>.of(_theme.colors)
       ..[token] = normalized;
-    if (_invalidToken == token) _invalidToken = null;
     _publish(_theme.copyWith(colors: Map.unmodifiable(nextColors)));
   }
 
@@ -253,48 +226,14 @@ class _CustomThemeEditorInlineState extends State<CustomThemeEditorInline> {
           .contains(query);
 
   Widget _buildColorInput(String token, PikoColors colors) {
-    final value = _colorInputs[token]!;
-    final currentColor = colors.colorHex(token);
-    final hex = value.text;
-    final valid = RegExp(r'^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$').hasMatch(hex);
-    final preview = valid ? _parseColor(hex) : null;
-    final themeColors = context.pikoColors;
+    final value = _theme.colors[token] ?? _rgbHex(colors.colorHex(token));
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: PikoInput(
-                  label: _labels[token] ?? token,
-                  controller: value,
-                  hintText: _rgbHex(currentColor),
-                  onChanged: (next) => _setColor(token, next),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: preview ?? themeColors.composerBg,
-                  borderRadius: BorderRadius.circular(PikoRadii.md),
-                  border: Border.all(color: themeColors.borderStrong),
-                ),
-              ),
-            ],
-          ),
-          if (_invalidToken == token)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Enter a six or eight digit hex color.',
-                style: TextStyle(color: themeColors.danger, fontSize: 11),
-              ),
-            ),
-        ],
+      child: PikoColorField(
+        label: _labels[token] ?? token,
+        value: value,
+        allowAlpha: true,
+        onChanged: (next) => _setColor(token, next),
       ),
     );
   }
@@ -433,15 +372,6 @@ class _ThemePreview extends StatelessWidget {
 }
 
 String _rgbHex(String value) {
-  final clean = value.replaceFirst('#', '');
-  return '#${clean.length == 8 ? clean.substring(2) : clean}';
-}
-
-Color? _parseColor(String value) {
-  final clean = value.replaceFirst('#', '');
-  if (!RegExp(r'^(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$').hasMatch(clean)) {
-    return null;
-  }
-  final parsed = int.parse(clean, radix: 16);
-  return Color(clean.length == 6 ? 0xFF000000 | parsed : parsed);
+  final clean = value.trim().replaceFirst('#', '');
+  return '#${clean.toUpperCase()}';
 }

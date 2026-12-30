@@ -18,6 +18,7 @@ class PikoColorField extends StatelessWidget {
     required this.onChanged,
     this.swatches = const [],
     this.allowDefault = false,
+    this.allowAlpha = false,
   });
 
   final String label;
@@ -25,6 +26,7 @@ class PikoColorField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final List<String> swatches;
   final bool allowDefault;
+  final bool allowAlpha;
 
   @override
   Widget build(BuildContext context) => PikoSettingsField(
@@ -54,6 +56,7 @@ class PikoColorField extends StatelessWidget {
                 label: label,
                 initial: value,
                 allowDefault: allowDefault,
+                allowAlpha: allowAlpha,
               ),
             );
             if (!context.mounted || chosen == null) return;
@@ -65,25 +68,37 @@ class PikoColorField extends StatelessWidget {
   );
 }
 
-Color? _parseRgb(String text) {
+Color? _parseRgb(String text, {bool allowAlpha = false}) {
   final clean = text.trim().replaceFirst(RegExp(r'^#'), '');
-  if (!RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(clean)) return null;
-  return Color(0xFF000000 | int.parse(clean, radix: 16));
+  if (RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(clean)) {
+    return Color(0xFF000000 | int.parse(clean, radix: 16));
+  }
+  if (allowAlpha && RegExp(r'^[a-fA-F0-9]{8}$').hasMatch(clean)) {
+    return Color(int.parse(clean, radix: 16));
+  }
+  return null;
 }
 
-String _rgbHex(Color color) =>
-    '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+String _rgbHex(Color color, {bool allowAlpha = false}) {
+  final argb = color.toARGB32();
+  final value = allowAlpha && (argb >> 24) != 0xFF
+      ? argb.toRadixString(16).padLeft(8, '0')
+      : (argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0');
+  return '#${value.toUpperCase()}';
+}
 
 class _ColorDialog extends StatefulWidget {
   const _ColorDialog({
     required this.label,
     required this.initial,
     required this.allowDefault,
+    required this.allowAlpha,
   });
 
   final String label;
   final String initial;
   final bool allowDefault;
+  final bool allowAlpha;
 
   @override
   State<_ColorDialog> createState() => _ColorDialogState();
@@ -101,7 +116,7 @@ class _ColorDialogState extends State<_ColorDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final value = _parseRgb(_hex.text);
+    final value = _parseRgb(_hex.text, allowAlpha: widget.allowAlpha);
     return PikoDialog(
       title: widget.label,
       scrollable: true,
@@ -111,9 +126,10 @@ class _ColorDialogState extends State<_ColorDialog> {
           children: [
             ColorPicker(
               pickerColor: value ?? colors.accent,
-              onColorChanged: (color) =>
-                  setState(() => _hex.text = _rgbHex(color)),
-              enableAlpha: false,
+              onColorChanged: (color) => setState(
+                () => _hex.text = _rgbHex(color, allowAlpha: widget.allowAlpha),
+              ),
+              enableAlpha: widget.allowAlpha,
               labelTypes: const [],
               portraitOnly: true,
               colorPickerWidth: constraints.maxWidth.clamp(0, 340).toDouble(),
@@ -123,12 +139,16 @@ class _ColorDialogState extends State<_ColorDialog> {
             PikoInput(
               label: 'Hex color',
               controller: _hex,
-              hintText: PikoColors.defaultAccentHex,
+              hintText: widget.allowAlpha
+                  ? '#AARRGGBB'
+                  : PikoColors.defaultAccentHex,
               onChanged: (_) => setState(() {}),
             ),
             if (value == null && _hex.text.isNotEmpty)
               Text(
-                'Enter six hex digits.',
+                widget.allowAlpha
+                    ? 'Enter six or eight hex digits.'
+                    : 'Enter six hex digits.',
                 style: TextStyle(color: colors.danger),
               ),
           ],
@@ -150,7 +170,10 @@ class _ColorDialogState extends State<_ColorDialog> {
           label: 'Use color',
           onPressed: value == null
               ? null
-              : () => Navigator.pop(context, _rgbHex(value)),
+              : () => Navigator.pop(
+                  context,
+                  _rgbHex(value, allowAlpha: widget.allowAlpha),
+                ),
         ),
       ],
     );
