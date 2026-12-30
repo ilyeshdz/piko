@@ -686,6 +686,15 @@ class _ChatPaneState extends State<ChatPane> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
+    if (event.logicalKey == LogicalKeyboardKey.backspace &&
+        _deleteAtomicComposerToken(backward: true)) {
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.delete &&
+        _deleteAtomicComposerToken(backward: false)) {
+      return KeyEventResult.handled;
+    }
+
     if (_isSlashMenuVisible) {
       final filtered = _filteredSlashCommands;
       if (event.logicalKey == LogicalKeyboardKey.escape) {
@@ -810,6 +819,32 @@ class _ChatPaneState extends State<ChatPane> {
       }
     }
     return KeyEventResult.ignored;
+  }
+
+  bool _deleteAtomicComposerToken({required bool backward}) {
+    final value = _composerController.value;
+    if (!value.selection.isCollapsed) return false;
+    final caret = value.selection.extentOffset;
+    if (caret < 0 || caret > value.text.length) return false;
+
+    final match = backward
+        ? _ComposerTextController.atomicTokenBefore.firstMatch(
+            value.text.substring(0, caret),
+          )
+        : _ComposerTextController.atomicTokenAfter.firstMatch(
+            value.text.substring(caret),
+          );
+    if (match == null) return false;
+    final start = backward ? match.start : caret;
+    final end = backward ? caret : caret + match.end;
+    final nextText = value.text.replaceRange(start, end, '');
+    _composerController.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start),
+      composing: TextRange.empty,
+    );
+    _onComposerChanged(nextText);
+    return true;
   }
 
   bool _handleMediaShortcut(KeyEvent event) {
@@ -3262,6 +3297,20 @@ class _ComposerTextController extends TextEditingController {
     r'|(@everyone\b|@here\b)',
     caseSensitive: false,
   );
+  static const String _atomicTokenPattern =
+      r'<a?:[A-Za-z0-9_-]+:[0-9a-fA-F-]{36}>'
+      r'|<sticker:[0-9a-fA-F-]{36}>'
+      r'|<@!?[0-9a-fA-F-]{36}>'
+      r'|<#([0-9a-fA-F-]{36})>'
+      r'|<@&[0-9a-fA-F-]{36}>';
+  static final RegExp atomicTokenBefore = RegExp(
+    '($_atomicTokenPattern) ?\$',
+    caseSensitive: false,
+  );
+  static final RegExp atomicTokenAfter = RegExp(
+    '^($_atomicTokenPattern) ?',
+    caseSensitive: false,
+  );
 
   @override
   TextSpan buildTextSpan({
@@ -3305,31 +3354,50 @@ class _ComposerTextController extends TextEditingController {
         final display = label == null
             ? raw
             : _fitMentionLabel(label, raw.length);
-        final hasResolvedLabel = label != null && display != raw;
-        final trailingGap = hasResolvedLabel && display.length < raw.length
-            ? ' '
-            : '';
-        final hiddenPaddingLength =
-            raw.length - display.length - trailingGap.length;
-        children.add(
-          TextSpan(
-            text: '$display$trailingGap',
-            style: style?.copyWith(
-              color: colors.accent,
-              backgroundColor: colors.accent.withValues(alpha: 0.14),
-              fontWeight: FontWeight.w600,
+        final isGlobalMention = raw == '@everyone' || raw == '@here';
+        if ((label != null && display != raw) || isGlobalMention) {
+          children.add(
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: colors.accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(PikoRadii.xs),
+                ),
+                child: Text(
+                  display,
+                  style: style?.copyWith(
+                    color: colors.accent,
+                    backgroundColor: null,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ),
-          ),
-        );
-        if (hiddenPaddingLength > 0) {
+          );
+          final hiddenPaddingLength = raw.length - 1;
+          if (hiddenPaddingLength > 0) {
+            children.add(
+              TextSpan(
+                text: List<String>.filled(hiddenPaddingLength, '\u200B').join(),
+                style: style?.copyWith(
+                  color: colors.chatBg,
+                  backgroundColor: colors.chatBg,
+                  letterSpacing: 0,
+                ),
+              ),
+            );
+          }
+        } else {
           children.add(
             TextSpan(
-              text: List<String>.filled(hiddenPaddingLength, '\u200B').join(),
               style: style?.copyWith(
-                color: colors.chatBg,
-                backgroundColor: colors.chatBg,
-                letterSpacing: 0,
+                color: colors.accent,
+                backgroundColor: colors.accent.withValues(alpha: 0.14),
+                fontWeight: FontWeight.w600,
               ),
+              text: raw,
             ),
           );
         }

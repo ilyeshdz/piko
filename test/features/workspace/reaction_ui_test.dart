@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -216,7 +217,7 @@ void main() {
         of: composerInput,
         matching: find.byType(TextField),
       );
-      await tester.enterText(composerTextField, '@al');
+      await tester.enterText(composerTextField, 'x @al');
       await tester.pumpAndSettle();
       expect(find.text('Member'), findsOneWidget);
       expect(find.byType(PikoAvatar), findsNWidgets(2));
@@ -227,7 +228,7 @@ void main() {
       );
       expect(
         composerEditable.controller.text,
-        '<@22222222-2222-4222-8222-222222222222> ',
+        'x <@22222222-2222-4222-8222-222222222222> ',
       );
       var composerSpan = composerEditable.controller.buildTextSpan(
         context: tester.element(
@@ -239,16 +240,18 @@ void main() {
         style: composerEditable.style,
         withComposing: false,
       );
-      expect(composerSpan.toPlainText(), startsWith('@Alexandra'));
       expect(
         composerSpan.toPlainText().length,
         composerEditable.controller.text.length,
       );
-      final userLabelSpan = composerSpan.children!
-          .whereType<TextSpan>()
-          .firstWhere((span) => span.text?.contains('@Alexandra') ?? false);
-      expect(userLabelSpan.text, '@Alexandra ');
-      expect(userLabelSpan.style?.backgroundColor, isNotNull);
+      final userChip = composerSpan.children!.whereType<WidgetSpan>().single;
+      expect((userChip.child as Container).decoration, isA<BoxDecoration>());
+      expect(((userChip.child as Container).child as Text).data, '@Alexandra');
+      expect(find.text('@Alexandra'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(composerEditable.controller.text, 'x ');
 
       await tester.enterText(composerTextField, '#ge');
       await tester.pumpAndSettle();
@@ -272,11 +275,13 @@ void main() {
         composerEditable.controller.text,
         '<#33333333-3333-4333-8333-333333333333> ',
       );
-      expect(composerSpan.toPlainText(), startsWith('#general'));
+      expect(find.text('#general'), findsOneWidget);
       expect(
         composerSpan.toPlainText().length,
         composerEditable.controller.text.length,
       );
+      final channelChip = composerSpan.children!.whereType<WidgetSpan>().single;
+      expect(((channelChip.child as Container).child as Text).data, '#general');
 
       // Opening the reaction picker exposes the super toggle and commits on pick.
       await mouse.moveTo(tester.getCenter(normalPill));
