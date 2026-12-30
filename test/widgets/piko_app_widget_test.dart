@@ -314,16 +314,25 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
 
-      // Switch to Appearance tab and select Obsidian
-      await tester.tap(find.text('Appearance'));
+      // Themes have their own settings section, separate from Appearance.
+      await tester.tap(find.text('Themes'));
       await tester.pumpAndSettle();
-      expect(find.text('Custom themes'), findsOneWidget);
+      expect(find.text('Your themes'), findsOneWidget);
+      expect(find.text('Base theme'), findsOneWidget);
+      expect(find.text('Colors and fonts'), findsOneWidget);
+      expect(find.text('Typography'), findsOneWidget);
+      expect(find.text('Surfaces'), findsOneWidget);
+      expect(find.text('Theme name'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
       await tester.tap(find.text('Obsidian'));
       await tester.pumpAndSettle();
       expect(
         container.read(settingsControllerProvider).themePreset.name,
         'obsidian',
       );
+      await tester.tap(find.text('Appearance'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your themes'), findsNothing);
       await tester.tap(find.text('Updates').first);
       await tester.pumpAndSettle();
       expect(find.text('Custom themes'), findsNothing);

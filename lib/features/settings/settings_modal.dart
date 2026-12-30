@@ -28,6 +28,7 @@ enum SettingsTab {
   account('Account', LucideIcons.shield),
   privacy('Privacy', LucideIcons.eye),
   appearance('Appearance', LucideIcons.brush),
+  themes('Themes', LucideIcons.palette),
   chat('Chat', LucideIcons.messageCircle),
   accessibility('Accessibility', LucideIcons.accessibility),
   keybinds('Keybinds', LucideIcons.keyboard),
@@ -249,10 +250,19 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   void _updateProfileDraft(VoidCallback update) => setState(update);
 
-  Future<void> _editCustomTheme({PikoCustomTheme? theme}) async {
-    final result = await showCustomThemeEditor(context, initial: theme);
-    if (!mounted || result == null) return;
-    ref.read(settingsControllerProvider.notifier).saveCustomTheme(result);
+  void _createCustomTheme() {
+    final settings = ref.read(settingsControllerProvider);
+    ref
+        .read(settingsControllerProvider.notifier)
+        .saveCustomTheme(
+          PikoCustomTheme(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            name: 'My theme',
+            basePreset: settings.themePreset,
+            colors: <String, String>{'accent': settings.primaryColorHex},
+            fontFamily: settings.fontFamily,
+          ),
+        );
   }
 
   Future<void> _importCustomTheme() async {
@@ -344,6 +354,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     final appTabs =
         <SettingsTab>[
               SettingsTab.appearance,
+              SettingsTab.themes,
               SettingsTab.chat,
               SettingsTab.accessibility,
               SettingsTab.keybinds,
@@ -554,6 +565,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.profile => _buildProfileTab(context, profile),
       SettingsTab.account => _buildAccountTab(context, profile),
       SettingsTab.privacy => _buildPrivacyTab(context),
+      SettingsTab.themes => _buildThemesTab(context),
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
       SettingsTab.accessibility => _buildAccessibilityTab(context),
@@ -561,6 +573,199 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.updates => _buildUpdatesTab(context),
       SettingsTab.advanced => _buildAdvancedTab(context),
     };
+  }
+
+  Widget _buildThemesTab(BuildContext context) {
+    final settings = ref.watch(settingsControllerProvider);
+    final controller = ref.read(settingsControllerProvider.notifier);
+    final colors = context.pikoColors;
+    final activeTheme = settings.customThemes
+        .where((theme) => theme.id == settings.activeCustomThemeId)
+        .firstOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PikoSettingsSection(
+          title: 'Base theme',
+          description: 'Choose the palette that custom themes build on.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 14,
+                runSpacing: 12,
+                children: [
+                  for (final preset in PikoThemePreset.values)
+                    _BaseThemeSwatch(
+                      preset: preset,
+                      selected:
+                          activeTheme == null && settings.themePreset == preset,
+                      onTap: () => controller.setThemePreset(preset),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                activeTheme == null
+                    ? 'This palette is used across Piko.'
+                    : 'Your themes can use this palette as their base.',
+                style: TextStyle(color: colors.textSecondary, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        PikoSettingsSection(
+          title: 'Your themes',
+          description: 'Themes you create or import are saved on this device.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  PikoButton(
+                    label: 'Create theme',
+                    icon: LucideIcons.plus,
+                    onPressed: _createCustomTheme,
+                  ),
+                  PikoButton(
+                    label: 'Import .design',
+                    icon: LucideIcons.folderOpen,
+                    variant: PikoButtonVariant.secondary,
+                    onPressed: _importCustomTheme,
+                  ),
+                ],
+              ),
+              if (settings.customThemes.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 18),
+                  child: Text(
+                    'No themes saved yet. Create a theme or import a .design file to get started.',
+                    style: TextStyle(color: colors.textSecondary, height: 1.4),
+                  ),
+                )
+              else ...[
+                const SizedBox(height: 14),
+                for (final theme in settings.customThemes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: settings.activeCustomThemeId == theme.id
+                            ? colors.activeItemBg
+                            : colors.surfaceElevated,
+                        border: Border.all(
+                          color: settings.activeCustomThemeId == theme.id
+                              ? colors.accent
+                              : colors.border,
+                        ),
+                        borderRadius: BorderRadius.circular(PikoRadii.md),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: PikoColors.forPreset(theme.basePreset)
+                                  .withHexValues(theme.colors)
+                                  .accent,
+                              borderRadius: BorderRadius.circular(PikoRadii.sm),
+                            ),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  theme.name,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  theme.basePreset.label,
+                                  style: TextStyle(
+                                    color: colors.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          PikoButton(
+                            label: settings.activeCustomThemeId == theme.id
+                                ? 'Active'
+                                : 'Use theme',
+                            size: PikoButtonSize.sm,
+                            variant: settings.activeCustomThemeId == theme.id
+                                ? PikoButtonVariant.secondary
+                                : PikoButtonVariant.primary,
+                            onPressed: settings.activeCustomThemeId == theme.id
+                                ? null
+                                : () =>
+                                      controller.activateCustomTheme(theme.id),
+                          ),
+                          const SizedBox(width: 5),
+                          PikoIconButton(
+                            icon: LucideIcons.download,
+                            tooltip: 'Export .design',
+                            onPressed: () => _exportCustomTheme(theme),
+                          ),
+                          PikoIconButton(
+                            icon: LucideIcons.trash2,
+                            tooltip: 'Delete theme',
+                            danger: true,
+                            onPressed: () =>
+                                controller.removeCustomTheme(theme.id),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: CustomThemeEditorInline(
+            key: ValueKey(
+              activeTheme?.id ?? 'base-${settings.themePreset.name}',
+            ),
+            theme:
+                activeTheme ??
+                PikoCustomTheme(
+                  id: 'base-${settings.themePreset.name}',
+                  name: '${settings.themePreset.label} base theme',
+                  basePreset: settings.themePreset,
+                  colors: <String, String>{'accent': settings.primaryColorHex},
+                  fontFamily: settings.fontFamily,
+                ),
+            onChanged: controller.saveCustomTheme,
+          ),
+        ),
+        const SizedBox(height: 16),
+        PikoSettingTile(
+          title: 'Higher text contrast',
+          description: 'Strengthen text colors across the selected theme.',
+          trailing: PikoSwitch(
+            value: settings.highContrast,
+            onChanged: (_) => controller.toggleHighContrast(),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildAccountTab(BuildContext context, YapinProfile? profile) {
@@ -772,14 +977,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ),
         ),
         PikoSettingTile(
-          title: 'Higher text contrast',
-          description: 'Use stronger text colors across the app.',
-          trailing: PikoSwitch(
-            value: settings.highContrast,
-            onChanged: (_) => controller.toggleHighContrast(),
-          ),
-        ),
-        PikoSettingTile(
           title: 'Reduce motion',
           description: 'Reduce animated effects.',
           trailing: PikoSwitch(
@@ -797,177 +994,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        PikoSettingsSection(
-          title: 'Theme',
-          child: Row(
-            children: <Widget>[
-              for (final preset in PikoThemePreset.values) ...<Widget>[
-                Expanded(
-                  child: _ThemeCard(
-                    preset: preset,
-                    selected: settings.themePreset == preset,
-                    onTap: () => ref
-                        .read(settingsControllerProvider.notifier)
-                        .setThemePreset(preset),
-                  ),
-                ),
-                if (preset != PikoThemePreset.values.last)
-                  const SizedBox(width: 12),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        PikoSettingsSection(
-          title: 'Custom themes',
-          description: 'Build a palette, preview it live, then import or export it as a .design file.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  PikoButton(
-                    label: 'Create theme',
-                    icon: LucideIcons.plus,
-                    onPressed: () => _editCustomTheme(),
-                  ),
-                  PikoButton(
-                    label: 'Import .design',
-                    icon: LucideIcons.folderOpen,
-                    variant: PikoButtonVariant.secondary,
-                    onPressed: _importCustomTheme,
-                  ),
-                ],
-              ),
-              if (settings.customThemes.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    'Your saved themes will appear here.',
-                    style: TextStyle(color: colors.textMuted),
-                  ),
-                )
-              else ...[
-                const SizedBox(height: 12),
-                for (final theme in settings.customThemes)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: settings.activeCustomThemeId == theme.id
-                            ? colors.activeItemBg
-                            : colors.surfaceElevated,
-                        border: Border.all(
-                          color: settings.activeCustomThemeId == theme.id
-                              ? colors.accent
-                              : colors.border,
-                        ),
-                        borderRadius: BorderRadius.circular(PikoRadii.md),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: PikoColors.forPreset(theme.basePreset)
-                                  .withHexValues(theme.colors)
-                                  .accent,
-                              borderRadius: BorderRadius.circular(PikoRadii.sm),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  theme.name,
-                                  style: TextStyle(
-                                    color: colors.textPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  theme.basePreset.label,
-                                  style: TextStyle(
-                                    color: colors.textMuted,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          PikoButton(
-                            label: settings.activeCustomThemeId == theme.id
-                                ? 'Active'
-                                : 'Use',
-                            size: PikoButtonSize.sm,
-                            variant: settings.activeCustomThemeId == theme.id
-                                ? PikoButtonVariant.secondary
-                                : PikoButtonVariant.primary,
-                            onPressed: settings.activeCustomThemeId == theme.id
-                                ? null
-                                : () => ref
-                                      .read(settingsControllerProvider.notifier)
-                                      .activateCustomTheme(theme.id),
-                          ),
-                          const SizedBox(width: 6),
-                          PikoIconButton(
-                            icon: LucideIcons.pencil,
-                            tooltip: 'Edit theme',
-                            onPressed: () => _editCustomTheme(theme: theme),
-                          ),
-                          PikoIconButton(
-                            icon: LucideIcons.download,
-                            tooltip: 'Export .design',
-                            onPressed: () => _exportCustomTheme(theme),
-                          ),
-                          PikoIconButton(
-                            icon: LucideIcons.trash2,
-                            tooltip: 'Delete theme',
-                            onPressed: () => ref
-                                .read(settingsControllerProvider.notifier)
-                                .removeCustomTheme(theme.id),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        PikoColorField(
-          label: 'Primary color',
-          value: settings.primaryColorHex,
-          swatches: _accentSwatches,
-          onChanged: ref
-              .read(settingsControllerProvider.notifier)
-              .setPrimaryColor,
-        ),
-        const SizedBox(height: 12),
-        PikoSettingsField(
-          label: 'Interface font',
-          child: PikoDropdown<String>(
-            value: settings.fontFamily,
-            items: const <String>['Default', 'Arial', 'Georgia', 'Courier New'],
-            labelBuilder: (font) => font,
-            onChanged: ref
-                .read(settingsControllerProvider.notifier)
-                .setFontFamily,
-          ),
-        ),
-        const SizedBox(height: 22),
-        Divider(color: colors.border),
-        const SizedBox(height: 10),
         PikoSettingTile(
           title: 'Compact message mode',
           description: 'Reduce vertical spacing between messages to fit more history on screen.',
@@ -976,17 +1002,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             onChanged: (_) => ref
                 .read(settingsControllerProvider.notifier)
                 .toggleCompactMode(),
-          ),
-        ),
-        PikoSettingTile(
-          title: 'Higher text contrast',
-          description:
-              'Use stronger text colors across the app for easier reading.',
-          trailing: PikoSwitch(
-            value: settings.highContrast,
-            onChanged: (_) => ref
-                .read(settingsControllerProvider.notifier)
-                .toggleHighContrast(),
           ),
         ),
         const SizedBox(height: 16),
@@ -1718,8 +1733,8 @@ class _SidebarGroupLabel extends StatelessWidget {
   }
 }
 
-class _ThemeCard extends StatefulWidget {
-  const _ThemeCard({
+class _BaseThemeSwatch extends StatelessWidget {
+  const _BaseThemeSwatch({
     required this.preset,
     required this.selected,
     required this.onTap,
@@ -1730,104 +1745,75 @@ class _ThemeCard extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_ThemeCard> createState() => _ThemeCardState();
-}
-
-class _ThemeCardState extends State<_ThemeCard> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final activeColors = context.pikoColors;
-    final palette = PikoColors.forPreset(widget.preset);
-
+    final colors = context.pikoColors;
+    final palette = PikoColors.forPreset(preset);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: _hovered
-                ? activeColors.hoverBg
-                : activeColors.surfaceElevated,
-            borderRadius: BorderRadius.circular(PikoRadii.lg),
-            border: Border.all(
-              color: widget.selected
-                  ? activeColors.accent
-                  : (_hovered
-                        ? activeColors.borderStrong
-                        : activeColors.border),
-              width: widget.selected ? 1.8 : 1,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Container(
-                height: 48,
-                decoration: BoxDecoration(
-                  color: palette.chatBg,
-                  borderRadius: BorderRadius.circular(PikoRadii.sm),
-                  border: Border.all(color: palette.borderStrong),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Container(width: 14, color: palette.railBg),
-                    Container(width: 28, color: palette.sidebarBg),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: <Widget>[
-                            Container(
-                              height: 5,
-                              width: 34,
-                              decoration: BoxDecoration(
-                                color: palette.accent,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Container(
-                              height: 4,
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                color: palette.textMuted.withValues(
-                                  alpha: 0.45,
-                                ),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ],
+        onTap: onTap,
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: '${preset.label} theme',
+          child: SizedBox(
+            width: 78,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    AnimatedContainer(
+                      duration: PikoMotion.fast,
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        color: palette.chatBg,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: selected
+                              ? colors.accent
+                              : palette.borderStrong,
+                          width: selected ? 3 : 2,
                         ),
                       ),
                     ),
+                    if (selected)
+                      Positioned(
+                        right: -1,
+                        top: -1,
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: colors.accent,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: colors.chatBg, width: 2),
+                          ),
+                          child: Icon(
+                            LucideIcons.check,
+                            size: 12,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                widget.preset.label,
-                style: TextStyle(
-                  color: activeColors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                const SizedBox(height: 8),
+                Text(
+                  preset.label,
+                  style: TextStyle(
+                    color: selected ? colors.textPrimary : colors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                widget.preset.description,
-                style: TextStyle(color: activeColors.textMuted, fontSize: 11),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

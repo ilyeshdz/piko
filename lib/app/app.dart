@@ -122,7 +122,7 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
           primaryColor:
               parseHexColor(settings.primaryColorHex) ??
               PikoColors.defaultAccent,
-          fontFamily: settings.fontFamily,
+          fontFamily: customTheme?.fontFamily ?? settings.fontFamily,
           highContrast: settings.highContrast,
           customColors: customTheme?.colors ?? const <String, String>{},
         ),
