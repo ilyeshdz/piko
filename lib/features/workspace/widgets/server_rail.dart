@@ -534,8 +534,8 @@ class _FolderTile extends StatelessWidget {
                   ),
                   if (totalUnread > 0)
                     Positioned(
-                      right: -3,
-                      bottom: -2,
+                      right: 0,
+                      bottom: 0,
                       child: IgnorePointer(
                         child: PikoUnreadBadge(count: totalUnread),
                       ),
@@ -708,8 +708,8 @@ class _RailTileState extends State<_RailTile> {
                 ),
                 if (showUnread)
                   Positioned(
-                    right: -5,
-                    bottom: -3,
+                    right: 2,
+                    bottom: 0,
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
