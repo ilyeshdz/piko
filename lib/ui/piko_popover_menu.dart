@@ -333,6 +333,53 @@ Offset pikoPopoverLocalPosition(BuildContext context, Offset globalPosition) {
   return globalPosition;
 }
 
+/// Converts a global rectangle to the root overlay's coordinate space.
+Rect pikoPopoverLocalRect(BuildContext context, Rect globalRect) {
+  final topLeft = pikoPopoverLocalPosition(context, globalRect.topLeft);
+  final bottomRight = pikoPopoverLocalPosition(context, globalRect.bottomRight);
+  return Rect.fromPoints(topLeft, bottomRight);
+}
+
+/// Computes a viewport-safe rectangle for a floating panel anchored to
+/// [anchor] in overlay coordinates.
+///
+/// The panel opens below the anchor when there is enough room, otherwise it
+/// flips above. If neither side fits the desired height it uses the side with
+/// more room. Horizontally it centers on the anchor and clamps to [margin].
+Rect pikoPopoverRect({
+  required Rect anchor,
+  required Size viewport,
+  required Size desired,
+  double margin = 12,
+  double gap = 8,
+}) {
+  final safeWidth = math.max(0.0, viewport.width - margin * 2);
+  final safeHeight = math.max(0.0, viewport.height - margin * 2);
+  final width = math.min(desired.width, safeWidth);
+  final height = math.min(desired.height, safeHeight);
+
+  final belowSpace = viewport.height - margin - (anchor.bottom + gap);
+  final aboveSpace = anchor.top - gap - margin;
+  final belowFits = belowSpace >= height;
+  final aboveFits = aboveSpace >= height;
+  double top;
+  if (belowFits || (!aboveFits && belowSpace >= aboveSpace)) {
+    top = anchor.bottom + gap;
+    top = math.min(top, viewport.height - margin - height);
+  } else {
+    top = anchor.top - gap - height;
+    top = math.max(top, margin);
+  }
+  top = top.clamp(margin, viewport.height - margin - height).toDouble();
+
+  final maxLeft = math.max(margin, viewport.width - margin - width);
+  final left = (anchor.center.dx - width / 2)
+      .clamp(math.min(margin, maxLeft), maxLeft)
+      .toDouble();
+
+  return Rect.fromLTWH(left, top, width, height);
+}
+
 /// Shows a dismissible floating menu anchored to a screen [position].
 Future<void> showPikoPopoverMenu({
   required BuildContext context,

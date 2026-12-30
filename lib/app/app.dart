@@ -130,15 +130,18 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
                 constraints.maxWidth / zoom,
                 constraints.maxHeight / zoom,
               );
-              return Transform.scale(
-                scale: zoom,
+              // Keep the transform inside the overflow box so hit testing
+              // still reaches content laid out beyond the unscaled viewport
+              // when zoomed below 100%.
+              return OverflowBox(
                 alignment: Alignment.topLeft,
-                child: OverflowBox(
+                minWidth: size.width,
+                maxWidth: size.width,
+                minHeight: size.height,
+                maxHeight: size.height,
+                child: Transform.scale(
+                  scale: zoom,
                   alignment: Alignment.topLeft,
-                  minWidth: size.width,
-                  maxWidth: size.width,
-                  minHeight: size.height,
-                  maxHeight: size.height,
                   child: MediaQuery(
                     data: MediaQuery.of(context).copyWith(size: size),
                     child: child!,
