@@ -18,6 +18,58 @@ Widget _wrap(Widget child, {PikoThemePreset preset = PikoThemePreset.oled}) {
 }
 
 void main() {
+  testWidgets('PikoRadioGroup matches the descriptive radio choice pattern', (
+    tester,
+  ) async {
+    var selected = 'all';
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => PikoRadioGroup<String>(
+            heading: 'Who can see your full profile',
+            label: 'Profile audience',
+            value: selected,
+            options: const <PikoRadioOption<String>>[
+              PikoRadioOption(
+                value: 'all',
+                title: 'Friends and all communities',
+                description: 'Your full profile is visible to friends and to anyone in your communities',
+              ),
+              PikoRadioOption(
+                value: 'small',
+                title: 'Friends and small communities only',
+                description: 'Your full profile is visible to friends and members of your communities with 200 or fewer members',
+              ),
+              PikoRadioOption(
+                value: 'friends',
+                title: 'Friends only',
+                description:
+                    'Your full profile is only visible to your friends',
+              ),
+            ],
+            onChanged: (value) => setState(() => selected = value),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Who can see your full profile'), findsOneWidget);
+    expect(find.text('Friends and all communities'), findsOneWidget);
+    expect(
+      find.text('Your full profile is only visible to your friends'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widgetList<Semantics>(find.byType(Semantics))
+          .any((node) => node.properties.checked == true),
+      isTrue,
+    );
+    await tester.tap(find.text('Friends only'));
+    await tester.pumpAndSettle();
+    expect(selected, 'friends');
+  });
+
   testWidgets('PikoButton handles variants, loading, and disabled states', (
     tester,
   ) async {

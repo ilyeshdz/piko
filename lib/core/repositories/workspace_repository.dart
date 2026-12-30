@@ -12,6 +12,7 @@ import '../models/emoji.dart';
 import '../models/message.dart';
 import '../models/media_picker.dart';
 import '../models/profile.dart';
+import '../models/yapin_privacy_settings.dart';
 import '../models/server.dart';
 import '../models/server_event.dart';
 import '../models/server_onboarding.dart';
@@ -268,6 +269,8 @@ abstract class WorkspaceRepository {
   });
   Future<YapinMutuals> fetchMutuals(String otherUserId);
   Future<void> setUserBlocked(String userId, {required bool blocked});
+  Future<YapinPrivacySettings> fetchPrivacySettings();
+  Future<void> updatePrivacySettings(YapinPrivacySettings settings);
   Future<String> uploadMediaAsset({
     required String bucket,
     required String localPath,
@@ -1968,6 +1971,154 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<YapinPrivacySettings> fetchPrivacySettings() async {
+    final profileRaw = await httpClient.restGet(
+      'profiles',
+      queryParameters: <String, dynamic>{
+        'select': 'dms_from,friends_from,group_adds',
+        'id': 'eq.$currentUserId',
+        'limit': 1,
+      },
+    );
+    final profile =
+        profileRaw is List && profileRaw.isNotEmpty && profileRaw.first is Map
+        ? Map<String, dynamic>.from(profileRaw.first as Map)
+        : const <String, dynamic>{};
+
+    final commentRaw = await httpClient.rpc('my_profile_comment_settings');
+    final comment = commentRaw is Map
+        ? Map<String, dynamic>.from(commentRaw)
+        : const <String, dynamic>{};
+    final receiptRaw = await httpClient.restGet(
+      'read_receipts_off',
+      queryParameters: <String, dynamic>{
+        'select': 'user_id',
+        'user_id': 'eq.$currentUserId',
+        'limit': 1,
+      },
+    );
+    final suggestionsRaw = await httpClient.restGet(
+      'match_settings',
+      queryParameters: <String, dynamic>{
+        'select': 'suggest_me',
+        'user_id': 'eq.$currentUserId',
+        'limit': 1,
+      },
+    );
+    final suggestions =
+        suggestionsRaw is List &&
+            suggestionsRaw.isNotEmpty &&
+            suggestionsRaw.first is Map
+        ? Map<String, dynamic>.from(suggestionsRaw.first as Map)
+        : const <String, dynamic>{};
+    final hiddenFromBoards = await httpClient.rpc('my_leaderboard_hidden');
+    final hiddenOwnedServers = await httpClient.rpc('my_owned_servers_hidden');
+    final streakRaw = await httpClient.rpc('my_streak');
+    final streak = streakRaw is Map
+        ? Map<String, dynamic>.from(streakRaw)
+        : const <String, dynamic>{};
+
+    T enumValue<T extends Enum>(List<T> values, dynamic raw, T fallback) =>
+        values.where((value) => value.name == raw).firstOrNull ?? fallback;
+
+    return YapinPrivacySettings(
+      whoCanMessage: enumValue(
+        YapinWhoCanMessage.values,
+        profile['dms_from'],
+        YapinWhoCanMessage.servers,
+      ),
+      whoCanFriendRequest: enumValue(
+        YapinWhoCanFriendRequest.values,
+        switch (profile['friends_from']) {
+          'mutual' => 'mutual',
+          'fof' => 'friendsOfFriends',
+          'none' => 'nobody',
+          _ => 'everyone',
+        },
+        YapinWhoCanFriendRequest.everyone,
+      ),
+      whoCanAddToGroups: enumValue(
+        YapinWhoCanAddToGroups.values,
+        profile['group_adds'],
+        YapinWhoCanAddToGroups.friends,
+      ),
+      whoCanComment: enumValue(
+        YapinWhoCanComment.values,
+        switch (comment['comments_from']) {
+          'off' => 'nobody',
+          'friends' => 'friends',
+          _ => 'everyone',
+        },
+        YapinWhoCanComment.nobody,
+      ),
+      commentNotifications: comment['comment_notify'] != false,
+      readReceiptsEnabled: !(receiptRaw is List && receiptRaw.isNotEmpty),
+      showInSuggestions: suggestions['suggest_me'] != false,
+      hideFromLeaderboards: hiddenFromBoards == true,
+      showOwnedServers: hiddenOwnedServers != true,
+      showStreak: streak['hidden'] != true,
+    );
+  }
+
+  @override
+  Future<void> updatePrivacySettings(YapinPrivacySettings settings) async {
+    await httpClient.restPatch(
+      'profiles',
+      queryParameters: <String, dynamic>{'id': 'eq.$currentUserId'},
+      body: <String, dynamic>{
+        'dms_from': settings.whoCanMessage.name,
+        'friends_from': switch (settings.whoCanFriendRequest) {
+          YapinWhoCanFriendRequest.everyone => 'everyone',
+          YapinWhoCanFriendRequest.mutual => 'mutual',
+          YapinWhoCanFriendRequest.friendsOfFriends => 'fof',
+          YapinWhoCanFriendRequest.nobody => 'none',
+        },
+        'group_adds': settings.whoCanAddToGroups.name,
+        'comments_from': switch (settings.whoCanComment) {
+          YapinWhoCanComment.nobody => 'off',
+          YapinWhoCanComment.friends => 'friends',
+          YapinWhoCanComment.everyone => 'everyone',
+        },
+        'comment_notify': settings.commentNotifications,
+        'leaderboard_hidden': settings.hideFromLeaderboards,
+        'owned_servers_hidden': !settings.showOwnedServers,
+      },
+      headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+
+    if (settings.readReceiptsEnabled) {
+      await httpClient.restDelete(
+        'read_receipts_off',
+        queryParameters: <String, dynamic>{'user_id': 'eq.$currentUserId'},
+      );
+    } else {
+      await httpClient.restPost(
+        'read_receipts_off',
+        body: <String, dynamic>{'user_id': currentUserId},
+        headers: const <String, String>{
+          'Prefer': 'resolution=ignore-duplicates,return=minimal',
+        },
+      );
+    }
+
+    await httpClient.restPost(
+      'match_settings',
+      body: <String, dynamic>{
+        'user_id': currentUserId,
+        'suggest_me': settings.showInSuggestions,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      headers: const <String, String>{
+        'Prefer': 'resolution=merge-duplicates,return=minimal',
+      },
+    );
+    await httpClient.rpc(
+      'set_streak_hidden',
+      params: <String, dynamic>{'p_hidden': !settings.showStreak},
+    );
+  }
+
+  @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async {
     final memberIds = <String>[];
     final seenIds = <String>{};
@@ -2539,6 +2690,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       <String, List<YapinServerTimeout>>{};
   final Map<String, List<YapinAuditEntry>> _auditLog =
       <String, List<YapinAuditEntry>>{};
+  YapinPrivacySettings _privacySettings = const YapinPrivacySettings();
   final Map<String, List<YapinServerInvite>> _invites =
       <String, List<YapinServerInvite>>{};
   bool _disposed = false;
@@ -4550,6 +4702,14 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<void> setUserBlocked(String userId, {required bool blocked}) async {}
+
+  @override
+  Future<YapinPrivacySettings> fetchPrivacySettings() async => _privacySettings;
+
+  @override
+  Future<void> updatePrivacySettings(YapinPrivacySettings settings) async {
+    _privacySettings = settings;
+  }
 
   @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async {

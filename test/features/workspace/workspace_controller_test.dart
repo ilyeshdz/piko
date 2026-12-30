@@ -23,6 +23,7 @@ import 'package:piko/core/models/server.dart';
 import 'package:piko/core/models/server_event.dart';
 import 'package:piko/core/models/server_onboarding.dart';
 import 'package:piko/core/models/server_template.dart';
+import 'package:piko/core/models/yapin_privacy_settings.dart';
 import 'package:piko/core/platform/native_media_bridge.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
@@ -30,6 +31,12 @@ import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 
 class _FakeWorkspaceRepo implements WorkspaceRepository {
+  @override
+  Future<YapinPrivacySettings> fetchPrivacySettings() async =>
+      const YapinPrivacySettings();
+  @override
+  Future<void> updatePrivacySettings(YapinPrivacySettings settings) async {}
+
   @override
   Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async =>
       const YapinOnboardingConfig();

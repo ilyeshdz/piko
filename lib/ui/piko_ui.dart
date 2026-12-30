@@ -21,6 +21,7 @@ export 'piko_nameplate.dart';
 export 'piko_member_row.dart';
 export 'piko_navigation_row.dart';
 export 'piko_popover_menu.dart';
+export 'piko_radio_group.dart';
 export 'piko_progress.dart';
 export 'piko_super_reaction.dart';
 export 'piko_reaction_pill.dart';

@@ -13,6 +13,7 @@ import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/emoji.dart';
 import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
+import '../../core/models/yapin_privacy_settings.dart';
 import '../../core/network/yapin_media_url.dart';
 import '../../core/platform/native_media_bridge.dart';
 import '../../ui/piko_ui.dart';
@@ -22,6 +23,7 @@ import '../workspace/widgets/message_formatters.dart';
 import '../workspace/widgets/composer_media_picker.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
+import 'privacy_settings_controller.dart';
 import 'custom_theme.dart';
 import 'custom_theme_library.dart';
 import 'custom_theme_editor.dart';
@@ -1092,15 +1094,181 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     );
   }
 
+  Widget _privacySelect<T>({
+    required String title,
+    required String description,
+    required T value,
+    required List<T> options,
+    required String Function(T value) labelBuilder,
+    required ValueChanged<T> onChanged,
+  }) {
+    return PikoSettingTile(
+      title: title,
+      description: description,
+      trailing: PikoDropdown<T>(
+        value: value,
+        items: options,
+        labelBuilder: labelBuilder,
+        onChanged: onChanged,
+        width: 220,
+        semanticLabel: title,
+      ),
+    );
+  }
+
   Widget _buildPrivacyTab(BuildContext context) {
     final colors = context.pikoColors;
     final settings = ref.watch(settingsControllerProvider);
+    final privacyState = ref.watch(privacySettingsControllerProvider);
+    final privacyController = ref.read(
+      privacySettingsControllerProvider.notifier,
+    );
+    final privacy = privacyState.settings;
     final workspace = ref.watch(workspaceControllerProvider);
     final blockedIds = workspace.blockedUserIds.toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (privacyState.error != null) ...<Widget>[
+          PikoBanner(
+            message: privacyState.error!,
+            variant: PikoBannerVariant.danger,
+          ),
+          const SizedBox(height: 12),
+        ],
+        PikoSettingsSection(
+          title: 'Who can reach you',
+          description: 'These preferences are saved to your Yapin account.',
+          child: privacyState.loading
+              ? const Center(child: PikoSpinner(size: 20))
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    _privacySelect<YapinWhoCanMessage>(
+                      title: 'Who can message you',
+                      description:
+                          'Choose which people can start a direct message.',
+                      value: privacy.whoCanMessage,
+                      options: YapinWhoCanMessage.values,
+                      labelBuilder: (value) => switch (value) {
+                        YapinWhoCanMessage.everyone => 'Everyone',
+                        YapinWhoCanMessage.servers => 'Server members',
+                        YapinWhoCanMessage.friends => 'Friends only',
+                      },
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanMessage: value),
+                      ),
+                    ),
+                    _privacySelect<YapinWhoCanFriendRequest>(
+                      title: 'Who can send you friend requests',
+                      description:
+                          'Limit requests by shared friends or communities.',
+                      value: privacy.whoCanFriendRequest,
+                      options: YapinWhoCanFriendRequest.values,
+                      labelBuilder: (value) => switch (value) {
+                        YapinWhoCanFriendRequest.everyone => 'Everyone',
+                        YapinWhoCanFriendRequest.mutual => 'Friends + servers',
+                        YapinWhoCanFriendRequest.friendsOfFriends =>
+                          'Friends of friends',
+                        YapinWhoCanFriendRequest.nobody => 'Nobody',
+                      },
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanFriendRequest: value),
+                      ),
+                    ),
+                    _privacySelect<YapinWhoCanAddToGroups>(
+                      title: 'Who can add you to group chats',
+                      description:
+                          'Control invitations to group conversations.',
+                      value: privacy.whoCanAddToGroups,
+                      options: YapinWhoCanAddToGroups.values,
+                      labelBuilder: (value) => switch (value) {
+                        YapinWhoCanAddToGroups.friends => 'Friends',
+                        YapinWhoCanAddToGroups.nobody => 'Nobody',
+                      },
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanAddToGroups: value),
+                      ),
+                    ),
+                    _privacySelect<YapinWhoCanComment>(
+                      title: 'Who can comment on your profile',
+                      description: 'Choose who may leave profile comments.',
+                      value: privacy.whoCanComment,
+                      options: YapinWhoCanComment.values,
+                      labelBuilder: (value) => switch (value) {
+                        YapinWhoCanComment.nobody => 'Nobody',
+                        YapinWhoCanComment.friends => 'Friends',
+                        YapinWhoCanComment.everyone => 'Everyone',
+                      },
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanComment: value),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    PikoSettingTile(
+                      title: 'Profile comment notifications',
+                      description:
+                          'Notify you when someone comments on your profile.',
+                      trailing: PikoSwitch(
+                        value: privacy.commentNotifications,
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(commentNotifications: value),
+                        ),
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'Read receipts',
+                      description:
+                          'Let people see when you have read their messages.',
+                      trailing: PikoSwitch(
+                        value: privacy.readReceiptsEnabled,
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(readReceiptsEnabled: value),
+                        ),
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'Appear in suggestions',
+                      description: 'Allow Yapin to suggest your profile to other people.',
+                      trailing: PikoSwitch(
+                        value: privacy.showInSuggestions,
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(showInSuggestions: value),
+                        ),
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'Hide me from leaderboards',
+                      trailing: PikoSwitch(
+                        value: privacy.hideFromLeaderboards,
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(hideFromLeaderboards: value),
+                        ),
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'Show owned communities on my profile',
+                      trailing: PikoSwitch(
+                        value: privacy.showOwnedServers,
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(showOwnedServers: value),
+                        ),
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'Show my streak',
+                      trailing: PikoSwitch(
+                        value: privacy.showStreak,
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(showStreak: value),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 18),
         PikoSettingsSection(
           title: 'Blocked users',
           description: 'Blocked users cannot message you directly.',
