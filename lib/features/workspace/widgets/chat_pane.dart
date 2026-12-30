@@ -861,8 +861,8 @@ class _ChatPaneState extends State<ChatPane> {
       transitionDuration: const Duration(milliseconds: 100),
       builder: (dialogContext) {
         final size = MediaQuery.sizeOf(dialogContext);
-        final width = math.min(680.0, math.max(320.0, size.width - 32));
-        final height = math.min(560.0, math.max(280.0, size.height - 96));
+        final width = math.min(520.0, math.max(300.0, size.width - 32));
+        final height = math.min(430.0, math.max(270.0, size.height - 96));
         return Stack(
           children: <Widget>[
             Positioned(
@@ -876,6 +876,7 @@ class _ChatPaneState extends State<ChatPane> {
                   userId: widget.state.currentUserId,
                   initialTab: tab,
                   emojis: widget.state.emojisById,
+                  servers: widget.state.servers,
                   onLoadStickers: widget.onLoadStickers,
                   onSearchGifs: widget.onSearchGifs,
                   onInsertText: _insertPickerText,
@@ -995,6 +996,10 @@ class _ChatPaneState extends State<ChatPane> {
     Offset anchor,
   ) {
     var superReaction = false;
+    final showSuperToggle = widget.state.isFeatureFlagEnabled(
+      'super_reactions',
+      serverId: widget.state.activeServerId,
+    );
     showPikoPopover<void>(
       context: context,
       barrierLabel: 'Dismiss reaction picker',
@@ -1002,8 +1007,8 @@ class _ChatPaneState extends State<ChatPane> {
       builder: (dialogContext) {
         final localAnchor = pikoPopoverLocalPosition(dialogContext, anchor);
         final size = MediaQuery.sizeOf(dialogContext);
-        final width = math.min(440.0, math.max(280.0, size.width - 32));
-        final height = math.min(420.0, math.max(260.0, size.height - 96));
+        final width = math.min(372.0, math.max(280.0, size.width - 32));
+        final height = math.min(400.0, math.max(250.0, size.height - 96));
         final maxLeft = math.max(16.0, size.width - width - 16);
         final maxTop = math.max(16.0, size.height - height - 16);
         final left = (localAnchor.dx - width + 32).clamp(16.0, maxLeft);
@@ -1017,38 +1022,25 @@ class _ChatPaneState extends State<ChatPane> {
                 width: width,
                 height: height,
                 child: StatefulBuilder(
-                  builder: (context, setPickerState) => Column(
-                    children: [
-                      if (widget.state.isFeatureFlagEnabled(
-                        'super_reactions',
-                        serverId: widget.state.activeServerId,
-                      ))
-                        PikoSettingTile(
-                          title: 'Super reaction',
-                          trailing: PikoSwitch(
-                            value: superReaction,
-                            onChanged: (value) =>
-                                setPickerState(() => superReaction = value),
-                          ),
-                        ),
-                      Expanded(
-                        child: ComposerMediaPicker(
-                          userId: widget.state.currentUserId,
-                          initialTab: MediaPickerTab.emojis,
-                          emojisOnly: true,
-                          emojis: widget.state.emojisById,
-                          onLoadStickers: widget.onLoadStickers,
-                          onSearchGifs: widget.onSearchGifs,
-                          onInsertText: (emoji) => widget.onToggleReaction(
-                            messageId,
-                            emoji,
-                            superReaction: superReaction,
-                          ),
-                          onSendMedia: (_) {},
-                          onClose: () => Navigator.of(dialogContext).pop(),
-                        ),
-                      ),
-                    ],
+                  builder: (context, setPickerState) => ComposerMediaPicker(
+                    userId: widget.state.currentUserId,
+                    initialTab: MediaPickerTab.emojis,
+                    emojisOnly: true,
+                    emojis: widget.state.emojisById,
+                    servers: widget.state.servers,
+                    superReaction: superReaction,
+                    showSuperReactionToggle: showSuperToggle,
+                    onSuperReactionChanged: (value) =>
+                        setPickerState(() => superReaction = value),
+                    onLoadStickers: widget.onLoadStickers,
+                    onSearchGifs: widget.onSearchGifs,
+                    onInsertText: (emoji) => widget.onToggleReaction(
+                      messageId,
+                      emoji,
+                      superReaction: superReaction,
+                    ),
+                    onSendMedia: (_) {},
+                    onClose: () => Navigator.of(dialogContext).pop(),
                   ),
                 ),
               ),
@@ -2272,6 +2264,71 @@ class _PendingAttachmentCard extends StatelessWidget {
   }
 }
 
+class _QuickReactionButton extends StatefulWidget {
+  const _QuickReactionButton({
+    super.key,
+    required this.emoji,
+    required this.onTap,
+  });
+
+  final String emoji;
+  final VoidCallback onTap;
+
+  @override
+  State<_QuickReactionButton> createState() => _QuickReactionButtonState();
+}
+
+class _QuickReactionButtonState extends State<_QuickReactionButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return PikoTooltip(
+      label: 'Click to react',
+      description: pikoEmojiName(widget.emoji),
+      direction: PikoTooltipDirection.bottom,
+      child: Semantics(
+        button: true,
+        label: 'React with ${pikoEmojiName(widget.emoji)}',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() {
+            _hovered = false;
+            _pressed = false;
+          }),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            child: AnimatedScale(
+              scale: _pressed ? 0.9 : (_hovered ? 1.16 : 1.0),
+              duration: PikoMotion.fast,
+              curve: PikoMotion.curve,
+              child: AnimatedContainer(
+                duration: PikoMotion.fast,
+                curve: PikoMotion.curve,
+                width: 27,
+                height: 27,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _hovered ? colors.hoverBg : Colors.transparent,
+                  borderRadius: BorderRadius.circular(PikoRadii.sm),
+                ),
+                child: PikoFluentEmoji(value: widget.emoji, size: 17),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MessageRow extends StatefulWidget {
   const _MessageRow({
     required this.message,
@@ -2877,72 +2934,40 @@ class _MessageRowState extends State<_MessageRow> {
                                       final isSuper = entry.value.any(
                                         (r) => r.isSuper,
                                       );
-                                      return InkWell(
-                                        borderRadius: BorderRadius.circular(7),
+                                      return PikoReactionPill(
+                                        key: ValueKey<String>(
+                                          'reaction-${msg.id}-${entry.key}',
+                                        ),
+                                        emoji: PikoEmojiDisplay(
+                                          value: entry.key,
+                                          emojis: widget.state.emojisById.values
+                                              .toList(growable: false),
+                                          size: 17,
+                                        ),
+                                        count: entry.value.length,
+                                        reacted: mine,
+                                        isSuper: isSuper,
+                                        tooltipLabel: isSuper
+                                            ? 'Super reaction'
+                                            : pikoEmojiName(entry.key),
+                                        tooltipDescription: isSuper
+                                            ? 'Super reaction · click to ${mine ? 'remove' : 'add'}'
+                                            : 'Click to ${mine ? 'remove' : 'add'} reaction',
                                         onTap: widget.canReact
                                             ? () => widget.onToggleReaction(
                                                 entry.key,
                                               )
                                             : null,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 7,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: mine
-                                                ? colors.accentSoft
-                                                : colors.composerBg,
-                                            borderRadius: BorderRadius.circular(
-                                              7,
-                                            ),
-                                            border: Border.all(
-                                              color: mine || isSuper
-                                                  ? colors.accent
-                                                  : colors.border,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: <Widget>[
-                                              if (isSuper)
-                                                Icon(
-                                                  LucideIcons.sparkles,
-                                                  size: 13,
-                                                  color: colors.accent,
-                                                ),
-                                              PikoRichText(
-                                                text: entry.key,
-                                                emojisById:
-                                                    widget.state.emojisById,
-                                                interactive: false,
-                                                baseStyle: TextStyle(
-                                                  color: colors.textPrimary,
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                '${entry.value.length}',
-                                                style: TextStyle(
-                                                  color: colors.textPrimary,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
                                       );
                                     }),
                                     if (widget.canReact)
                                       Builder(
-                                        builder: (btnCtx) => InkWell(
-                                          borderRadius: BorderRadius.circular(
-                                            7,
-                                          ),
-                                          onTap: () {
+                                        builder: (btnCtx) => PikoIconButton(
+                                          icon: LucideIcons.smilePlus,
+                                          tooltip: 'Add reaction',
+                                          size: 27,
+                                          iconSize: 15,
+                                          onPressed: () {
                                             final box =
                                                 btnCtx.findRenderObject()
                                                     as RenderBox?;
@@ -2953,14 +2978,6 @@ class _MessageRowState extends State<_MessageRow> {
                                                 : Offset.zero;
                                             widget.onOpenReactionPicker(pos);
                                           },
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(3),
-                                            child: Icon(
-                                              LucideIcons.smilePlus,
-                                              size: 16,
-                                              color: colors.textMuted,
-                                            ),
-                                          ),
                                         ),
                                       ),
                                   ],
@@ -2988,19 +3005,10 @@ class _MessageRowState extends State<_MessageRow> {
                     children: <Widget>[
                       if (widget.canReact)
                         for (final emoji in _quickEmojis.take(3))
-                          PikoTooltip(
-                            label: 'React $emoji',
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(5),
-                              onTap: () => widget.onToggleReaction(emoji),
-                              child: Padding(
-                                padding: const EdgeInsets.all(5),
-                                child: Text(
-                                  emoji,
-                                  style: const TextStyle(fontSize: 13),
-                                ),
-                              ),
-                            ),
+                          _QuickReactionButton(
+                            key: ValueKey<String>('quick-$emoji'),
+                            emoji: emoji,
+                            onTap: () => widget.onToggleReaction(emoji),
                           ),
                       if (widget.canReact)
                         Builder(

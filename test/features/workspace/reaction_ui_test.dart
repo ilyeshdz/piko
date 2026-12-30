@@ -1,0 +1,225 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:piko/app/theme.dart';
+import 'package:piko/core/models/bootstrap_payload.dart';
+import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/message.dart';
+import 'package:piko/core/models/profile.dart';
+import 'package:piko/features/workspace/widgets/chat_pane.dart';
+import 'package:piko/features/workspace/widgets/composer_media_picker.dart';
+import 'package:piko/features/workspace/workspace_state.dart';
+import 'package:piko/ui/piko_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets(
+    'message reactions show super pills, hover quick reactions, and picker wiring',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await tester.binding.setSurfaceSize(const Size(1280, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final message = YapinMessage(
+        id: 'm-1',
+        channelId: 'dm-1',
+        authorId: 'u-alex',
+        content: 'Hello there',
+        createdAt: DateTime(2026, 12, 30, 12),
+      );
+      final state = WorkspaceState(
+        currentUserId: 'u-me',
+        activeChannelId: 'dm-1',
+        dmChannels: const <YapinChannel>[
+          YapinChannel(id: 'dm-1', kind: 'dm', name: 'Alex'),
+        ],
+        profiles: const <String, YapinProfile>{
+          'u-me': YapinProfile(id: 'u-me', username: 'me', displayName: 'Me'),
+          'u-alex': YapinProfile(
+            id: 'u-alex',
+            username: 'alex',
+            displayName: 'Alex',
+          ),
+        },
+        messagesByChannel: <String, List<YapinMessage>>{
+          'dm-1': <YapinMessage>[message],
+        },
+        reactionsByMessage: const <String, List<YapinReaction>>{
+          'm-1': <YapinReaction>[
+            YapinReaction(
+              id: 'r-1',
+              messageId: 'm-1',
+              userId: 'u-alex',
+              emoji: '😂',
+            ),
+            YapinReaction(
+              id: 'r-2',
+              messageId: 'm-1',
+              userId: 'u-me',
+              emoji: '🔥',
+              isSuper: true,
+            ),
+          ],
+        },
+        featureFlagsByKey: const <String, YapinFeatureFlag>{
+          'super_reactions': YapinFeatureFlag(
+            key: 'super_reactions',
+            enabled: true,
+          ),
+        },
+      );
+
+      final reactionCalls =
+          <({String messageId, String emoji, bool superReaction})>[];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.oled),
+            home: Scaffold(
+              body: ChatPane(
+                state: state,
+                isFavorite: false,
+                compactMode: false,
+                showTypingIndicators: false,
+                sendOnEnter: true,
+                onSendMessage: (_, {replyToId}) async {},
+                onEditMessage: (_, _, _) async {},
+                onDeleteMessage: (_, _) async {},
+                onRetryMessage: (_, _) async {},
+                onDiscardMessage: (_, _) {},
+                onToggleReaction:
+                    (messageId, emoji, {superReaction = false}) async {
+                      reactionCalls.add((
+                        messageId: messageId,
+                        emoji: emoji,
+                        superReaction: superReaction,
+                      ));
+                    },
+                onLoadOlder: () {},
+                onToggleFavorite: () {},
+                onToggleMembers: () {},
+                onSearchChanged: (_) {},
+                onDismissUnreadBanner: () {},
+                onAuthorTap: (_, _) {},
+                onChannelMentionTap: (_) {},
+                onLinkTap: (_) {},
+                onPressButton: (_, _) async {},
+                onJoinInvite: (_) {},
+                onRunCommand: ({
+                  required String channelId,
+                  required String botId,
+                  required String commandName,
+                  required String args,
+                }) async {},
+                onTyping: () {},
+                onDismissNotice: () {},
+                onLoadStickers: () async => const [],
+                onSearchGifs: (_) async => const [],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final superPill = find.byKey(const ValueKey<String>('reaction-m-1-🔥'));
+      final normalPill = find.byKey(const ValueKey<String>('reaction-m-1-😂'));
+      expect(superPill, findsOneWidget);
+      expect(normalPill, findsOneWidget);
+      expect(
+        find.descendant(
+          of: superPill,
+          matching: find.byIcon(LucideIcons.sparkles),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: normalPill,
+          matching: find.byIcon(LucideIcons.sparkles),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(normalPill);
+      await tester.pumpAndSettle();
+      expect(reactionCalls, hasLength(1));
+      expect(reactionCalls.last.messageId, 'm-1');
+      expect(reactionCalls.last.emoji, '😂');
+      expect(reactionCalls.last.superReaction, isFalse);
+
+      // Hovering the message reveals three quick reaction buttons.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(normalPill));
+      await tester.pumpAndSettle();
+
+      for (final emoji in <String>['👍', '❤️', '🚀']) {
+        expect(find.byKey(ValueKey<String>('quick-$emoji')), findsOneWidget);
+      }
+
+      final quickRocket = find.byKey(const ValueKey<String>('quick-🚀'));
+      await mouse.moveTo(tester.getCenter(quickRocket));
+      await tester.pumpAndSettle();
+      expect(find.text('Click to react'), findsOneWidget);
+      expect(find.text('rocket'), findsOneWidget);
+
+      await tester.tap(quickRocket);
+      await tester.pumpAndSettle();
+      expect(reactionCalls, hasLength(2));
+      expect(reactionCalls.last.messageId, 'm-1');
+      expect(reactionCalls.last.emoji, '🚀');
+      expect(reactionCalls.last.superReaction, isFalse);
+
+      // Opening the reaction picker exposes the super toggle and commits on pick.
+      await mouse.moveTo(tester.getCenter(normalPill));
+      await tester.pumpAndSettle();
+      final addReaction = find.byWidgetPredicate(
+        (widget) =>
+            widget is PikoIconButton && widget.tooltip == 'Add reaction',
+      );
+      expect(addReaction, findsWidgets);
+      await tester.tap(addReaction.last);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ComposerMediaPicker), findsOneWidget);
+      expect(find.byType(PikoSuperReactionToggle), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ComposerMediaPicker),
+          matching: find.text('Add reaction'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byType(PikoSuperReactionToggle));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(ComposerMediaPicker),
+          matching: find.text('Super reaction'),
+        ),
+        findsOneWidget,
+      );
+
+      final pickerSearch = find.descendant(
+        of: find.byType(ComposerMediaPicker),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(pickerSearch, 'rocket');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('search-emoji:🚀')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ComposerMediaPicker), findsNothing);
+      expect(reactionCalls, hasLength(3));
+      expect(reactionCalls.last.messageId, 'm-1');
+      expect(reactionCalls.last.emoji, '🚀');
+      expect(reactionCalls.last.superReaction, isTrue);
+    },
+  );
+}
