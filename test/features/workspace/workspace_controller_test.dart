@@ -1750,6 +1750,16 @@ void main() {
     );
     expect(fakeRepo.savedFolders.single.name, 'My Folder');
 
+    final folder = container.read(workspaceControllerProvider).serverFolders.single;
+    await ctrl.updateServerFolder(
+      folder.copyWith(name: 'Projects', color: '#00AFF4'),
+    );
+    expect(
+      container.read(workspaceControllerProvider).serverFolders.single.name,
+      'Projects',
+    );
+    expect(fakeRepo.savedFolders.single.color, '#00AFF4');
+
     await ctrl.removeServerFromFolder('s1');
     expect(container.read(workspaceControllerProvider).serverFolders, isEmpty);
 

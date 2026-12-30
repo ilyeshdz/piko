@@ -69,6 +69,7 @@ void main() {
               onCreateServer: () => createServerTapped = true,
               onSelectServer: (_) {},
               onToggleFolder: (_) {},
+              onUpdateFolder: (_) {},
               onMarkServerRead: (_) {},
               onJumpToUnread: (_) {},
               onInvitePeople: (_) {},

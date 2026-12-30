@@ -14,6 +14,7 @@ import 'server_menu_actions.dart';
 import 'server_nickname_dialog.dart';
 import 'server_events_dialog.dart';
 import 'server_settings_dialog.dart';
+import 'server_folder_dialog.dart';
 
 class ServerRail extends StatelessWidget {
   const ServerRail({
@@ -35,6 +36,7 @@ class ServerRail extends StatelessWidget {
     required this.onCreateServer,
     required this.onSelectServer,
     required this.onToggleFolder,
+    required this.onUpdateFolder,
     required this.onMarkServerRead,
     required this.onJumpToUnread,
     required this.onInvitePeople,
@@ -87,6 +89,7 @@ class ServerRail extends StatelessWidget {
   final VoidCallback onCreateServer;
   final ValueChanged<String> onSelectServer;
   final ValueChanged<String> onToggleFolder;
+  final ValueChanged<YapinServerFolder> onUpdateFolder;
   final ValueChanged<String> onMarkServerRead;
   final ValueChanged<String> onJumpToUnread;
   final ValueChanged<String> onInvitePeople;
@@ -246,6 +249,35 @@ class ServerRail extends StatelessWidget {
           label: 'More',
           hasSubmenu: true,
           submenuEntries: folderChoices,
+        ),
+      ],
+    );
+  }
+
+  void _openFolderMenu(
+    BuildContext context,
+    YapinServerFolder folder,
+    Offset pos,
+  ) {
+    final isOpen = openFolderIds.contains(folder.id);
+    showPikoPopoverMenu(
+      context: context,
+      position: pos,
+      width: 196,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'Edit group',
+          icon: LucideIcons.folderPen,
+          onTap: () => ServerFolderDialog.show(
+            context: context,
+            folder: folder,
+            onSave: onUpdateFolder,
+          ),
+        ),
+        PikoMenuEntry(
+          label: isOpen ? 'Collapse group' : 'Expand group',
+          icon: isOpen ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+          onTap: () => onToggleFolder(folder.id),
         ),
       ],
     );
@@ -412,6 +444,11 @@ class ServerRail extends StatelessWidget {
                         isOpen: openFolderIds.contains(folder.id),
                         notificationCountForServer: _notificationsForServer,
                         onToggle: () => onToggleFolder(folder.id),
+                        onSecondaryTapDown: (details) => _openFolderMenu(
+                          context,
+                          folder,
+                          details.globalPosition,
+                        ),
                         buildServerTile: (server) => _buildServerTile(
                           context,
                           server,
@@ -674,6 +711,7 @@ class _FolderTile extends StatelessWidget {
     required this.isOpen,
     required this.notificationCountForServer,
     required this.onToggle,
+    required this.onSecondaryTapDown,
     required this.buildServerTile,
   });
 
@@ -682,6 +720,7 @@ class _FolderTile extends StatelessWidget {
   final bool isOpen;
   final int Function(String serverId) notificationCountForServer;
   final VoidCallback onToggle;
+  final GestureTapDownCallback onSecondaryTapDown;
   final Widget Function(YapinServer server) buildServerTile;
 
   @override
@@ -693,14 +732,16 @@ class _FolderTile extends StatelessWidget {
       (sum, s) => sum + notificationCountForServer(s.id),
     );
 
+    final Widget body;
     if (!isOpen) {
-      return PikoTooltip(
+      body = PikoTooltip(
         label: folder.name ?? 'Folder',
         direction: PikoTooltipDirection.right,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             onTap: onToggle,
+            onSecondaryTapDown: onSecondaryTapDown,
             child: SizedBox(
               height: 44,
               child: Stack(
@@ -745,37 +786,45 @@ class _FolderTile extends StatelessWidget {
           ),
         ),
       );
-    }
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 6),
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: <Widget>[
-          PikoTooltip(
-            label: folder.name ?? 'Folder',
-            direction: PikoTooltipDirection.right,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                onTap: onToggle,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Icon(LucideIcons.folder, size: 20, color: tint),
+    } else {
+      body = Container(
+        margin: const EdgeInsets.symmetric(horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        decoration: BoxDecoration(
+          color: tint.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: <Widget>[
+            PikoTooltip(
+              label: folder.name ?? 'Folder',
+              direction: PikoTooltipDirection.right,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: onToggle,
+                  onSecondaryTapDown: onSecondaryTapDown,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Icon(LucideIcons.folder, size: 20, color: tint),
+                  ),
                 ),
               ),
             ),
-          ),
-          for (final s in servers) ...<Widget>[
-            const SizedBox(height: 6),
-            buildServerTile(s),
+            for (final s in servers) ...<Widget>[
+              const SizedBox(height: 6),
+              buildServerTile(s),
+            ],
           ],
-        ],
-      ),
+        ),
+      );
+    }
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 190),
+      curve: Curves.easeInOutCubic,
+      alignment: Alignment.topCenter,
+      child: body,
     );
   }
 }

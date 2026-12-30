@@ -1870,6 +1870,29 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<void> updateServerFolder(YapinServerFolder folder) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final previous = state.serverFolders;
+    final next = previous
+        .map((current) => current.id == folder.id ? folder : current)
+        .toList();
+    if (next.length == previous.length &&
+        !previous.any((current) => current.id == folder.id)) {
+      return;
+    }
+    state = state.copyWith(serverFolders: next);
+    try {
+      await repo.saveServerFolders(next);
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        serverFolders: previous,
+        noticeMessage: 'Could not save group changes: $err',
+      );
+    }
+  }
+
   Future<void> moveServer(
     String serverId, {
     String? targetServerId,

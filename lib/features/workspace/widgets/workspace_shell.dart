@@ -696,6 +696,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           onCreateServer: openCreateServerDialog,
                           onSelectServer: (sid) => controller.selectServer(sid),
                           onToggleFolder: settingsCtrl.toggleFolderOpen,
+                          onUpdateFolder: controller.updateServerFolder,
                           onMarkServerRead: controller.markServerRead,
                           onJumpToUnread: controller.jumpToFirstUnreadInServer,
                           onInvitePeople: (sid) {
