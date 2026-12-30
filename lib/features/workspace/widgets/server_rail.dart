@@ -41,7 +41,7 @@ class ServerRail extends StatelessWidget {
     required this.onToggleMuteServer,
     required this.onAddToFolder,
     required this.onRemoveFromFolder,
-    required this.onReorderServers,
+    required this.onMoveServer,
     required this.onResetServerOrder,
     required this.onLeaveServer,
     this.dmChannels = const <YapinChannel>[],
@@ -98,22 +98,109 @@ class ServerRail extends StatelessWidget {
   })
   onAddToFolder;
   final ValueChanged<String> onRemoveFromFolder;
-  final ValueChanged<List<String>> onReorderServers;
+  final void Function(
+    String serverId, {
+    String? targetServerId,
+    String? targetFolderId,
+    required bool insertAfter,
+  })
+  onMoveServer;
   final VoidCallback onResetServerOrder;
   final ValueChanged<String> onLeaveServer;
 
   int _notificationsForServer(String serverId) =>
       notificationCountForServer?.call(serverId) ?? unreadForServer(serverId);
 
-  Widget _reorderGesture(int index, Widget child) {
-    final immediate =
-        kIsWeb ||
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux;
-    return immediate
-        ? ReorderableDragStartListener(index: index, child: child)
-        : ReorderableDelayedDragStartListener(index: index, child: child);
+  bool get _useImmediateDrag =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.linux;
+
+  Widget _dragServer(String serverId, Widget child) {
+    final feedback = SizedBox(
+      width: 50,
+      height: 50,
+      child: Transform.scale(scale: 1.04, child: child),
+    );
+    if (_useImmediateDrag) {
+      return Draggable<String>(
+        key: ValueKey<String>('drag-server:$serverId'),
+        data: serverId,
+        maxSimultaneousDrags: 1,
+        feedback: feedback,
+        childWhenDragging: Opacity(opacity: 0.3, child: child),
+        child: child,
+      );
+    }
+    return LongPressDraggable<String>(
+      key: ValueKey<String>('drag-server:$serverId'),
+      data: serverId,
+      maxSimultaneousDrags: 1,
+      feedback: feedback,
+      childWhenDragging: Opacity(opacity: 0.3, child: child),
+      child: child,
+    );
+  }
+
+  Widget _dropTargetFrame(BuildContext context, Widget child, bool active) {
+    final colors = context.pikoColors;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 100),
+      decoration: BoxDecoration(
+        border: active ? Border.all(color: colors.accent, width: 2) : null,
+        borderRadius: BorderRadius.circular(PikoRadii.md),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _dropOnFolder(YapinServerFolder folder, Widget child) {
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) => onMoveServer(
+        details.data,
+        targetFolderId: folder.id,
+        insertAfter: true,
+      ),
+      builder: (context, candidates, rejected) =>
+          _dropTargetFrame(context, child, candidates.isNotEmpty),
+    );
+  }
+
+  Widget _dropOnServer(YapinServer server, String? folderId, Widget child) {
+    RenderBox? targetBox;
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) {
+        if (details.data == server.id) return;
+        final renderObject = targetBox;
+        if (renderObject == null || !renderObject.hasSize) return;
+        final localY = renderObject.globalToLocal(details.offset).dy;
+        final insertAfter = localY >= renderObject.size.height / 2;
+        onMoveServer(
+          details.data,
+          targetServerId: server.id,
+          targetFolderId: folderId,
+          insertAfter: insertAfter,
+        );
+      },
+      builder: (context, candidates, rejected) {
+        final renderObject = context.findRenderObject();
+        targetBox = renderObject is RenderBox ? renderObject : null;
+        return _dropTargetFrame(context, child, candidates.isNotEmpty);
+      },
+    );
+  }
+
+  Widget _dropOnRail(Widget child) {
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (details) =>
+          folders.any((folder) => folder.serverIds.contains(details.data)),
+      onAcceptWithDetails: (details) =>
+          onMoveServer(details.data, insertAfter: true),
+      builder: (context, candidates, rejected) => child,
+    );
   }
 
   void _openServerMenu(BuildContext context, YapinServer server, Offset pos) {
@@ -299,93 +386,67 @@ class ServerRail extends StatelessWidget {
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context)
                   .copyWith(scrollbars: false),
-              child: ReorderableListView.builder(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                itemCount: items.length + 2,
-                buildDefaultDragHandles: false,
-                onReorderItem: (oldIndex, newIndex) {
-                  if (oldIndex >= items.length || newIndex > items.length) {
-                    return;
-                  }
-                  final reordered = List<_RailItem>.from(items);
-                  final moved = reordered.removeAt(oldIndex);
-                  reordered.insert(newIndex.clamp(0, reordered.length), moved);
-                  onReorderServers(<String>[
-                    for (final entry in reordered)
-                      if (entry.server != null)
-                        entry.server!.id
-                      else
-                        ...entry.folderServers!.map((server) => server.id),
-                  ]);
-                },
-                itemBuilder: (context, index) {
-                  if (index >= items.length) {
-                    final discover = index == items.length;
-                    return Padding(
-                      key: ValueKey<String>(
-                        discover
-                            ? 'server-rail-discover'
-                            : 'server-rail-create',
-                      ),
-                      padding: EdgeInsets.only(
-                        top: index == 0 ? 0 : 8,
-                        bottom: index == items.length + 1 ? 0 : 0,
-                      ),
-                      child: discover
-                          ? _RailTile(
-                              tooltip: 'Discover servers',
-                              selected:
-                                  navSection == WorkspaceNavSection.discover,
-                              unreadCount: 0,
-                              onTap: onSelectDiscover,
-                              child: Icon(
-                                LucideIcons.compass,
-                                size: 21,
-                                color:
-                                    navSection == WorkspaceNavSection.discover
-                                    ? Colors.white
-                                    : colors.textSecondary,
-                              ),
-                            )
-                          : _RailTile(
-                              tooltip: 'Create a server',
-                              selected: false,
-                              unreadCount: 0,
-                              onTap: onCreateServer,
-                              child: Icon(
-                                LucideIcons.plus,
-                                size: 22,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                    );
-                  }
-                  final item = items[index];
-                  final key = item.folder != null
-                      ? 'folder:${item.folder!.id}'
-                      : 'server:${item.server!.id}';
-                  final child = item.folder != null
-                      ? _FolderTile(
-                          folder: item.folder!,
-                          servers: item.folderServers!,
-                          isOpen: openFolderIds.contains(item.folder!.id),
-                          navSection: navSection,
-                          activeServerId: activeServerId,
-                          unreadForServer: unreadForServer,
-                          notificationCountForServer: _notificationsForServer,
-                          onToggle: () => onToggleFolder(item.folder!.id),
-                          onSelectServer: onSelectServer,
-                          onSecondaryTapServer: (server, pos) =>
-                              _openServerMenu(context, server, pos),
-                        )
-                      : _buildServerTile(context, item.server!);
-                  return Padding(
-                    key: ValueKey<String>(key),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _reorderGesture(index, child),
-                  );
-                },
-                proxyDecorator: (child, index, animation) => child,
+              child: _dropOnRail(
+                ListView.separated(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  itemCount: items.length + 2,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    if (index == items.length) {
+                      return KeyedSubtree(
+                        key: const ValueKey<String>('server-rail-discover'),
+                        child: _RailTile(
+                          tooltip: 'Discover servers',
+                          selected: navSection == WorkspaceNavSection.discover,
+                          unreadCount: 0,
+                          onTap: onSelectDiscover,
+                          child: Icon(
+                            LucideIcons.compass,
+                            size: 21,
+                            color: navSection == WorkspaceNavSection.discover
+                                ? Colors.white
+                                : colors.textSecondary,
+                          ),
+                        ),
+                      );
+                    }
+                    if (index == items.length + 1) {
+                      return KeyedSubtree(
+                        key: const ValueKey<String>('server-rail-create'),
+                        child: _RailTile(
+                          tooltip: 'Create a server',
+                          selected: false,
+                          unreadCount: 0,
+                          onTap: onCreateServer,
+                          child: Icon(
+                            LucideIcons.plus,
+                            size: 22,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      );
+                    }
+                    final item = items[index];
+                    if (item.folder != null) {
+                      final folder = item.folder!;
+                      final folderTile = _FolderTile(
+                        folder: folder,
+                        servers: item.folderServers!,
+                        isOpen: openFolderIds.contains(folder.id),
+                        notificationCountForServer: _notificationsForServer,
+                        onToggle: () => onToggleFolder(folder.id),
+                        buildServerTile: (server) => _buildServerTile(
+                          context,
+                          server,
+                          folderId: folder.id,
+                          fontSize: 12.5,
+                        ),
+                      );
+                      return _dropOnFolder(folder, folderTile);
+                    }
+                    return _buildServerTile(context, item.server!);
+                  },
+                ),
               ),
             ),
           ),
@@ -437,11 +498,16 @@ class ServerRail extends StatelessWidget {
     );
   }
 
-  Widget _buildServerTile(BuildContext context, YapinServer server) {
+  Widget _buildServerTile(
+    BuildContext context,
+    YapinServer server, {
+    String? folderId,
+    double? fontSize,
+  }) {
     final selected =
         navSection == WorkspaceNavSection.server && activeServerId == server.id;
 
-    return _RailTile(
+    final tile = _RailTile(
       tooltip: server.name,
       tooltipLeading: server.isPartner ? const PartnerHomeBadge() : null,
       selected: selected,
@@ -454,8 +520,10 @@ class ServerRail extends StatelessWidget {
         size: 42,
         borderRadius: selected ? 13 : 21,
         selected: selected,
+        fontSize: fontSize,
       ),
     );
+    return _dropOnServer(server, folderId, _dragServer(server.id, tile));
   }
 }
 
@@ -512,25 +580,17 @@ class _FolderTile extends StatelessWidget {
     required this.folder,
     required this.servers,
     required this.isOpen,
-    required this.navSection,
-    required this.activeServerId,
-    required this.unreadForServer,
     required this.notificationCountForServer,
     required this.onToggle,
-    required this.onSelectServer,
-    required this.onSecondaryTapServer,
+    required this.buildServerTile,
   });
 
   final YapinServerFolder folder;
   final List<YapinServer> servers;
   final bool isOpen;
-  final WorkspaceNavSection navSection;
-  final String? activeServerId;
-  final int Function(String serverId) unreadForServer;
   final int Function(String serverId) notificationCountForServer;
   final VoidCallback onToggle;
-  final ValueChanged<String> onSelectServer;
-  final void Function(YapinServer server, Offset pos) onSecondaryTapServer;
+  final Widget Function(YapinServer server) buildServerTile;
 
   @override
   Widget build(BuildContext context) {
@@ -620,30 +680,7 @@ class _FolderTile extends StatelessWidget {
           ),
           for (final s in servers) ...<Widget>[
             const SizedBox(height: 6),
-            _RailTile(
-              tooltip: s.name,
-              tooltipLeading: s.isPartner ? const PartnerHomeBadge() : null,
-              selected:
-                  navSection == WorkspaceNavSection.server &&
-                  activeServerId == s.id,
-              unreadCount: notificationCountForServer(s.id),
-              onTap: () => onSelectServer(s.id),
-              onSecondaryTapDown: (d) =>
-                  onSecondaryTapServer(s, d.globalPosition),
-              child: _ServerIconVisual(
-                server: s,
-                size: 42,
-                borderRadius:
-                    (navSection == WorkspaceNavSection.server &&
-                        activeServerId == s.id)
-                    ? 13
-                    : 21,
-                selected:
-                    navSection == WorkspaceNavSection.server &&
-                    activeServerId == s.id,
-                fontSize: 12.5,
-              ),
-            ),
+            buildServerTile(s),
           ],
         ],
       ),

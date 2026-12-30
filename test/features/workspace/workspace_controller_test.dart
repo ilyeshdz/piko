@@ -1775,11 +1775,19 @@ void main() {
     );
   });
 
-  test('reorders servers optimistically and persists the display order', () async {
+  test('moves servers into, within, and out of server folders', () async {
     final fakeRepo = _FakeWorkspaceRepo()
       ..serverFixture = const <YapinServer>[
         YapinServer(id: 's1', name: 'Server One', ownerId: 'u-2'),
         YapinServer(id: 's2', name: 'Server Two', ownerId: 'u-2'),
+        YapinServer(id: 's3', name: 'Server Three', ownerId: 'u-2'),
+      ]
+      ..savedFolders = <YapinServerFolder>[
+        const YapinServerFolder(
+          id: 'f1',
+          name: 'Group',
+          serverIds: <String>['s1', 's2'],
+        ),
       ];
     final container = ProviderContainer(
       overrides: [
@@ -1792,15 +1800,44 @@ void main() {
 
     container.read(workspaceControllerProvider);
     await _pumpMicrotasks();
-    await container
-        .read(workspaceControllerProvider.notifier)
-        .reorderServers(const <String>['s2', 's1']);
+    final controller = container.read(workspaceControllerProvider.notifier);
 
+    await controller.moveServer(
+      's2',
+      targetServerId: 's1',
+      targetFolderId: 'f1',
+      insertAfter: false,
+    );
     expect(
-      container.read(workspaceControllerProvider).servers.map((s) => s.id),
+      container.read(workspaceControllerProvider).serverFolders.single.serverIds,
       <String>['s2', 's1'],
     );
-    expect(fakeRepo.savedServerOrder, <String>['s2', 's1']);
+
+    await controller.moveServer(
+      's2',
+      targetServerId: 's3',
+      insertAfter: false,
+    );
+    expect(
+      container.read(workspaceControllerProvider).serverFolders.single.serverIds,
+      <String>['s1'],
+    );
+
+    await controller.moveServer(
+      's3',
+      targetFolderId: 'f1',
+      insertAfter: true,
+    );
+    expect(
+      container.read(workspaceControllerProvider).serverFolders.single.serverIds,
+      <String>['s1', 's3'],
+    );
+    expect(fakeRepo.savedFolders.single.serverIds, <String>['s1', 's3']);
+    expect(
+      container.read(workspaceControllerProvider).servers.map((server) => server.id),
+      <String>['s1', 's3', 's2'],
+    );
+    expect(fakeRepo.savedServerOrder, <String>['s1', 's3', 's2']);
   });
 
   test('allows admin and postRoles in read_only channels, hides private channels, and syncs realtime role updates', () async {

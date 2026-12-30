@@ -1870,33 +1870,108 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
-  Future<void> reorderServers(List<String> serverIds) async {
+  Future<void> moveServer(
+    String serverId, {
+    String? targetServerId,
+    String? targetFolderId,
+    required bool insertAfter,
+  }) async {
     final repo = _repo;
-    if (repo == null || serverIds.isEmpty) return;
-    final previous = state.servers;
-    final byId = <String, YapinServer>{
-      for (final server in previous) server.id: server,
-    };
-    final seen = <String>{};
-    final orderedIds = <String>[
-      for (final id in serverIds)
-        if (byId.containsKey(id) && seen.add(id)) id,
-      for (final server in previous)
-        if (seen.add(server.id)) server.id,
-    ];
-    final reordered = orderedIds.map((id) => byId[id]!).toList();
-    if (orderedIds.join('\u0000') ==
-        previous.map((server) => server.id).join('\u0000')) {
+    final previousServers = state.servers;
+    final previousFolders = state.serverFolders;
+    if (repo == null ||
+        !previousServers.any((server) => server.id == serverId)) {
       return;
     }
-    state = state.copyWith(servers: reordered);
+    if (targetServerId == serverId) return;
+    if (targetFolderId != null &&
+        !previousFolders.any((folder) => folder.id == targetFolderId)) {
+      return;
+    }
+    final movedServer = previousServers.firstWhere(
+      (server) => server.id == serverId,
+    );
+
+    final nextServers = List<YapinServer>.from(previousServers)
+      ..removeWhere((server) => server.id == serverId);
+    if (targetServerId != null) {
+      final targetIndex = nextServers.indexWhere(
+        (server) => server.id == targetServerId,
+      );
+      if (targetIndex == -1) return;
+      nextServers.insert(targetIndex + (insertAfter ? 1 : 0), movedServer);
+    } else if (targetFolderId != null) {
+      final targetFolder = previousFolders.firstWhere(
+        (folder) => folder.id == targetFolderId,
+      );
+      final visibleMembers = targetFolder.serverIds
+          .where((id) => id != serverId && nextServers.any((s) => s.id == id))
+          .toList();
+      if (visibleMembers.isEmpty) {
+        nextServers.add(movedServer);
+      } else {
+        final lastMemberIndex = nextServers.indexWhere(
+          (server) => server.id == visibleMembers.last,
+        );
+        nextServers.insert(lastMemberIndex + 1, movedServer);
+      }
+    } else {
+      nextServers.add(movedServer);
+    }
+
+    final nextFolders = previousFolders
+        .map(
+          (folder) => folder.copyWith(
+            serverIds: folder.serverIds.where((id) => id != serverId).toList(),
+          ),
+        )
+        .toList();
+    if (targetFolderId != null) {
+      final folderIndex = nextFolders.indexWhere(
+        (folder) => folder.id == targetFolderId,
+      );
+      if (folderIndex == -1) return;
+      final members = List<String>.from(nextFolders[folderIndex].serverIds);
+      final targetMemberIndex = targetServerId == null
+          ? -1
+          : members.indexOf(targetServerId);
+      if (targetMemberIndex == -1) {
+        members.add(serverId);
+      } else {
+        members.insert(targetMemberIndex + (insertAfter ? 1 : 0), serverId);
+      }
+      nextFolders[folderIndex] = nextFolders[folderIndex].copyWith(
+        serverIds: members,
+      );
+    }
+    nextFolders.removeWhere((folder) => folder.serverIds.isEmpty);
+
+    final orderUnchanged =
+        nextServers.map((server) => server.id).join('\u0000') ==
+        previousServers.map((server) => server.id).join('\u0000');
+    final foldersUnchanged =
+        nextFolders.length == previousFolders.length &&
+        List<bool>.generate(
+          nextFolders.length,
+          (index) =>
+              nextFolders[index].id == previousFolders[index].id &&
+              nextFolders[index].serverIds.join('\u0000') ==
+                  previousFolders[index].serverIds.join('\u0000'),
+        ).every((same) => same);
+    if (orderUnchanged && foldersUnchanged) return;
+
+    state = state.copyWith(servers: nextServers, serverFolders: nextFolders);
     try {
-      await repo.saveServerOrder(orderedIds);
+      await Future.wait<void>(<Future<void>>[
+        repo.saveServerOrder(nextServers.map((server) => server.id).toList()),
+        repo.saveServerFolders(nextFolders),
+      ]);
     } on Object catch (err) {
       if (!ref.mounted) return;
       state = state.copyWith(
-        servers: previous,
-        noticeMessage: 'Could not save server order: $err',
+        servers: previousServers,
+        serverFolders: previousFolders,
+        noticeMessage: 'Could not move server: $err',
       );
     }
   }
