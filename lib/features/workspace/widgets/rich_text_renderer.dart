@@ -336,6 +336,8 @@ class _PikoRichTextState extends State<PikoRichText> {
             child: _MentionPill(
               label: label,
               color: colors.accent,
+              fontSize: effectiveBase.fontSize ?? 14,
+              height: effectiveBase.height ?? 1.38,
               onTapDown: widget.onUserMentionTap != null
                   ? (pos) => widget.onUserMentionTap!(uid, pos)
                   : null,
@@ -353,6 +355,8 @@ class _PikoRichTextState extends State<PikoRichText> {
             child: _MentionPill(
               label: label,
               color: colors.accent,
+              fontSize: effectiveBase.fontSize ?? 14,
+              height: effectiveBase.height ?? 1.38,
               onTapDown: widget.onChannelMentionInfoTap != null
                   ? (pos) => widget.onChannelMentionInfoTap!(cid, pos)
                   : (widget.onChannelMentionTap != null
@@ -372,6 +376,8 @@ class _PikoRichTextState extends State<PikoRichText> {
             child: _MentionPill(
               label: '@${role?.name ?? 'role'}',
               color: roleColor,
+              fontSize: effectiveBase.fontSize ?? 14,
+              height: effectiveBase.height ?? 1.38,
               onTapDown: widget.onRoleMentionTap != null
                   ? (pos) => widget.onRoleMentionTap!(rid, pos)
                   : null,
@@ -527,7 +533,12 @@ class _PikoRichTextState extends State<PikoRichText> {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: _MentionPill(label: match.group(18)!, color: colors.idle),
+            child: _MentionPill(
+              label: match.group(18)!,
+              color: colors.idle,
+              fontSize: effectiveBase.fontSize ?? 14,
+              height: effectiveBase.height ?? 1.38,
+            ),
           ),
         );
       } else if (match.group(19) != null) {
@@ -672,11 +683,15 @@ class _MentionPill extends StatefulWidget {
   const _MentionPill({
     required this.label,
     required this.color,
+    required this.fontSize,
+    required this.height,
     this.onTapDown,
   });
 
   final String label;
   final Color color;
+  final double fontSize;
+  final double height;
   final ValueChanged<Offset>? onTapDown;
 
   @override
@@ -699,9 +714,9 @@ class _MentionPillState extends State<_MentionPill> {
         widget.label,
         style: TextStyle(
           color: widget.color.withValues(alpha: 0.96),
-          fontSize: 12,
+          fontSize: widget.fontSize,
           fontWeight: FontWeight.w600,
-          height: 1.15,
+          height: widget.height,
           decoration: widget.onTapDown != null && _hovered
               ? TextDecoration.underline
               : null,

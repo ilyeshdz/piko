@@ -3295,14 +3295,22 @@ class _ReplyPreviewState extends State<_ReplyPreview> {
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  widget.target.content,
-                  style: TextStyle(
+                child: PikoRichText(
+                  text: widget.target.content,
+                  profiles: widget.state.profiles,
+                  channels: widget.state.allChannels,
+                  roles: widget.state.rolesByServer.values
+                      .expand((roles) => roles)
+                      .toList(),
+                  emojisById: widget.state.emojisById,
+                  stickersById: widget.state.stickersById,
+                  baseStyle: TextStyle(
                     color: _hovered ? colors.textSecondary : colors.textMuted,
                     fontSize: 11.5,
                   ),
-                  overflow: TextOverflow.ellipsis,
                   maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  interactive: false,
                 ),
               ),
             ],
