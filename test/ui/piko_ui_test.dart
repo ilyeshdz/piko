@@ -89,6 +89,36 @@ void main() {
     expect(selected, '#80112233');
   });
 
+  testWidgets('PikoColorField keeps its custom picker below preset swatches', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        PikoColorField(
+          label: 'Group color',
+          value: '#9B59B6',
+          swatches: <String>[
+            '#5865F2',
+            '#ED4245',
+            '#F47B67',
+            '#FAA61A',
+            '#57F287',
+            '#3BA55C',
+            '#00AFF4',
+            '#EB459E',
+            '#9B59B6',
+            '#747F8D',
+          ],
+          onChanged: (_) {},
+        ),
+      ),
+    );
+
+    final swatches = tester.getRect(find.byType(PikoColorSwatchPicker));
+    final customButton = tester.getRect(find.byType(PikoButton));
+    expect(customButton.top, greaterThan(swatches.bottom));
+  });
+
   testWidgets('unsaved changes bar stays inside its local modal layout', (
     tester,
   ) async {

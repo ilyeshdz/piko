@@ -62,4 +62,15 @@ void main() {
     expect(server.copyWith(iconPath: null).iconPath, isNull);
     expect(server.copyWith(bannerPath: null).bannerPath, isNull);
   });
+
+  test('server folder serialization uses lowercase color hex', () {
+    const folder = YapinServerFolder(
+      id: 'fld-a',
+      name: 'Projects',
+      color: '#9B59B6',
+      serverIds: <String>['s1', 's2'],
+    );
+
+    expect(folder.toJson()['color'], '#9b59b6');
+  });
 }

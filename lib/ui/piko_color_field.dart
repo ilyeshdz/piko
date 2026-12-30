@@ -31,10 +31,9 @@ class PikoColorField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PikoSettingsField(
     label: label,
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         if (swatches.isNotEmpty)
           PikoColorSwatchPicker(
@@ -43,6 +42,7 @@ class PikoColorField extends StatelessWidget {
             onSelected: onChanged,
             swatchSize: 24,
           ),
+        if (swatches.isNotEmpty) const SizedBox(height: 10),
         PikoButton(
           label: value.isEmpty ? 'Choose color' : value.toUpperCase(),
           variant: PikoButtonVariant.secondary,

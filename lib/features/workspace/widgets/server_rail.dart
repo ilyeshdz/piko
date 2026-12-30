@@ -337,6 +337,12 @@ class ServerRail extends StatelessWidget {
             return tb.compareTo(ta);
           });
     final visibleUnreadDms = unreadDms.take(5).toList();
+    final preServerItems =
+        1 +
+        visibleUnreadDms.length +
+        (favoriteCount > 0 ? 1 : 0) +
+        (isDemo ? 1 : 0) +
+        1;
 
     return Container(
       width: 64,
@@ -346,66 +352,85 @@ class ServerRail extends StatelessWidget {
       ),
       child: Column(
         children: <Widget>[
-          const SizedBox(height: 10),
-          _RailTile(
-            tooltip: 'Direct Messages',
-            selected: navSection == WorkspaceNavSection.dms,
-            unreadCount: unreadForDms,
-            showBadgeWhenSelected: true,
-            onTap: onSelectDms,
-            child: const Center(child: PikoLogo(size: 24, semanticLabel: null)),
-          ),
-          for (final dm in visibleUnreadDms) ...<Widget>[
-            const SizedBox(height: 8),
-            _buildUnreadDmTile(context, dm),
-          ],
-          if (favoriteCount > 0) ...<Widget>[
-            const SizedBox(height: 8),
-            _RailTile(
-              tooltip: 'Favorites',
-              selected: navSection == WorkspaceNavSection.favorites,
-              unreadCount: 0,
-              onTap: onSelectFavorites,
-              badgeText: '$favoriteCount',
-              child: Icon(
-                LucideIcons.star,
-                size: 21,
-                color: navSection == WorkspaceNavSection.favorites
-                    ? Colors.white
-                    : colors.textSecondary,
-              ),
-            ),
-          ],
-          if (isDemo) ...<Widget>[
-            const SizedBox(height: 6),
-            PikoBadgePill(
-              label: 'DEMO',
-              backgroundColor: colors.surfaceElevated,
-              foregroundColor: colors.textMuted,
-              borderColor: colors.border,
-              compact: true,
-              letterSpacing: 0.4,
-            ),
-          ],
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Divider(height: 1, color: colors.border),
-          ),
           Expanded(
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context)
                   .copyWith(scrollbars: false),
               child: _dropOnRail(
                 ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  itemCount: items.length + 2,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  itemCount: preServerItems + items.length + 2,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
-                    if (index == items.length) {
+                    if (index == 0) {
+                      return _RailTile(
+                        key: const ValueKey<String>('server-rail-dms'),
+                        tooltip: 'Direct Messages',
+                        selected: navSection == WorkspaceNavSection.dms,
+                        unreadCount: unreadForDms,
+                        showBadgeWhenSelected: true,
+                        onTap: onSelectDms,
+                        child: const Center(
+                          child: PikoLogo(size: 24, semanticLabel: null),
+                        ),
+                      );
+                    }
+                    if (index <= visibleUnreadDms.length) {
+                      return _buildUnreadDmTile(
+                        context,
+                        visibleUnreadDms[index - 1],
+                      );
+                    }
+
+                    var specialIndex = 1 + visibleUnreadDms.length;
+                    if (favoriteCount > 0) {
+                      if (index == specialIndex) {
+                        return _RailTile(
+                          key: const ValueKey<String>('server-rail-favorites'),
+                          tooltip: 'Favorites',
+                          selected: navSection == WorkspaceNavSection.favorites,
+                          unreadCount: 0,
+                          onTap: onSelectFavorites,
+                          badgeText: '$favoriteCount',
+                          child: Icon(
+                            LucideIcons.star,
+                            size: 21,
+                            color: navSection == WorkspaceNavSection.favorites
+                                ? Colors.white
+                                : colors.textSecondary,
+                          ),
+                        );
+                      }
+                      specialIndex++;
+                    }
+                    if (isDemo) {
+                      if (index == specialIndex) {
+                        return Center(
+                          child: PikoBadgePill(
+                            label: 'DEMO',
+                            backgroundColor: colors.surfaceElevated,
+                            foregroundColor: colors.textMuted,
+                            borderColor: colors.border,
+                            compact: true,
+                            letterSpacing: 0.4,
+                          ),
+                        );
+                      }
+                      specialIndex++;
+                    }
+                    if (index == specialIndex) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Divider(height: 1, color: colors.border),
+                      );
+                    }
+
+                    final serverIndex = index - preServerItems;
+                    if (serverIndex == items.length) {
                       return KeyedSubtree(
                         key: const ValueKey<String>('server-rail-discover'),
                         child: _RailTile(
-                          tooltip: 'Discover servers',
+                          tooltip: 'Discover',
                           selected: navSection == WorkspaceNavSection.discover,
                           unreadCount: 0,
                           onTap: onSelectDiscover,
@@ -419,7 +444,7 @@ class ServerRail extends StatelessWidget {
                         ),
                       );
                     }
-                    if (index == items.length + 1) {
+                    if (serverIndex == items.length + 1) {
                       return KeyedSubtree(
                         key: const ValueKey<String>('server-rail-create'),
                         child: _RailTile(
@@ -435,7 +460,7 @@ class ServerRail extends StatelessWidget {
                         ),
                       );
                     }
-                    final item = items[index];
+                    final item = items[serverIndex];
                     if (item.folder != null) {
                       final folder = item.folder!;
                       final folderTile = _FolderTile(
@@ -464,7 +489,6 @@ class ServerRail extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 10),
         ],
       ),
     );
@@ -831,6 +855,7 @@ class _FolderTile extends StatelessWidget {
 
 class _RailTile extends StatefulWidget {
   const _RailTile({
+    super.key,
     required this.tooltip,
     required this.selected,
     required this.unreadCount,

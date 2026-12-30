@@ -20,9 +20,14 @@ void main() {
           theme: PikoTheme.forPreset(PikoThemePreset.oled),
           home: Scaffold(
             body: ServerRail(
-              servers: const <YapinServer>[
-                YapinServer(id: 's1', name: 'Piko HQ', ownerId: 'u1'),
-              ],
+              servers: List<YapinServer>.generate(
+                24,
+                (index) => YapinServer(
+                  id: 's$index',
+                  name: 'Server $index',
+                  ownerId: 'u1',
+                ),
+              ),
               folders: const <YapinServerFolder>[],
               openFolderIds: const <String>{},
               mutedServerIds: const <String>{},
@@ -58,9 +63,9 @@ void main() {
               },
               unreadByChannel: const <String, int>{'dm-1': 3, 'dm-2': 0},
               unreadForServer: (_) => 0,
-              notificationCountForServer: (_) => 2,
+              notificationCountForServer: (id) => id == 's0' ? 2 : 0,
               unreadForDms: 3,
-              favoriteCount: 0,
+              favoriteCount: 7,
               isDemo: false,
               onSelectDms: () {},
               onSelectDmChannel: (id) => selectedDmId = id,
@@ -100,6 +105,19 @@ void main() {
       await tester.tap(find.text('AL'));
       expect(selectedDmId, 'dm-1');
 
+      await tester.drag(find.byType(ListView), const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('server-rail-dms')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('server-rail-favorites')),
+        findsNothing,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('server-rail-create')),
+      );
       await tester.tap(find.byIcon(LucideIcons.plus));
       expect(createServerTapped, isTrue);
     },

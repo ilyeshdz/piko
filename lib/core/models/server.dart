@@ -546,7 +546,7 @@ class YapinServerFolder {
     return <String, dynamic>{
       'id': id,
       'name': name,
-      'color': color,
+      'color': color?.toLowerCase(),
       'servers': serverIds,
     };
   }
