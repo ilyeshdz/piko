@@ -721,13 +721,18 @@ class _MentionPillState extends State<_MentionPill> {
       ),
     );
     if (widget.onTapDown == null) return pill;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTapDown: (d) => widget.onTapDown!(d.globalPosition),
-        child: pill,
+    // Clickable mention labels live inside the chat's SelectionArea. Excluding
+    // this small subtree keeps selectable Text's default I-beam cursor from
+    // taking precedence over the mention's click cursor.
+    return SelectionContainer.disabled(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTapDown: (d) => widget.onTapDown!(d.globalPosition),
+          child: pill,
+        ),
       ),
     );
   }

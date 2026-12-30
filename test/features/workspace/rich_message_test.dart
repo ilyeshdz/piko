@@ -156,47 +156,49 @@ void main() {
       MaterialApp(
         theme: PikoTheme.forPreset(PikoThemePreset.oled),
         home: Scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              PikoRichText(
-                text: 'Welcome <@$uid> in <#$cid> <@&$rid> <:cat:$eid>',
-                profiles: const <String, YapinProfile>{
-                  uid: YapinProfile(
-                    id: uid,
-                    username: 'alex',
-                    displayName: 'Alex',
-                  ),
-                },
-                channels: const <YapinChannel>[
-                  YapinChannel(id: cid, kind: 'text', name: 'general'),
-                ],
-                roles: const <YapinRole>[
-                  YapinRole(
-                    id: rid,
-                    serverId: 's1',
-                    name: 'Staff',
-                    color: '#10B981',
-                  ),
-                ],
-                emojisById: const <String, YapinEmoji>{},
-                onUserMentionTap: (id, _) => tappedUser = id,
-                onChannelMentionTap: (id) => tappedChannel = id,
-                onChannelMentionInfoTap: (id, _) => tappedChannelInfo = id,
-                onRoleMentionTap: (id, _) => tappedRole = id,
-              ),
-              PikoInviteCardView(
-                card: const YapinInviteCard(
-                  code: 'abc',
-                  serverId: 's1',
-                  name: 'Piko HQ',
-                  memberCount: 50,
-                  onlineCount: 12,
-                  partner: true,
+          body: SelectionArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                PikoRichText(
+                  text: 'Welcome <@$uid> in <#$cid> <@&$rid> <:cat:$eid>',
+                  profiles: const <String, YapinProfile>{
+                    uid: YapinProfile(
+                      id: uid,
+                      username: 'alex',
+                      displayName: 'Alex',
+                    ),
+                  },
+                  channels: const <YapinChannel>[
+                    YapinChannel(id: cid, kind: 'text', name: 'general'),
+                  ],
+                  roles: const <YapinRole>[
+                    YapinRole(
+                      id: rid,
+                      serverId: 's1',
+                      name: 'Staff',
+                      color: '#10B981',
+                    ),
+                  ],
+                  emojisById: const <String, YapinEmoji>{},
+                  onUserMentionTap: (id, _) => tappedUser = id,
+                  onChannelMentionTap: (id) => tappedChannel = id,
+                  onChannelMentionInfoTap: (id, _) => tappedChannelInfo = id,
+                  onRoleMentionTap: (id, _) => tappedRole = id,
                 ),
-                onJoin: () {},
-              ),
-            ],
+                PikoInviteCardView(
+                  card: const YapinInviteCard(
+                    code: 'abc',
+                    serverId: 's1',
+                    name: 'Piko HQ',
+                    memberCount: 50,
+                    onlineCount: 12,
+                    partner: true,
+                  ),
+                  onJoin: () {},
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -215,6 +217,17 @@ void main() {
           .any((region) => region.cursor == SystemMouseCursors.click),
       isTrue,
     );
+    expect(
+      tester
+          .widgetList<SelectionContainer>(
+            find.ancestor(
+              of: find.text('@Alex'),
+              matching: find.byType(SelectionContainer),
+            ),
+          )
+          .any((container) => container.registrar == null),
+      isTrue,
+    );
     expect(find.text('#general'), findsOneWidget);
     expect(
       tester
@@ -225,6 +238,17 @@ void main() {
             ),
           )
           .any((region) => region.cursor == SystemMouseCursors.click),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<SelectionContainer>(
+            find.ancestor(
+              of: find.text('#general'),
+              matching: find.byType(SelectionContainer),
+            ),
+          )
+          .any((container) => container.registrar == null),
       isTrue,
     );
     expect(find.text('@Staff'), findsOneWidget);

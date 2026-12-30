@@ -2781,19 +2781,24 @@ class _MessageRowState extends State<_MessageRow> {
                                 child: Row(
                                   children: <Widget>[
                                     Flexible(
-                                      child: MouseRegion(
-                                        cursor: SystemMouseCursors.click,
-                                        child: GestureDetector(
-                                          onTapDown: (d) => widget.onAuthorTap(
-                                            d.globalPosition,
-                                          ),
-                                          child: PikoStyledName(
-                                            text: authorName,
-                                            nameStyle: author?.nameStyle,
-                                            fallbackColor: nameColor,
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w600,
-                                            hoverUnderline: false,
+                                      // Message authors are selectable by the
+                                      // surrounding SelectionArea by default.
+                                      // Disable selection for this action so
+                                      // its click cursor remains visible.
+                                      child: SelectionContainer.disabled(
+                                        child: MouseRegion(
+                                          cursor: SystemMouseCursors.click,
+                                          child: GestureDetector(
+                                            onTapDown: (d) => widget
+                                                .onAuthorTap(d.globalPosition),
+                                            child: PikoStyledName(
+                                              text: authorName,
+                                              nameStyle: author?.nameStyle,
+                                              fallbackColor: nameColor,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              hoverUnderline: false,
+                                            ),
                                           ),
                                         ),
                                       ),
