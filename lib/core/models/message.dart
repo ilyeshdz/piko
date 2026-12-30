@@ -10,19 +10,26 @@ class YapinReaction {
     required this.messageId,
     required this.userId,
     required this.emoji,
+    this.isSuper = false,
   });
 
   final String id;
   final String messageId;
   final String userId;
   final String emoji;
+  final bool isSuper;
 
   factory YapinReaction.fromJson(Map<String, dynamic> json) {
     return YapinReaction(
       id: (json['id'] ?? '').toString(),
-      messageId: (json['message_id'] ?? '').toString(),
-      userId: (json['user_id'] ?? '').toString(),
-      emoji: (json['emoji'] ?? '').toString(),
+      messageId: (json['message_id'] ?? json['mid'] ?? '').toString(),
+      userId: (json['user_id'] ?? json['uid'] ?? '').toString(),
+      emoji: (json['emoji'] ?? json['emoji_id'] ?? '').toString(),
+      isSuper:
+          json['is_super'] == true ||
+          json['super'] == true ||
+          json['super_reaction'] == true ||
+          json['type'] == 'super',
     );
   }
 }

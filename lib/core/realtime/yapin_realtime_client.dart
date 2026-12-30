@@ -301,6 +301,7 @@ class YapinRealtimeClient {
         return;
 
       case 'reaction':
+      case 'reactions':
         _eventController.add(
           RtReactionEvent(
             operation: op,

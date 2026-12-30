@@ -3872,11 +3872,21 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final msgId = data['message_id']?.toString() ?? '';
       final userId = data['user_id']?.toString() ?? '';
       final emoji = data['emoji']?.toString() ?? '';
+      final isSuper =
+          data['is_super'] == true ||
+          data['super'] == true ||
+          data['super_reaction'] == true ||
+          data['type'] == 'super';
       if (msgId.isEmpty) return;
       final current = state.reactionsByMessage[msgId];
       if (current == null) return;
       final updated = current
-          .where((r) => !(r.userId == userId && r.emoji == emoji))
+          .where(
+            (r) =>
+                !(r.userId == userId &&
+                    r.emoji == emoji &&
+                    r.isSuper == isSuper),
+          )
           .toList();
       final next = Map<String, List<YapinReaction>>.from(
         state.reactionsByMessage,
