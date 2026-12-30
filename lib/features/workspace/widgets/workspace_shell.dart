@@ -721,6 +721,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                                 newFolderName: newFolderName,
                               ),
                           onRemoveFromFolder: controller.removeServerFromFolder,
+                          onReorderServers: (serverIds) =>
+                              controller.reorderServers(serverIds),
                           onResetServerOrder: controller.resetServerOrder,
                           onLeaveServer: controller.leaveServer,
                         ),

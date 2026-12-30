@@ -61,6 +61,9 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   bool failNextProfileUpdate = false;
   bool failNextMute = false;
   bool failNextBlock = false;
+  List<YapinServer> serverFixture = const <YapinServer>[
+    YapinServer(id: 's1', name: 'Server One', ownerId: 'u-2'),
+  ];
   Completer<UploadedAttachment>? attachmentUploadCompleter;
   BootstrapPayload? bootstrapOverride;
   Map<String, List<YapinChannelOverride>> channelOverridesFixture =
@@ -90,9 +93,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
         'u-me': YapinProfile(id: 'u-me', username: 'me', displayName: 'Me'),
         'u-2': YapinProfile(id: 'u-2', username: 'alex', displayName: 'Alex'),
       },
-      servers: const <YapinServer>[
-        YapinServer(id: 's1', name: 'Server One', ownerId: 'u-2'),
-      ],
+      servers: serverFixture,
       categories: const <ChannelCategory>[
         ChannelCategory(id: 'cat1', serverId: 's1', name: 'Main', position: 0),
       ],
@@ -356,6 +357,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<void> noteDevice(String deviceId) async {}
 
   List<YapinServerFolder> savedFolders = <YapinServerFolder>[];
+  List<String> savedServerOrder = <String>[];
   final Set<String> mutedServers = <String>{};
   final Set<String> mutedChannels = <String>{};
 
@@ -368,7 +370,9 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }
 
   @override
-  Future<void> saveServerOrder(List<String> serverIds) async {}
+  Future<void> saveServerOrder(List<String> serverIds) async {
+    savedServerOrder = List<String>.from(serverIds);
+  }
 
   @override
   Future<String> getOrCreateServerInvite(String serverId) async =>
@@ -1769,6 +1773,34 @@ void main() {
       container.read(workspaceControllerProvider).unreadByChannel,
       isEmpty,
     );
+  });
+
+  test('reorders servers optimistically and persists the display order', () async {
+    final fakeRepo = _FakeWorkspaceRepo()
+      ..serverFixture = const <YapinServer>[
+        YapinServer(id: 's1', name: 'Server One', ownerId: 'u-2'),
+        YapinServer(id: 's2', name: 'Server Two', ownerId: 'u-2'),
+      ];
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+        sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+        pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(workspaceControllerProvider);
+    await _pumpMicrotasks();
+    await container
+        .read(workspaceControllerProvider.notifier)
+        .reorderServers(const <String>['s2', 's1']);
+
+    expect(
+      container.read(workspaceControllerProvider).servers.map((s) => s.id),
+      <String>['s2', 's1'],
+    );
+    expect(fakeRepo.savedServerOrder, <String>['s2', 's1']);
   });
 
   test('allows admin and postRoles in read_only channels, hides private channels, and syncs realtime role updates', () async {

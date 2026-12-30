@@ -2507,6 +2507,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   final List<Timer> _timers = <Timer>[];
 
   late BootstrapPayload _bootstrap;
+  List<String> _demoDefaultServerOrder = <String>[];
   final Map<String, YapinProfile> _profiles = <String, YapinProfile>{};
   final Map<String, String> _friends = <String, String>{};
   final List<YapinChannel> _dmChannels = <YapinChannel>[];
@@ -3311,6 +3312,9 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       mutedChannelIds: const <String>{},
       featureFlags: const <String>{'demo_mode', 'api_hetzner'},
     );
+    _demoDefaultServerOrder = _bootstrap.servers
+        .map((server) => server.id)
+        .toList();
     _friends
       ..clear()
       ..addAll(_bootstrap.friends);
@@ -3695,7 +3699,22 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   }
 
   @override
-  Future<void> saveServerOrder(List<String> serverIds) async {}
+  Future<void> saveServerOrder(List<String> serverIds) async {
+    final order = serverIds.isEmpty ? _demoDefaultServerOrder : serverIds;
+    final byId = <String, YapinServer>{
+      for (final server in _bootstrap.servers) server.id: server,
+    };
+    final seen = <String>{};
+    final orderedIds = <String>[
+      for (final id in order)
+        if (byId.containsKey(id) && seen.add(id)) id,
+      for (final server in _bootstrap.servers)
+        if (seen.add(server.id)) server.id,
+    ];
+    _bootstrap.servers
+      ..clear()
+      ..addAll(orderedIds.map((id) => byId[id]!));
+  }
 
   @override
   Future<String> getOrCreateServerInvite(String serverId) async =>
@@ -4276,6 +4295,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     YapinServerTemplate template = YapinServerTemplate.blank,
   ]) {
     if (_bootstrap.servers.any((existing) => existing.id == server.id)) return;
+    _demoDefaultServerOrder = <String>[..._demoDefaultServerOrder, server.id];
     final categoryId = 'demo-category-${server.id}';
     final channelId = 'demo-channel-${server.id}';
     final members = Map<String, List<String>>.from(_bootstrap.membersByServer)

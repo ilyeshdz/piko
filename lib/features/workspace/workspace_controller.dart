@@ -1870,6 +1870,37 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<void> reorderServers(List<String> serverIds) async {
+    final repo = _repo;
+    if (repo == null || serverIds.isEmpty) return;
+    final previous = state.servers;
+    final byId = <String, YapinServer>{
+      for (final server in previous) server.id: server,
+    };
+    final seen = <String>{};
+    final orderedIds = <String>[
+      for (final id in serverIds)
+        if (byId.containsKey(id) && seen.add(id)) id,
+      for (final server in previous)
+        if (seen.add(server.id)) server.id,
+    ];
+    final reordered = orderedIds.map((id) => byId[id]!).toList();
+    if (orderedIds.join('\u0000') ==
+        previous.map((server) => server.id).join('\u0000')) {
+      return;
+    }
+    state = state.copyWith(servers: reordered);
+    try {
+      await repo.saveServerOrder(orderedIds);
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        servers: previous,
+        noticeMessage: 'Could not save server order: $err',
+      );
+    }
+  }
+
   Future<void> resetServerOrder() async {
     final repo = _repo;
     if (repo == null) return;

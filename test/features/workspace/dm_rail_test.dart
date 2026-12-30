@@ -75,6 +75,7 @@ void main() {
               onToggleMuteServer: (_) {},
               onAddToFolder: (_, {folderId, newFolderName}) {},
               onRemoveFromFolder: (_) {},
+              onReorderServers: (_) {},
               onResetServerOrder: () {},
               onLeaveServer: (_) {},
             ),

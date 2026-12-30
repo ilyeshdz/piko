@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,6 +41,7 @@ class ServerRail extends StatelessWidget {
     required this.onToggleMuteServer,
     required this.onAddToFolder,
     required this.onRemoveFromFolder,
+    required this.onReorderServers,
     required this.onResetServerOrder,
     required this.onLeaveServer,
     this.dmChannels = const <YapinChannel>[],
@@ -96,11 +98,23 @@ class ServerRail extends StatelessWidget {
   })
   onAddToFolder;
   final ValueChanged<String> onRemoveFromFolder;
+  final ValueChanged<List<String>> onReorderServers;
   final VoidCallback onResetServerOrder;
   final ValueChanged<String> onLeaveServer;
 
   int _notificationsForServer(String serverId) =>
       notificationCountForServer?.call(serverId) ?? unreadForServer(serverId);
+
+  Widget _reorderGesture(int index, Widget child) {
+    final immediate =
+        kIsWeb ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux;
+    return immediate
+        ? ReorderableDragStartListener(index: index, child: child)
+        : ReorderableDelayedDragStartListener(index: index, child: child);
+  }
 
   void _openServerMenu(BuildContext context, YapinServer server, Offset pos) {
     final isMuted = mutedServerIds.contains(server.id);
@@ -285,60 +299,93 @@ class ServerRail extends StatelessWidget {
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context)
                   .copyWith(scrollbars: false),
-              child: ListView.separated(
+              child: ReorderableListView.builder(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 itemCount: items.length + 2,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  if (index == items.length) {
-                    return _RailTile(
-                      tooltip: 'Discover servers',
-                      selected: navSection == WorkspaceNavSection.discover,
-                      unreadCount: 0,
-                      onTap: onSelectDiscover,
-                      child: Icon(
-                        LucideIcons.compass,
-                        size: 21,
-                        color: navSection == WorkspaceNavSection.discover
-                            ? Colors.white
-                            : colors.textSecondary,
-                      ),
-                    );
+                buildDefaultDragHandles: false,
+                onReorderItem: (oldIndex, newIndex) {
+                  if (oldIndex >= items.length || newIndex > items.length) {
+                    return;
                   }
-                  if (index == items.length + 1) {
-                    return _RailTile(
-                      tooltip: 'Create a server',
-                      selected: false,
-                      unreadCount: 0,
-                      onTap: onCreateServer,
-                      child: Icon(
-                        LucideIcons.plus,
-                        size: 22,
-                        color: colors.textSecondary,
+                  final reordered = List<_RailItem>.from(items);
+                  final moved = reordered.removeAt(oldIndex);
+                  reordered.insert(newIndex.clamp(0, reordered.length), moved);
+                  onReorderServers(<String>[
+                    for (final entry in reordered)
+                      if (entry.server != null)
+                        entry.server!.id
+                      else
+                        ...entry.folderServers!.map((server) => server.id),
+                  ]);
+                },
+                itemBuilder: (context, index) {
+                  if (index >= items.length) {
+                    final discover = index == items.length;
+                    return Padding(
+                      key: ValueKey<String>(
+                        discover
+                            ? 'server-rail-discover'
+                            : 'server-rail-create',
                       ),
+                      padding: EdgeInsets.only(
+                        top: index == 0 ? 0 : 8,
+                        bottom: index == items.length + 1 ? 0 : 0,
+                      ),
+                      child: discover
+                          ? _RailTile(
+                              tooltip: 'Discover servers',
+                              selected:
+                                  navSection == WorkspaceNavSection.discover,
+                              unreadCount: 0,
+                              onTap: onSelectDiscover,
+                              child: Icon(
+                                LucideIcons.compass,
+                                size: 21,
+                                color:
+                                    navSection == WorkspaceNavSection.discover
+                                    ? Colors.white
+                                    : colors.textSecondary,
+                              ),
+                            )
+                          : _RailTile(
+                              tooltip: 'Create a server',
+                              selected: false,
+                              unreadCount: 0,
+                              onTap: onCreateServer,
+                              child: Icon(
+                                LucideIcons.plus,
+                                size: 22,
+                                color: colors.textSecondary,
+                              ),
+                            ),
                     );
                   }
                   final item = items[index];
-                  if (item.folder != null) {
-                    final folder = item.folder!;
-                    final members = item.folderServers!;
-                    final isOpen = openFolderIds.contains(folder.id);
-                    return _FolderTile(
-                      folder: folder,
-                      servers: members,
-                      isOpen: isOpen,
-                      navSection: navSection,
-                      activeServerId: activeServerId,
-                      unreadForServer: unreadForServer,
-                      notificationCountForServer: _notificationsForServer,
-                      onToggle: () => onToggleFolder(folder.id),
-                      onSelectServer: onSelectServer,
-                      onSecondaryTapServer: (server, pos) =>
-                          _openServerMenu(context, server, pos),
-                    );
-                  }
-                  return _buildServerTile(context, item.server!);
+                  final key = item.folder != null
+                      ? 'folder:${item.folder!.id}'
+                      : 'server:${item.server!.id}';
+                  final child = item.folder != null
+                      ? _FolderTile(
+                          folder: item.folder!,
+                          servers: item.folderServers!,
+                          isOpen: openFolderIds.contains(item.folder!.id),
+                          navSection: navSection,
+                          activeServerId: activeServerId,
+                          unreadForServer: unreadForServer,
+                          notificationCountForServer: _notificationsForServer,
+                          onToggle: () => onToggleFolder(item.folder!.id),
+                          onSelectServer: onSelectServer,
+                          onSecondaryTapServer: (server, pos) =>
+                              _openServerMenu(context, server, pos),
+                        )
+                      : _buildServerTile(context, item.server!);
+                  return Padding(
+                    key: ValueKey<String>(key),
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _reorderGesture(index, child),
+                  );
                 },
+                proxyDecorator: (child, index, animation) => child,
               ),
             ),
           ),
