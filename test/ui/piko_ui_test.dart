@@ -632,6 +632,55 @@ void main() {
     expect(find.text('Beta'), findsOneWidget);
   });
 
+  testWidgets('searchable PikoDropdown filters and selects options', (
+    tester,
+  ) async {
+    var selected = 'Default';
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => PikoDropdown<String>(
+            value: selected,
+            items: const <String>['Default', 'Lato', 'Merriweather', 'Roboto'],
+            labelBuilder: (value) =>
+                value == 'Default' ? 'System default' : value,
+            searchable: true,
+            searchLabel: 'Search fonts',
+            searchHintText: 'Type a font name',
+            semanticLabel: 'Interface font',
+            onChanged: (value) => setState(() => selected = value),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('System default'));
+    await tester.pumpAndSettle();
+    final popover = find.byType(PikoPopoverSurface);
+    expect(popover, findsOneWidget);
+    expect(find.text('Search fonts'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(of: popover, matching: find.byType(PikoInput)),
+      'merri',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: popover, matching: find.text('Merriweather')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: popover, matching: find.text('Lato')),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.descendant(of: popover, matching: find.text('Merriweather')),
+    );
+    await tester.pumpAndSettle();
+    expect(selected, 'Merriweather');
+    expect(find.text('Merriweather'), findsOneWidget);
+  });
+
   testWidgets(
     'PikoBanner, showPikoToast, and disabled PikoSwitch behave cleanly',
     (tester) async {

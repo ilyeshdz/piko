@@ -91,7 +91,6 @@ class SettingsModal extends ConsumerStatefulWidget {
 class _SettingsModalState extends ConsumerState<SettingsModal> {
   late SettingsTab _activeTab = widget.initialTab;
   final _searchController = TextEditingController();
-  final _fontSearchController = TextEditingController();
   late final TextEditingController _displayNameController;
   late final TextEditingController _pronounsController;
   late final TextEditingController _statusController;
@@ -157,7 +156,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   @override
   void dispose() {
     _searchController.dispose();
-    _fontSearchController.dispose();
     _displayNameController.dispose();
     _pronounsController.dispose();
     _statusController.dispose();
@@ -1276,32 +1274,39 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   Widget _buildAppearanceTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final controller = ref.read(settingsControllerProvider.notifier);
-    final query = _fontSearchController.text.trim().toLowerCase();
-    final fontResults = _googleFontFamilies
-        .where((family) => family.toLowerCase().contains(query))
-        .toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         PikoSettingsSection(
           title: 'Typography',
-          description:
-              'Search Google Fonts and preview your selection across Piko.',
+          description: 'Choose a font and preview how it looks across Piko.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              PikoSettingTile(
-                title: 'Interface font',
-                description: settings.fontFamily == 'Default'
-                    ? 'System default'
-                    : settings.fontFamily,
-                trailing: PikoButton(
-                  label: 'Use default',
-                  size: PikoButtonSize.sm,
-                  variant: PikoButtonVariant.secondary,
-                  onPressed: settings.fontFamily == 'Default'
+              PikoSettingsField(
+                label: 'Interface font',
+                child: PikoDropdown<String>(
+                  value: settings.fontFamily,
+                  items: <String>['Default', ..._googleFontFamilies],
+                  labelBuilder: (family) =>
+                      family == 'Default' ? 'System default' : family,
+                  leadingBuilder: (family) => family == 'Default'
                       ? null
-                      : () => controller.setFontFamily('Default'),
+                      : SizedBox(
+                          width: 30,
+                          child: Text(
+                            'Aa',
+                            style: GoogleFontsLite.getFont(
+                              family,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                  semanticLabel: 'Interface font',
+                  searchLabel: 'Search Google Fonts',
+                  searchHintText: 'Type a font name…',
+                  searchable: true,
+                  onChanged: controller.setFontFamily,
                 ),
               ),
               const SizedBox(height: 8),
@@ -1319,48 +1324,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                       ?.copyWith(color: context.pikoColors.textPrimary),
                 ),
               ),
-              const SizedBox(height: 12),
-              PikoInput(
-                label: 'Search Google Fonts',
-                controller: _fontSearchController,
-                hintText: 'Search ${_googleFontFamilies.length} fonts…',
-                prefixIcon: LucideIcons.search,
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 8),
-              if (fontResults.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: Text(
-                    'No Google Fonts match that search.',
-                    style: TextStyle(color: context.pikoColors.textMuted),
-                  ),
-                )
-              else
-                SizedBox(
-                  height: 280,
-                  child: ListView.builder(
-                    itemCount: fontResults.length,
-                    itemBuilder: (context, index) {
-                      final family = fontResults[index];
-                      final selected = settings.fontFamily == family;
-                      return PikoSettingTile(
-                        title: family,
-                        compact: true,
-                        trailing: PikoButton(
-                          label: selected ? 'Selected' : 'Use font',
-                          size: PikoButtonSize.sm,
-                          variant: selected
-                              ? PikoButtonVariant.secondary
-                              : PikoButtonVariant.ghost,
-                          onPressed: selected
-                              ? null
-                              : () => controller.setFontFamily(family),
-                        ),
-                      );
-                    },
-                  ),
-                ),
             ],
           ),
         ),
@@ -1368,38 +1331,20 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         PikoSettingsSection(
           title: 'Emoji set',
           description: 'Choose how standard emoji appear throughout Piko.',
-          child: Column(
-            children: <Widget>[
-              for (final (emojiSet, title, description)
-                  in <(PikoEmojiSet, String, String)>[
-                    (
-                      PikoEmojiSet.fluent,
-                      'Microsoft Fluent',
-                      'Use Piko’s bundled illustrated emoji artwork.',
-                    ),
-                    (
-                      PikoEmojiSet.system,
-                      'System emoji',
-                      'Use the emoji style provided by your operating system.',
-                    ),
-                  ])
-                PikoSettingTile(
-                  title: title,
-                  description: description,
-                  trailing: PikoButton(
-                    label: settings.emojiSet == emojiSet
-                        ? 'Selected'
-                        : 'Use set',
-                    size: PikoButtonSize.sm,
-                    variant: settings.emojiSet == emojiSet
-                        ? PikoButtonVariant.secondary
-                        : PikoButtonVariant.ghost,
-                    onPressed: settings.emojiSet == emojiSet
-                        ? null
-                        : () => controller.setEmojiSet(emojiSet),
-                  ),
-                ),
-            ],
+          child: PikoSettingsField(
+            label: 'Emoji style',
+            child: PikoDropdown<PikoEmojiSet>(
+              value: settings.emojiSet,
+              items: PikoEmojiSet.values,
+              labelBuilder: (set) => switch (set) {
+                PikoEmojiSet.fluent => 'Microsoft Fluent',
+                PikoEmojiSet.system => 'System emoji',
+              },
+              semanticLabel: 'Emoji style',
+              searchLabel: 'Search emoji styles',
+              searchable: true,
+              onChanged: controller.setEmojiSet,
+            ),
           ),
         ),
         const SizedBox(height: 20),

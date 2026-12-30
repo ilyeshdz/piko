@@ -360,16 +360,35 @@ void main() {
       expect(find.text('Your themes'), findsNothing);
       expect(find.text('Typography'), findsWidgets);
       expect(find.text('Emoji set'), findsWidgets);
-      await tester.enterText(find.byType(PikoInput).last, 'Lato');
+      await tester.tap(find.text('System default'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(PikoButton, 'Use font'), findsOneWidget);
-      await tester.tap(find.widgetWithText(PikoButton, 'Use font'));
+      final fontPopover = find.byType(PikoPopoverSurface);
+      await tester.enterText(
+        find.descendant(of: fontPopover, matching: find.byType(PikoInput)),
+        'Lato',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: fontPopover, matching: find.text('Lato')).last,
+      );
       await tester.pumpAndSettle();
       expect(container.read(settingsControllerProvider).fontFamily, 'Lato');
-      final systemEmojiButton = find.widgetWithText(PikoButton, 'Use set').last;
-      await tester.ensureVisible(systemEmojiButton);
+      final emojiDropdown = find.text('Microsoft Fluent');
+      await tester.ensureVisible(emojiDropdown);
       await tester.pumpAndSettle();
-      await tester.tap(systemEmojiButton);
+      await tester.tap(emojiDropdown);
+      await tester.pumpAndSettle();
+      final emojiPopover = find.byType(PikoPopoverSurface);
+      await tester.enterText(
+        find.descendant(of: emojiPopover, matching: find.byType(PikoInput)),
+        'system',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(of: emojiPopover, matching: find.text('System emoji'))
+            .last,
+      );
       await tester.pumpAndSettle();
       expect(
         container.read(settingsControllerProvider).emojiSet,
