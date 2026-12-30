@@ -67,6 +67,41 @@ void main() {
     expect(find.text('Manage your custom themes.'), findsOneWidget);
   });
 
+  testWidgets('unsaved changes bar stays inside its local modal layout', (
+    tester,
+  ) async {
+    var resetCount = 0;
+    var saveCount = 0;
+    await tester.pumpWidget(
+      _wrap(
+        Container(
+          key: const ValueKey<String>('modal-content'),
+          width: 420,
+          padding: const EdgeInsets.all(12),
+          child: PikoUnsavedChangesBar(
+            message: 'Profile changes are not saved',
+            saveLabel: 'Save',
+            onReset: () => resetCount++,
+            onSave: () => saveCount++,
+          ),
+        ),
+      ),
+    );
+
+    final modal = find.byKey(const ValueKey<String>('modal-content'));
+    expect(
+      find.descendant(
+        of: modal,
+        matching: find.text('Profile changes are not saved'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Reset'));
+    await tester.tap(find.text('Save'));
+    expect(resetCount, 1);
+    expect(saveCount, 1);
+  });
+
   testWidgets('PikoSettingsSectionRegistry follows rendered section widgets', (
     tester,
   ) async {

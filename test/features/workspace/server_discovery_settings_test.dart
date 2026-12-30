@@ -105,14 +105,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Pristine form cannot be saved.
-    expect(
-      tester
-          .widget<PikoButton>(
-            find.widgetWithText(PikoButton, 'Save discovery settings'),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(find.byType(PikoUnsavedChangesBar), findsNothing);
     expect(find.textContaining('Listed once the server has 5'), findsOneWidget);
 
     final inputs = find.byType(EditableText);
@@ -123,9 +116,7 @@ void main() {
     expect(find.text('music'), findsOneWidget);
     expect(find.text('art'), findsOneWidget);
 
-    await tester.tap(
-      find.widgetWithText(PikoButton, 'Save discovery settings'),
-    );
+    await tester.tap(find.widgetWithText(PikoButton, 'Save'));
     await tester.pumpAndSettle();
     expect(stub.discovery?.description, 'A cozy place');
     expect(stub.discovery?.tags, <String>['music', 'art']);
@@ -150,13 +141,13 @@ void main() {
     await tester.enterText(linkFields.at(3), 'piko.app');
 
     stub.linkError = 'Could not save links.';
-    await tester.tap(find.widgetWithText(PikoButton, 'Save links'));
+    await tester.tap(find.widgetWithText(PikoButton, 'Save'));
     await tester.pumpAndSettle();
     expect(find.text('Could not save links.'), findsOneWidget);
     expect(find.text('Links saved.'), findsNothing);
 
     stub.linkError = null;
-    await tester.tap(find.widgetWithText(PikoButton, 'Save links'));
+    await tester.tap(find.widgetWithText(PikoButton, 'Save'));
     await tester.pumpAndSettle();
     expect(stub.links, <ServerLink>[
       const ServerLink(label: 'Site', url: 'piko.app'),

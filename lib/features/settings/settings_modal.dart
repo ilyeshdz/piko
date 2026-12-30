@@ -1180,75 +1180,85 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PikoSlider(
-          label: 'App zoom level',
-          value: settings.appZoom.toDouble(),
-          min: 50,
-          max: 200,
-          step: 5,
-          defaultValue: 100,
-          marks: const [50, 75, 100, 125, 150, 175, 200],
-          labelAllMarks: true,
-          commitOnRelease: true,
-          formatValue: (value) => '${value.round()}%',
-          onChanged: (value) => controller.setAppZoom(value.round()),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Use Ctrl/Cmd + + or − to zoom; Ctrl/Cmd + 0 resets.',
-          style: TextStyle(color: context.pikoColors.textMuted, fontSize: 12),
-        ),
-        const SizedBox(height: 24),
-        Divider(color: context.pikoColors.border, height: 1),
-        const SizedBox(height: 22),
-        Text(
-          'Messages',
-          style: TextStyle(
-            color: context.pikoColors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
+        PikoSettingsSection(
+          title: 'Display',
+          description: 'Adjust scale and motion to suit your needs.',
+          child: Column(
+            children: [
+              PikoSlider(
+                label: 'App zoom level',
+                value: settings.appZoom.toDouble(),
+                min: 50,
+                max: 200,
+                step: 5,
+                defaultValue: 100,
+                marks: const [50, 75, 100, 125, 150, 175, 200],
+                labelAllMarks: true,
+                commitOnRelease: true,
+                formatValue: (value) => '${value.round()}%',
+                onChanged: (value) => controller.setAppZoom(value.round()),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Use Ctrl/Cmd + + or − to zoom; Ctrl/Cmd + 0 resets.',
+                  style: TextStyle(
+                    color: context.pikoColors.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              PikoSettingTile(
+                title: 'Reduce motion',
+                description: 'Reduce animated effects.',
+                trailing: PikoSwitch(
+                  value: settings.reduceMotion,
+                  onChanged: (_) => controller.toggleReduceMotion(),
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 20),
-        PikoSlider(
-          label: 'Chat font size',
-          value: settings.chatFontSize.toDouble(),
-          min: 12,
-          max: 24,
-          step: 1,
-          defaultValue: 14,
-          marks: const [12, 14, 16, 18, 20, 22, 24],
-          formatValue: (value) => '${value.round()}px',
-          onChanged: (value) => controller.setChatFontSize(value.round()),
-        ),
-        const SizedBox(height: 22),
-        PikoSlider(
-          label: 'Space between message groups',
-          value: settings.messageGroupSpacing.toDouble(),
-          min: 0,
-          max: 24,
-          step: 1,
-          defaultValue: 9,
-          marks: const [0, 4, 9, 12, 16, 20, 24],
-          formatValue: (value) => '${value.round()}px',
-          onChanged: (value) =>
-              controller.setMessageGroupSpacing(value.round()),
-        ),
-        const SizedBox(height: 16),
-        PikoSettingTile(
-          title: 'Compact message mode',
-          description: 'Reduce spacing between messages.',
-          trailing: PikoSwitch(
-            value: settings.compactMode,
-            onChanged: (_) => controller.toggleCompactMode(),
-          ),
-        ),
-        PikoSettingTile(
-          title: 'Reduce motion',
-          description: 'Reduce animated effects.',
-          trailing: PikoSwitch(
-            value: settings.reduceMotion,
-            onChanged: (_) => controller.toggleReduceMotion(),
+        PikoSettingsSection(
+          title: 'Messages',
+          description: 'Tune message text size and spacing.',
+          child: Column(
+            children: [
+              PikoSlider(
+                label: 'Chat font size',
+                value: settings.chatFontSize.toDouble(),
+                min: 12,
+                max: 24,
+                step: 1,
+                defaultValue: 14,
+                marks: const [12, 14, 16, 18, 20, 22, 24],
+                formatValue: (value) => '${value.round()}px',
+                onChanged: (value) => controller.setChatFontSize(value.round()),
+              ),
+              const SizedBox(height: 22),
+              PikoSlider(
+                label: 'Space between message groups',
+                value: settings.messageGroupSpacing.toDouble(),
+                min: 0,
+                max: 24,
+                step: 1,
+                defaultValue: 9,
+                marks: const [0, 4, 9, 12, 16, 20, 24],
+                formatValue: (value) => '${value.round()}px',
+                onChanged: (value) =>
+                    controller.setMessageGroupSpacing(value.round()),
+              ),
+              PikoSettingTile(
+                title: 'Compact message mode',
+                description: 'Reduce spacing between messages.',
+                trailing: PikoSwitch(
+                  value: settings.compactMode,
+                  onChanged: (_) => controller.toggleCompactMode(),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -1257,23 +1267,24 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Widget _buildAppearanceTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
-    final colors = context.pikoColors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        PikoSettingTile(
-          title: 'Compact message mode',
-          description: 'Reduce vertical spacing between messages to fit more history on screen.',
-          trailing: PikoSwitch(
-            value: settings.compactMode,
-            onChanged: (_) => ref
-                .read(settingsControllerProvider.notifier)
-                .toggleCompactMode(),
+        PikoSettingsSection(
+          title: 'Message layout',
+          description: 'Choose how much conversation fits on screen.',
+          child: PikoSettingTile(
+            title: 'Compact message mode',
+            description: 'Reduce vertical spacing between messages to fit more history on screen.',
+            trailing: PikoSwitch(
+              value: settings.compactMode,
+              onChanged: (_) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .toggleCompactMode(),
+            ),
           ),
         ),
-        const SizedBox(height: 16),
-        Divider(color: colors.border),
-        const SizedBox(height: 14),
+        const SizedBox(height: 20),
         PikoSettingsSection(
           title: 'Decorative features & motion',
           description: 'Hide cosmetic overlays or pause animated text effects across members, DMs, and profiles.',
@@ -1380,31 +1391,31 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Widget _buildChatTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        PikoSettingTile(
-          title: 'Press Enter to send',
-          description: 'When enabled, Enter sends messages and Shift+Enter inserts a newline.',
-          trailing: PikoSwitch(
-            value: settings.sendOnEnter,
-            onChanged: (_) => ref
-                .read(settingsControllerProvider.notifier)
-                .toggleSendOnEnter(),
+    final controller = ref.read(settingsControllerProvider.notifier);
+    return PikoSettingsSection(
+      title: 'Chat behavior',
+      description: 'Control message sending and live conversation feedback.',
+      child: Column(
+        children: <Widget>[
+          PikoSettingTile(
+            title: 'Press Enter to send',
+            description: 'When enabled, Enter sends messages and Shift+Enter inserts a newline.',
+            trailing: PikoSwitch(
+              value: settings.sendOnEnter,
+              onChanged: (_) => controller.toggleSendOnEnter(),
+            ),
           ),
-        ),
-        PikoSettingTile(
-          title: 'Show typing indicators',
-          description:
-              'Show who is currently typing beneath the message timeline.',
-          trailing: PikoSwitch(
-            value: settings.showTypingIndicators,
-            onChanged: (_) => ref
-                .read(settingsControllerProvider.notifier)
-                .toggleTypingIndicators(),
+          PikoSettingTile(
+            title: 'Show typing indicators',
+            description:
+                'Show who is currently typing beneath the message timeline.',
+            trailing: PikoSwitch(
+              value: settings.showTypingIndicators,
+              onChanged: (_) => controller.toggleTypingIndicators(),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

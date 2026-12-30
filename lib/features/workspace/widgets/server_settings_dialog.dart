@@ -971,21 +971,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                           variant: PikoButtonVariant.danger,
                           onPressed: _savingRole ? null : _deleteSelectedRole,
                         ),
-                      if (canEditRole &&
-                          _hasRoleChanges(activeRole)) ...<Widget>[
-                        PikoButton(
-                          label: 'Reset',
-                          size: PikoButtonSize.sm,
-                          variant: PikoButtonVariant.secondary,
-                          onPressed: _savingRole ? null : _resetRoleDraft,
-                        ),
-                        PikoButton(
-                          label: 'Save',
-                          size: PikoButtonSize.sm,
-                          loading: _savingRole,
-                          onPressed: _savingRole ? null : _saveRoleOrEveryone,
-                        ),
-                      ],
                     ],
                   ),
                   if (_roleNotice != null) ...<Widget>[
@@ -998,6 +983,14 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                       ),
                     ),
                   ],
+                  if (canEditRole && _hasRoleChanges(activeRole))
+                    PikoUnsavedChangesBar(
+                      message: 'Role changes are not saved',
+                      saveLabel: 'Save',
+                      loading: _savingRole,
+                      onReset: _resetRoleDraft,
+                      onSave: _saveRoleOrEveryone,
+                    ),
                   const SizedBox(height: 12),
                   Expanded(
                     child: SingleChildScrollView(

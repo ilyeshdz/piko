@@ -310,14 +310,21 @@ class _ServerDiscoverySettingsPanelState
                   variant: PikoBannerVariant.success,
                 ),
               ],
-              const SizedBox(height: 14),
-              PikoButton(
-                label: 'Save discovery settings',
-                loading: _savingDiscovery,
-                onPressed: (!discoveryDirty || _savingDiscovery)
-                    ? null
-                    : _saveDiscovery,
-              ),
+              if (discoveryDirty)
+                PikoUnsavedChangesBar(
+                  message: 'Discovery settings are not saved',
+                  saveLabel: 'Save',
+                  loading: _savingDiscovery,
+                  onReset: () {
+                    setState(() {
+                      _discoverable = server.discoverable;
+                      _descriptionController.text = server.description;
+                      _tags = List<String>.of(server.tags);
+                      _discoveryError = null;
+                    });
+                  },
+                  onSave: _saveDiscovery,
+                ),
             ],
           ),
         ),
@@ -413,12 +420,24 @@ class _ServerDiscoverySettingsPanelState
                   variant: PikoBannerVariant.success,
                 ),
               ],
-              const SizedBox(height: 14),
-              PikoButton(
-                label: 'Save links',
-                loading: _savingLinks,
-                onPressed: (!linksDirty || _savingLinks) ? null : _saveLinks,
-              ),
+              if (linksDirty)
+                PikoUnsavedChangesBar(
+                  message: 'Link changes are not saved',
+                  saveLabel: 'Save',
+                  loading: _savingLinks,
+                  onReset: () {
+                    setState(() {
+                      for (final link in _links) {
+                        link.dispose();
+                      }
+                      _links
+                        ..clear()
+                        ..addAll(server.links.map((link) => _LinkDraft(link)));
+                      _linksError = null;
+                    });
+                  },
+                  onSave: _saveLinks,
+                ),
             ],
           ),
         ),

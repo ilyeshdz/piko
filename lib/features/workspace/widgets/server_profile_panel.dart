@@ -130,7 +130,6 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.pikoColors;
     final server = ref
         .watch(workspaceControllerProvider)
         .servers
@@ -259,28 +258,13 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
           ),
         ],
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            PikoButton(
-              label: 'Save changes',
-              loading: _saving,
-              onPressed: (!dirty || _saving || nameEmpty) ? null : _save,
-            ),
-            PikoButton(
-              label: 'Reset',
-              variant: PikoButtonVariant.secondary,
-              onPressed: (!dirty || _saving) ? null : () => _reset(server),
-            ),
-            if (dirty)
-              Text(
-                'Unsaved changes',
-                style: TextStyle(color: colors.textMuted, fontSize: 12),
-              ),
-          ],
-        ),
+        if (dirty)
+          PikoUnsavedChangesBar(
+            onReset: () => _reset(server),
+            onSave: _save,
+            loading: _saving,
+            canSave: !nameEmpty,
+          ),
       ],
     );
   }
