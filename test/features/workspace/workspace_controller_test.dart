@@ -281,6 +281,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     required String emoji,
     required bool add,
     required String userId,
+    bool superReaction = false,
   }) async {}
 
   @override

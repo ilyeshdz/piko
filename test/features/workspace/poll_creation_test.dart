@@ -55,7 +55,7 @@ void main() {
               onDeleteMessage: (_, _) async {},
               onRetryMessage: (_, _) async {},
               onDiscardMessage: (_, _) {},
-              onToggleReaction: (_, _) async {},
+              onToggleReaction: (_, _, {superReaction = false}) async {},
               onLoadOlder: () {},
               onToggleFavorite: () {},
               onToggleMembers: () {},

@@ -3393,6 +3393,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   Future<void> toggleReaction({
     required String messageId,
     required String emoji,
+    bool superReaction = false,
   }) async {
     final repo = _repo;
     if (repo == null) return;
@@ -3414,6 +3415,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final userId = state.currentUserId;
     final existing =
         state.reactionsByMessage[messageId] ?? const <YapinReaction>[];
+    if (superReaction && existing.any((r) => r.userId == userId && r.isSuper)) {
+      state = state.copyWith(
+        noticeMessage: 'You can only add one super reaction per message.',
+      );
+      return;
+    }
     final hasReacted = existing.any(
       (r) => r.userId == userId && r.emoji == emoji,
     );
@@ -3422,15 +3429,19 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       state.reactionsByMessage,
     );
     final updatedList = List<YapinReaction>.from(existing);
-    if (hasReacted) {
+    if (hasReacted && !superReaction) {
       updatedList.removeWhere((r) => r.userId == userId && r.emoji == emoji);
     } else {
+      if (superReaction) {
+        updatedList.removeWhere((r) => r.userId == userId && r.emoji == emoji);
+      }
       updatedList.add(
         YapinReaction(
           id: 'local-$messageId-$emoji-$userId',
           messageId: messageId,
           userId: userId,
           emoji: emoji,
+          isSuper: superReaction,
         ),
       );
     }
@@ -3443,6 +3454,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         emoji: emoji,
         add: !hasReacted,
         userId: userId,
+        superReaction: superReaction,
       );
     } on Object catch (err) {
       if (!ref.mounted) return;

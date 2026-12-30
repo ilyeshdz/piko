@@ -102,6 +102,7 @@ abstract class WorkspaceRepository {
     required String emoji,
     required bool add,
     required String userId,
+    bool superReaction = false,
   });
 
   Future<String> openOrCreateDm(String otherUserId);
@@ -620,7 +621,15 @@ class LiveYapinRepository implements WorkspaceRepository {
     required String emoji,
     required bool add,
     required String userId,
+    bool superReaction = false,
   }) async {
+    if (superReaction) {
+      await httpClient.rpc(
+        'react_super',
+        params: <String, dynamic>{'mid': messageId, 'e': emoji},
+      );
+      return;
+    }
     if (add) {
       await httpClient.restPost(
         'reactions',
@@ -3506,8 +3515,25 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     required String emoji,
     required bool add,
     required String userId,
+    bool superReaction = false,
   }) async {
     final list = _reactions.putIfAbsent(messageId, () => <YapinReaction>[]);
+    if (superReaction) {
+      if (list.any((r) => r.userId == userId && r.isSuper)) {
+        throw StateError('One super reaction per message.');
+      }
+      list.removeWhere((r) => r.userId == userId && r.emoji == emoji);
+      list.add(
+        YapinReaction(
+          id: _uuid.v4(),
+          messageId: messageId,
+          userId: userId,
+          emoji: emoji,
+          isSuper: true,
+        ),
+      );
+      return;
+    }
     if (add) {
       final exists = list.any((r) => r.userId == userId && r.emoji == emoji);
       if (!exists) {

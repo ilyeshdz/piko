@@ -127,7 +127,12 @@ class ChatPane extends StatefulWidget {
   final Future<void> Function(String messageId, String channelId)
   onRetryMessage;
   final void Function(String messageId, String channelId) onDiscardMessage;
-  final Future<void> Function(String messageId, String emoji) onToggleReaction;
+  final Future<void> Function(
+    String messageId,
+    String emoji, {
+    bool superReaction,
+  })
+  onToggleReaction;
   final VoidCallback onLoadOlder;
   final VoidCallback onToggleFavorite;
   final VoidCallback onToggleMembers;
@@ -989,6 +994,7 @@ class _ChatPaneState extends State<ChatPane> {
     String messageId,
     Offset anchor,
   ) {
+    var superReaction = false;
     showPikoPopover<void>(
       context: context,
       barrierLabel: 'Dismiss reaction picker',
@@ -1010,17 +1016,40 @@ class _ChatPaneState extends State<ChatPane> {
               child: SizedBox(
                 width: width,
                 height: height,
-                child: ComposerMediaPicker(
-                  userId: widget.state.currentUserId,
-                  initialTab: MediaPickerTab.emojis,
-                  emojisOnly: true,
-                  emojis: widget.state.emojisById,
-                  onLoadStickers: widget.onLoadStickers,
-                  onSearchGifs: widget.onSearchGifs,
-                  onInsertText: (emoji) =>
-                      widget.onToggleReaction(messageId, emoji),
-                  onSendMedia: (_) {},
-                  onClose: () => Navigator.of(dialogContext).pop(),
+                child: StatefulBuilder(
+                  builder: (context, setPickerState) => Column(
+                    children: [
+                      if (widget.state.isFeatureFlagEnabled(
+                        'super_reactions',
+                        serverId: widget.state.activeServerId,
+                      ))
+                        PikoSettingTile(
+                          title: 'Super reaction',
+                          trailing: PikoSwitch(
+                            value: superReaction,
+                            onChanged: (value) =>
+                                setPickerState(() => superReaction = value),
+                          ),
+                        ),
+                      Expanded(
+                        child: ComposerMediaPicker(
+                          userId: widget.state.currentUserId,
+                          initialTab: MediaPickerTab.emojis,
+                          emojisOnly: true,
+                          emojis: widget.state.emojisById,
+                          onLoadStickers: widget.onLoadStickers,
+                          onSearchGifs: widget.onSearchGifs,
+                          onInsertText: (emoji) => widget.onToggleReaction(
+                            messageId,
+                            emoji,
+                            superReaction: superReaction,
+                          ),
+                          onSendMedia: (_) {},
+                          onClose: () => Navigator.of(dialogContext).pop(),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

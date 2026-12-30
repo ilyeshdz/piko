@@ -871,8 +871,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           ),
                       onRetryMessage: controller.retryMessage,
                       onDiscardMessage: controller.discardFailedMessage,
-                      onToggleReaction: (messageId, emoji) => controller
-                          .toggleReaction(messageId: messageId, emoji: emoji),
+                      onToggleReaction:
+                          (messageId, emoji, {superReaction = false}) =>
+                              controller.toggleReaction(
+                                messageId: messageId,
+                                emoji: emoji,
+                                superReaction: superReaction,
+                              ),
                       onLoadOlder: () {
                         final cid = state.activeChannelId;
                         if (cid != null) {
