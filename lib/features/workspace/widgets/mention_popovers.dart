@@ -268,17 +268,6 @@ Future<void> showServerInfoPopover({
     barrierLabel: 'Dismiss server preview',
     builder: (dialogContext) {
       final localAnchor = pikoPopoverLocalPosition(dialogContext, anchor);
-      final size = MediaQuery.of(dialogContext).size;
-      const margin = 16.0;
-      const gap = 10.0;
-      final left = localAnchor.dx + gap;
-      final width = math.min(320.0, math.max(0.0, size.width - margin - left));
-      final desiredHeight = math.min(520.0, math.max(0.0, size.height - 32));
-      final sideTop = (localAnchor.dy - desiredHeight / 2)
-          .clamp(margin, math.max(margin, size.height - desiredHeight - margin))
-          .toDouble();
-      final top = sideTop;
-      final height = desiredHeight;
       final colors = dialogContext.pikoColors;
       final current = server;
       final iconUrl = current == null
@@ -291,109 +280,112 @@ Future<void> showServerInfoPopover({
 
       return Stack(
         children: <Widget>[
-          Positioned(
-            left: left,
-            top: top,
-            child: PikoPopoverSurface(
-              width: width,
-              padding: const EdgeInsets.all(18),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: math.max(0.0, height - 36),
-                ),
+          CustomSingleChildLayout(
+            delegate: _RightAnchoredPopoverLayout(anchor: localAnchor),
+            child: LayoutBuilder(
+              builder: (context, constraints) => PikoPopoverSurface(
+                width: math.min(320.0, constraints.maxWidth),
+                padding: const EdgeInsets.all(18),
                 child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      PikoServerIcon(
-                        initials:
-                            current?.initials ?? fallbackTag.toUpperCase(),
-                        imageUrl: iconUrl,
-                        size: 82,
-                        borderRadius: 20,
-                        fontSize: 24,
-                        backgroundColor: colors.composerBg,
-                        borderColor: colors.borderStrong,
-                        borderWidth: 2,
-                      ),
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 7,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: <Widget>[
-                          Text(
-                            current?.name ?? fallbackTag,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          if (current?.isPartner == true)
-                            PikoBadgePill(
-                              label: 'PARTNER',
-                              icon: LucideIcons.house,
-                              backgroundColor: colors.composerBg,
-                              foregroundColor: colors.textSecondary,
-                              borderColor: colors.borderStrong,
-                              compact: true,
-                            ),
-                          PikoServerTagBadge(tag: current?.tag ?? fallbackTag),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (current != null)
-                        Text(
-                          '● $onlineCount Online  ·  ${current.memberCount} Members${createdLabel == null ? '' : '\n$createdLabel'}',
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 14,
-                            height: 1.5,
-                          ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight - 36,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        PikoServerIcon(
+                          initials:
+                              current?.initials ?? fallbackTag.toUpperCase(),
+                          imageUrl: iconUrl,
+                          size: 82,
+                          borderRadius: 20,
+                          fontSize: 24,
+                          backgroundColor: colors.composerBg,
+                          borderColor: colors.borderStrong,
+                          borderWidth: 2,
                         ),
-                      if (current != null &&
-                          current.description.trim().isNotEmpty) ...<Widget>[
                         const SizedBox(height: 14),
-                        Text(
-                          current.description.trim(),
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 14,
-                            height: 1.45,
-                          ),
+                        Wrap(
+                          spacing: 7,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            Text(
+                              current?.name ?? fallbackTag,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (current?.isPartner == true)
+                              PikoBadgePill(
+                                label: 'PARTNER',
+                                icon: LucideIcons.house,
+                                backgroundColor: colors.composerBg,
+                                foregroundColor: colors.textSecondary,
+                                borderColor: colors.borderStrong,
+                                compact: true,
+                              ),
+                            PikoServerTagBadge(
+                              tag: current?.tag ?? fallbackTag,
+                            ),
+                          ],
                         ),
-                      ],
-                      if (current == null) ...<Widget>[
                         const SizedBox(height: 8),
-                        Text(
-                          'This server is invite only or no longer available.',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 14,
+                        if (current != null)
+                          Text(
+                            '● $onlineCount Online  ·  ${current.memberCount} Members${createdLabel == null ? '' : '\n$createdLabel'}',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 14,
+                              height: 1.5,
+                            ),
                           ),
-                        ),
+                        if (current != null &&
+                            current.description.trim().isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 14),
+                          Text(
+                            current.description.trim(),
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 14,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                        if (current == null) ...<Widget>[
+                          const SizedBox(height: 8),
+                          Text(
+                            'This server is invite only or no longer available.',
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                        if (current != null &&
+                            ((isJoined && onOpenServer != null) ||
+                                (!isJoined &&
+                                    current.discoverable &&
+                                    onJoinServer != null))) ...<Widget>[
+                          const SizedBox(height: 16),
+                          PikoButton(
+                            label: isJoined ? 'Open server' : 'Join server',
+                            icon: isJoined
+                                ? LucideIcons.arrowRight
+                                : LucideIcons.userRoundPlus,
+                            expand: true,
+                            onPressed: () {
+                              Navigator.of(dialogContext).pop();
+                              (isJoined ? onOpenServer : onJoinServer)?.call();
+                            },
+                          ),
+                        ],
                       ],
-                      if (current != null &&
-                          ((isJoined && onOpenServer != null) ||
-                              (!isJoined &&
-                                  current.discoverable &&
-                                  onJoinServer != null))) ...<Widget>[
-                        const SizedBox(height: 16),
-                        PikoButton(
-                          label: isJoined ? 'Open server' : 'Join server',
-                          icon: isJoined
-                              ? LucideIcons.arrowRight
-                              : LucideIcons.userRoundPlus,
-                          expand: true,
-                          onPressed: () {
-                            Navigator.of(dialogContext).pop();
-                            (isJoined ? onOpenServer : onJoinServer)?.call();
-                          },
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -403,4 +395,46 @@ Future<void> showServerInfoPopover({
       );
     },
   );
+}
+
+/// Keeps server previews on the anchor's right and centers them against the
+/// actual laid out card height, so short previews do not jump upward as if
+/// they were the maximum scroll height.
+class _RightAnchoredPopoverLayout extends SingleChildLayoutDelegate {
+  const _RightAnchoredPopoverLayout({required this.anchor});
+
+  final Offset anchor;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    const margin = 16.0;
+    const gap = 10.0;
+    return BoxConstraints(
+      maxWidth: math
+          .max(0.0, constraints.maxWidth - anchor.dx - gap - margin)
+          .clamp(0.0, 320.0)
+          .toDouble(),
+      maxHeight: math.max(0.0, constraints.maxHeight - margin * 2),
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    const margin = 16.0;
+    const gap = 10.0;
+    final left = (anchor.dx + gap)
+        .clamp(0.0, math.max(0.0, size.width - childSize.width))
+        .toDouble();
+    final top = (anchor.dy - childSize.height / 2)
+        .clamp(
+          margin,
+          math.max(margin, size.height - childSize.height - margin),
+        )
+        .toDouble();
+    return Offset(left, top);
+  }
+
+  @override
+  bool shouldRelayout(covariant _RightAnchoredPopoverLayout oldDelegate) =>
+      oldDelegate.anchor != anchor;
 }

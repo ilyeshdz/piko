@@ -2758,12 +2758,12 @@ class _MessageRowState extends State<_MessageRow> {
                                 child: Row(
                                   children: <Widget>[
                                     Flexible(
-                                      child: GestureDetector(
-                                        onTapDown: (d) => widget.onAuthorTap(
-                                          d.globalPosition,
-                                        ),
-                                        child: MouseRegion(
-                                          cursor: SystemMouseCursors.click,
+                                      child: MouseRegion(
+                                        cursor: SystemMouseCursors.click,
+                                        child: GestureDetector(
+                                          onTapDown: (d) => widget.onAuthorTap(
+                                            d.globalPosition,
+                                          ),
                                           child: PikoStyledName(
                                             text: authorName,
                                             nameStyle: author?.nameStyle,
