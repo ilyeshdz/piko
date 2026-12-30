@@ -62,6 +62,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
     required this.offline,
     required this.danger,
     required this.link,
+    required this.reactionGold,
+    required this.reactionGoldBright,
+    required this.reactionBorder,
+    required this.reactionBackground,
+    required this.reactionBackgroundStrong,
+    required this.reactionText,
+    required this.reactionGlow,
   });
 
   final Color titlebarBg;
@@ -91,6 +98,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
   final Color offline;
   final Color danger;
   final Color link;
+  final Color reactionGold;
+  final Color reactionGoldBright;
+  final Color reactionBorder;
+  final Color reactionBackground;
+  final Color reactionBackgroundStrong;
+  final Color reactionText;
+  final Color reactionGlow;
 
   static const String defaultAccentHex = '#A855FF';
   static const Color defaultAccent = Color(0xFFA855FF);
@@ -124,6 +138,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
     offline: Color(0xFF6D727D),
     danger: Color(0xFFF23F43),
     link: Color(0xFF5CAEFF),
+    reactionGold: Color(0xFFF6C24A),
+    reactionGoldBright: Color(0xFFFFE39A),
+    reactionBorder: Color(0xFFF7C758),
+    reactionBackground: Color(0x2BF6C24A),
+    reactionBackgroundStrong: Color(0x45F6C24A),
+    reactionText: Color(0xFFFFE6AD),
+    reactionGlow: Color(0x6BF6C24A),
   );
 
   /// Softer dark charcoal alternative.
@@ -155,6 +176,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
     offline: Color(0xFF6D727D),
     danger: Color(0xFFF23F43),
     link: Color(0xFF5CAEFF),
+    reactionGold: Color(0xFFF6C24A),
+    reactionGoldBright: Color(0xFFFFE39A),
+    reactionBorder: Color(0xFFF7C758),
+    reactionBackground: Color(0x2BF6C24A),
+    reactionBackgroundStrong: Color(0x45F6C24A),
+    reactionText: Color(0xFFFFE6AD),
+    reactionGlow: Color(0x6BF6C24A),
   );
 
   /// Crisp light palette.
@@ -186,6 +214,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
     offline: Color(0xFF949BA4),
     danger: Color(0xFFD93337),
     link: Color(0xFF1D6CE0),
+    reactionGold: Color(0xFFB47700),
+    reactionGoldBright: Color(0xFF8C5B00),
+    reactionBorder: Color(0xFFD49A17),
+    reactionBackground: Color(0xFFFFF2CC),
+    reactionBackgroundStrong: Color(0xFFFFE49A),
+    reactionText: Color(0xFF684600),
+    reactionGlow: Color(0x47D49A17),
   );
 
   static PikoColors forPreset(PikoThemePreset preset) {
@@ -225,6 +260,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
     'offline',
     'danger',
     'link',
+    'reactionGold',
+    'reactionGoldBright',
+    'reactionBorder',
+    'reactionBackground',
+    'reactionBackgroundStrong',
+    'reactionText',
+    'reactionGlow',
   ];
 
   String colorHex(String token) {
@@ -256,6 +298,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
       'offline' => offline,
       'danger' => danger,
       'link' => link,
+      'reactionGold' => reactionGold,
+      'reactionGoldBright' => reactionGoldBright,
+      'reactionBorder' => reactionBorder,
+      'reactionBackground' => reactionBackground,
+      'reactionBackgroundStrong' => reactionBackgroundStrong,
+      'reactionText' => reactionText,
+      'reactionGlow' => reactionGlow,
       _ => throw ArgumentError.value(
         token,
         'token',
@@ -306,6 +355,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
       offline: parsed['offline'],
       danger: parsed['danger'],
       link: parsed['link'],
+      reactionGold: parsed['reactionGold'],
+      reactionGoldBright: parsed['reactionGoldBright'],
+      reactionBorder: parsed['reactionBorder'],
+      reactionBackground: parsed['reactionBackground'],
+      reactionBackgroundStrong: parsed['reactionBackgroundStrong'],
+      reactionText: parsed['reactionText'],
+      reactionGlow: parsed['reactionGlow'],
     );
   }
 
@@ -356,6 +412,13 @@ class PikoColors extends ThemeExtension<PikoColors> {
     Color? offline,
     Color? danger,
     Color? link,
+    Color? reactionGold,
+    Color? reactionGoldBright,
+    Color? reactionBorder,
+    Color? reactionBackground,
+    Color? reactionBackgroundStrong,
+    Color? reactionText,
+    Color? reactionGlow,
   }) {
     return PikoColors(
       titlebarBg: titlebarBg ?? this.titlebarBg,
@@ -385,6 +448,14 @@ class PikoColors extends ThemeExtension<PikoColors> {
       offline: offline ?? this.offline,
       danger: danger ?? this.danger,
       link: link ?? this.link,
+      reactionGold: reactionGold ?? this.reactionGold,
+      reactionGoldBright: reactionGoldBright ?? this.reactionGoldBright,
+      reactionBorder: reactionBorder ?? this.reactionBorder,
+      reactionBackground: reactionBackground ?? this.reactionBackground,
+      reactionBackgroundStrong:
+          reactionBackgroundStrong ?? this.reactionBackgroundStrong,
+      reactionText: reactionText ?? this.reactionText,
+      reactionGlow: reactionGlow ?? this.reactionGlow,
     );
   }
 
@@ -419,6 +490,25 @@ class PikoColors extends ThemeExtension<PikoColors> {
       offline: Color.lerp(offline, other.offline, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
       link: Color.lerp(link, other.link, t)!,
+      reactionGold: Color.lerp(reactionGold, other.reactionGold, t)!,
+      reactionGoldBright: Color.lerp(
+        reactionGoldBright,
+        other.reactionGoldBright,
+        t,
+      )!,
+      reactionBorder: Color.lerp(reactionBorder, other.reactionBorder, t)!,
+      reactionBackground: Color.lerp(
+        reactionBackground,
+        other.reactionBackground,
+        t,
+      )!,
+      reactionBackgroundStrong: Color.lerp(
+        reactionBackgroundStrong,
+        other.reactionBackgroundStrong,
+        t,
+      )!,
+      reactionText: Color.lerp(reactionText, other.reactionText, t)!,
+      reactionGlow: Color.lerp(reactionGlow, other.reactionGlow, t)!,
     );
   }
 }

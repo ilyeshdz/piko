@@ -174,6 +174,31 @@ void main() {
     );
   });
 
+  test('theme data reset removes custom themes and restores defaults', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final controller = container.read(settingsControllerProvider.notifier);
+    controller.saveCustomTheme(
+      const PikoCustomTheme(
+        id: 'reset-me',
+        name: 'Temporary',
+        basePreset: PikoThemePreset.light,
+        colors: <String, String>{'chatBg': '#222222'},
+      ),
+    );
+    controller.setPrimaryColor('#123456');
+    controller.toggleHighContrast();
+
+    controller.resetThemeData();
+    final restored = container.read(settingsControllerProvider);
+    expect(restored.customThemes, isEmpty);
+    expect(restored.activeCustomThemeId, isEmpty);
+    expect(restored.themePreset, PikoThemePreset.oled);
+    expect(restored.primaryColorHex, PikoColors.defaultAccentHex);
+    expect(restored.fontFamily, 'Default');
+    expect(restored.highContrast, isFalse);
+  });
+
   test(
     'SettingsController manages and persists decorative and motion flags',
     () async {

@@ -27,28 +27,14 @@ class PikoSuperReactionColors {
 
   factory PikoSuperReactionColors.of(BuildContext context) {
     final colors = context.pikoColors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    if (dark) {
-      final gold = Color.lerp(colors.idle, const Color(0xFFFFD86B), 0.42)!;
-      return PikoSuperReactionColors(
-        gold: gold,
-        goldBright: const Color(0xFFFFE39A),
-        border: Color.lerp(gold, Colors.white, 0.08)!,
-        background: gold.withValues(alpha: 0.17),
-        backgroundStrong: gold.withValues(alpha: 0.27),
-        text: const Color(0xFFFFE6AD),
-        glow: gold.withValues(alpha: 0.42),
-      );
-    }
-    const gold = Color(0xFFB47700);
     return PikoSuperReactionColors(
-      gold: gold,
-      goldBright: const Color(0xFF8C5B00),
-      border: const Color(0xFFD49A17),
-      background: const Color(0xFFFFF2CC),
-      backgroundStrong: const Color(0xFFFFE49A),
-      text: const Color(0xFF684600),
-      glow: const Color(0xFFD49A17).withValues(alpha: 0.28),
+      gold: colors.reactionGold,
+      goldBright: colors.reactionGoldBright,
+      border: colors.reactionBorder,
+      background: colors.reactionBackground,
+      backgroundStrong: colors.reactionBackgroundStrong,
+      text: colors.reactionText,
+      glow: colors.reactionGlow,
     );
   }
 }

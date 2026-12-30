@@ -318,7 +318,7 @@ void main() {
       await tester.tap(find.text('Themes'));
       await tester.pumpAndSettle();
       expect(find.text('Your themes'), findsOneWidget);
-      expect(find.text('Base theme'), findsOneWidget);
+      expect(find.text('Theme'), findsWidgets);
       expect(find.text('Colors and fonts'), findsOneWidget);
       expect(find.text('Typography'), findsOneWidget);
       expect(find.text('Surfaces'), findsOneWidget);

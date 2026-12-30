@@ -73,20 +73,20 @@ class _PikoButtonState extends State<PikoButton> {
       ),
     };
 
-    final verticalPad = widget.size == PikoButtonSize.sm ? 6.0 : 10.0;
-    final horizontalPad = widget.size == PikoButtonSize.sm ? 11.0 : 16.0;
-    final fontSize = widget.size == PikoButtonSize.sm ? 12.5 : 13.5;
+    final verticalPad = widget.size == PikoButtonSize.sm ? 4.0 : 7.0;
+    final horizontalPad = widget.size == PikoButtonSize.sm ? 8.0 : 12.0;
+    final fontSize = widget.size == PikoButtonSize.sm ? 12.0 : 13.0;
 
     final content = Row(
       mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
         if (widget.loading) ...<Widget>[
-          PikoSpinner(size: 14, strokeWidth: 2, color: fg),
-          const SizedBox(width: 8),
+          PikoSpinner(size: 13, strokeWidth: 2, color: fg),
+          const SizedBox(width: 6),
         ] else if (widget.icon != null) ...<Widget>[
-          Icon(widget.icon, size: fontSize + 2.5, color: fg),
-          const SizedBox(width: 7),
+          Icon(widget.icon, size: fontSize + 1, color: fg),
+          const SizedBox(width: 5),
         ],
         Flexible(
           child: Text(

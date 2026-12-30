@@ -311,6 +311,48 @@ class SettingsController extends Notifier<PikoSettingsState> {
     });
   }
 
+  void saveCustomThemes(Iterable<PikoCustomTheme> imported) {
+    final themes = [...state.customThemes];
+    for (final theme in imported) {
+      final index = themes.indexWhere((item) => item.id == theme.id);
+      if (index < 0) {
+        themes.add(theme);
+      } else {
+        themes[index] = theme;
+      }
+    }
+    state = state.copyWith(customThemes: List.unmodifiable(themes));
+    _save(
+      (prefs) => prefs.setString(
+        _kCustomThemes,
+        jsonEncode(
+          themes
+              .map((item) => <String, Object?>{...item.toJson(), 'id': item.id})
+              .toList(),
+        ),
+      ),
+    );
+  }
+
+  void resetThemeData() {
+    state = state.copyWith(
+      themePreset: PikoThemePreset.oled,
+      primaryColorHex: PikoColors.defaultAccentHex,
+      fontFamily: 'Default',
+      customThemes: const <PikoCustomTheme>[],
+      activeCustomThemeId: '',
+      highContrast: false,
+    );
+    _save((prefs) {
+      prefs.setString(_kTheme, PikoThemePreset.oled.name);
+      prefs.setString(_kPrimaryColor, PikoColors.defaultAccentHex);
+      prefs.setString(_kFontFamily, 'Default');
+      prefs.setString(_kCustomThemes, '[]');
+      prefs.setString(_kActiveCustomTheme, '');
+      prefs.setBool(_kHighContrast, false);
+    });
+  }
+
   void activateCustomTheme(String id) {
     if (!state.customThemes.any((theme) => theme.id == id)) return;
     state = state.copyWith(activeCustomThemeId: id);
