@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/features/settings/settings_controller.dart';
+import 'package:piko/features/settings/custom_theme.dart';
 import 'package:piko/ui/tokens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -133,6 +134,45 @@ void main() {
       expect(restored.compactMode, isTrue);
     },
   );
+
+  test('SettingsController persists and activates custom themes', () async {
+    final first = ProviderContainer();
+    final controller = first.read(settingsControllerProvider.notifier);
+    const theme = PikoCustomTheme(
+      id: 'my-theme',
+      name: 'Evening',
+      basePreset: PikoThemePreset.obsidian,
+      colors: <String, String>{'chatBg': '#141520'},
+    );
+    controller.saveCustomTheme(theme);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    first.dispose();
+
+    final restored = ProviderContainer();
+    addTearDown(restored.dispose);
+    restored.read(settingsControllerProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      restored.read(settingsControllerProvider).customThemes,
+      hasLength(1),
+    );
+    expect(
+      restored.read(settingsControllerProvider).activeCustomThemeId,
+      theme.id,
+    );
+    expect(
+      restored.read(settingsControllerProvider).customThemes.single.colors,
+      theme.colors,
+    );
+
+    restored
+        .read(settingsControllerProvider.notifier)
+        .setThemePreset(PikoThemePreset.light);
+    expect(
+      restored.read(settingsControllerProvider).activeCustomThemeId,
+      isEmpty,
+    );
+  });
 
   test(
     'SettingsController manages and persists decorative and motion flags',

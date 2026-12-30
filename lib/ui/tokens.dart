@@ -196,6 +196,119 @@ class PikoColors extends ThemeExtension<PikoColors> {
     };
   }
 
+  /// Stable names used by `.design` theme files and the appearance editor.
+  static const List<String> editableColorTokens = <String>[
+    'titlebarBg',
+    'railBg',
+    'sidebarBg',
+    'chatBg',
+    'surfaceElevated',
+    'composerBg',
+    'footerBg',
+    'searchBg',
+    'hoverBg',
+    'activeItemBg',
+    'codePillBg',
+    'border',
+    'borderStrong',
+    'textPrimary',
+    'textSecondary',
+    'textMuted',
+    'accent',
+    'accentHover',
+    'accentSoft',
+    'unreadBannerBg',
+    'newDividerRed',
+    'online',
+    'idle',
+    'dnd',
+    'offline',
+    'danger',
+    'link',
+  ];
+
+  String colorHex(String token) {
+    final value = switch (token) {
+      'titlebarBg' => titlebarBg,
+      'railBg' => railBg,
+      'sidebarBg' => sidebarBg,
+      'chatBg' => chatBg,
+      'surfaceElevated' => surfaceElevated,
+      'composerBg' => composerBg,
+      'footerBg' => footerBg,
+      'searchBg' => searchBg,
+      'hoverBg' => hoverBg,
+      'activeItemBg' => activeItemBg,
+      'codePillBg' => codePillBg,
+      'border' => border,
+      'borderStrong' => borderStrong,
+      'textPrimary' => textPrimary,
+      'textSecondary' => textSecondary,
+      'textMuted' => textMuted,
+      'accent' => accent,
+      'accentHover' => accentHover,
+      'accentSoft' => accentSoft,
+      'unreadBannerBg' => unreadBannerBg,
+      'newDividerRed' => newDividerRed,
+      'online' => online,
+      'idle' => idle,
+      'dnd' => dnd,
+      'offline' => offline,
+      'danger' => danger,
+      'link' => link,
+      _ => throw ArgumentError.value(
+        token,
+        'token',
+        'Unknown Piko color token',
+      ),
+    };
+    return '#${value.toARGB32().toRadixString(16).padLeft(8, '0').toUpperCase()}';
+  }
+
+  PikoColors withHexValues(Map<String, String> values) {
+    final parsed = <String, Color>{};
+    for (final entry in values.entries) {
+      if (!editableColorTokens.contains(entry.key)) continue;
+      final hex = entry.value.replaceFirst('#', '');
+      if (!RegExp(r'^(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$').hasMatch(hex)) {
+        continue;
+      }
+      final integer = int.parse(hex, radix: 16);
+      parsed[entry.key] = Color(
+        hex.length == 6 ? 0xFF000000 | integer : integer,
+      );
+    }
+    return copyWith(
+      titlebarBg: parsed['titlebarBg'],
+      railBg: parsed['railBg'],
+      sidebarBg: parsed['sidebarBg'],
+      chatBg: parsed['chatBg'],
+      surfaceElevated: parsed['surfaceElevated'],
+      composerBg: parsed['composerBg'],
+      footerBg: parsed['footerBg'],
+      searchBg: parsed['searchBg'],
+      hoverBg: parsed['hoverBg'],
+      activeItemBg: parsed['activeItemBg'],
+      codePillBg: parsed['codePillBg'],
+      border: parsed['border'],
+      borderStrong: parsed['borderStrong'],
+      textPrimary: parsed['textPrimary'],
+      textSecondary: parsed['textSecondary'],
+      textMuted: parsed['textMuted'],
+      accent: parsed['accent'],
+      accentHover: parsed['accentHover'],
+      accentSoft: parsed['accentSoft'],
+      unreadBannerBg: parsed['unreadBannerBg'],
+      newDividerRed: parsed['newDividerRed'],
+      online: parsed['online'],
+      idle: parsed['idle'],
+      dnd: parsed['dnd'],
+      offline: parsed['offline'],
+      danger: parsed['danger'],
+      link: parsed['link'],
+    );
+  }
+
   Color presenceColor(String? status) {
     return switch (status) {
       'online' => online,

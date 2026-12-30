@@ -21,14 +21,22 @@ abstract final class PikoTheme {
     required Color primaryColor,
     required String fontFamily,
     bool highContrast = false,
+    Map<String, String> customColors = const <String, String>{},
   }) {
-    final base = PikoColors.forPreset(preset);
+    final base = PikoColors.forPreset(preset).withHexValues(customColors);
+    final accent = customColors.containsKey('accent')
+        ? base.accent
+        : primaryColor;
     final colors = base.copyWith(
-      accent: primaryColor,
-      accentHover: preset.isDark
-          ? Color.lerp(primaryColor, Colors.white, 0.12)!
-          : Color.lerp(primaryColor, Colors.black, 0.10)!,
-      accentSoft: primaryColor.withValues(alpha: 0.16),
+      accent: accent,
+      accentHover: customColors.containsKey('accentHover')
+          ? base.accentHover
+          : preset.isDark
+          ? Color.lerp(accent, Colors.white, 0.12)!
+          : Color.lerp(accent, Colors.black, 0.10)!,
+      accentSoft: customColors.containsKey('accentSoft')
+          ? base.accentSoft
+          : accent.withValues(alpha: 0.16),
       textPrimary: highContrast
           ? (preset.isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000))
           : base.textPrimary,

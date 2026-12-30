@@ -108,6 +108,9 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
     final settings = ref.watch(settingsControllerProvider);
     final auth = ref.watch(authControllerProvider);
     final preset = settings.themePreset;
+    final customTheme = settings.customThemes
+        .where((theme) => theme.id == settings.activeCustomThemeId)
+        .firstOrNull;
 
     return PikoCosmeticsScope(
       config: settings.cosmeticsConfig,
@@ -115,12 +118,13 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
         title: 'Piko',
         debugShowCheckedModeBanner: false,
         theme: PikoTheme.customized(
-          preset,
+          customTheme?.basePreset ?? preset,
           primaryColor:
               parseHexColor(settings.primaryColorHex) ??
               PikoColors.defaultAccent,
           fontFamily: settings.fontFamily,
           highContrast: settings.highContrast,
+          customColors: customTheme?.colors ?? const <String, String>{},
         ),
         builder: (context, child) {
           final zoom = settings.appZoom / 100;

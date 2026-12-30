@@ -6,11 +6,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/piko_cosmetics_scope.dart';
 import '../../ui/tokens.dart';
+import 'custom_theme.dart';
 
 class PikoSettingsState {
   const PikoSettingsState({
     this.themePreset = PikoThemePreset.oled,
     this.primaryColorHex = PikoColors.defaultAccentHex,
+    this.customThemes = const <PikoCustomTheme>[],
+    this.activeCustomThemeId = '',
     this.fontFamily = 'Default',
     this.appZoom = 100,
     this.chatFontSize = 14,
@@ -41,6 +44,8 @@ class PikoSettingsState {
 
   final PikoThemePreset themePreset;
   final String primaryColorHex;
+  final List<PikoCustomTheme> customThemes;
+  final String activeCustomThemeId;
   final String fontFamily;
   final int appZoom;
   final int chatFontSize;
@@ -81,6 +86,8 @@ class PikoSettingsState {
   PikoSettingsState copyWith({
     PikoThemePreset? themePreset,
     String? primaryColorHex,
+    List<PikoCustomTheme>? customThemes,
+    String? activeCustomThemeId,
     String? fontFamily,
     int? appZoom,
     int? chatFontSize,
@@ -111,6 +118,8 @@ class PikoSettingsState {
     return PikoSettingsState(
       themePreset: themePreset ?? this.themePreset,
       primaryColorHex: primaryColorHex ?? this.primaryColorHex,
+      customThemes: customThemes ?? this.customThemes,
+      activeCustomThemeId: activeCustomThemeId ?? this.activeCustomThemeId,
       fontFamily: fontFamily ?? this.fontFamily,
       appZoom: appZoom ?? this.appZoom,
       chatFontSize: chatFontSize ?? this.chatFontSize,
@@ -152,6 +161,8 @@ final settingsControllerProvider =
 class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kTheme = 'piko.settings.theme';
   static const String _kPrimaryColor = 'piko.settings.primaryColor';
+  static const String _kCustomThemes = 'piko.settings.customThemes';
+  static const String _kActiveCustomTheme = 'piko.settings.activeCustomTheme';
   static const String _kFontFamily = 'piko.settings.fontFamily';
   static const String _kAppZoom = 'piko.settings.appZoom';
   static const String _kChatFontSize = 'piko.settings.chatFontSize';
@@ -204,6 +215,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
         themePreset: preset,
         primaryColorHex:
             prefs.getString(_kPrimaryColor) ?? state.primaryColorHex,
+        customThemes: _readCustomThemes(prefs.getString(_kCustomThemes)),
+        activeCustomThemeId: prefs.getString(_kActiveCustomTheme) ?? '',
         fontFamily: prefs.getString(_kFontFamily) ?? state.fontFamily,
         appZoom: (prefs.getInt(_kAppZoom) ?? state.appZoom).clamp(50, 200),
         chatFontSize: (prefs.getInt(_kChatFontSize) ?? state.chatFontSize)
@@ -267,8 +280,80 @@ class SettingsController extends Notifier<PikoSettingsState> {
   }
 
   void setThemePreset(PikoThemePreset preset) {
-    state = state.copyWith(themePreset: preset);
+    state = state.copyWith(themePreset: preset, activeCustomThemeId: '');
     _save((p) => p.setString(_kTheme, preset.name));
+    _save((p) => p.setString(_kActiveCustomTheme, ''));
+  }
+
+  void saveCustomTheme(PikoCustomTheme theme, {bool activate = true}) {
+    final themes = [...state.customThemes];
+    final index = themes.indexWhere((item) => item.id == theme.id);
+    if (index < 0) {
+      themes.add(theme);
+    } else {
+      themes[index] = theme;
+    }
+    final activeId = activate ? theme.id : state.activeCustomThemeId;
+    state = state.copyWith(
+      customThemes: List.unmodifiable(themes),
+      activeCustomThemeId: activeId,
+    );
+    _save((prefs) {
+      prefs.setString(
+        _kCustomThemes,
+        jsonEncode(
+          themes
+              .map((item) => <String, Object?>{...item.toJson(), 'id': item.id})
+              .toList(),
+        ),
+      );
+      prefs.setString(_kActiveCustomTheme, activeId);
+    });
+  }
+
+  void activateCustomTheme(String id) {
+    if (!state.customThemes.any((theme) => theme.id == id)) return;
+    state = state.copyWith(activeCustomThemeId: id);
+    _save((prefs) => prefs.setString(_kActiveCustomTheme, id));
+  }
+
+  void removeCustomTheme(String id) {
+    final themes = state.customThemes.where((theme) => theme.id != id).toList();
+    final activeId = state.activeCustomThemeId == id
+        ? ''
+        : state.activeCustomThemeId;
+    state = state.copyWith(
+      customThemes: List.unmodifiable(themes),
+      activeCustomThemeId: activeId,
+    );
+    _save((prefs) {
+      prefs.setString(
+        _kCustomThemes,
+        jsonEncode(
+          themes
+              .map((item) => <String, Object?>{...item.toJson(), 'id': item.id})
+              .toList(),
+        ),
+      );
+      prefs.setString(_kActiveCustomTheme, activeId);
+    });
+  }
+
+  List<PikoCustomTheme> _readCustomThemes(String? source) {
+    if (source == null || source.isEmpty) return const <PikoCustomTheme>[];
+    try {
+      final decoded = jsonDecode(source);
+      if (decoded is! List) return const <PikoCustomTheme>[];
+      return List.unmodifiable(
+        decoded.whereType<Map>().map((raw) {
+          final map = Map<String, dynamic>.from(raw);
+          final id = map.remove('id')?.toString();
+          return PikoCustomTheme.fromJson(map, id: id);
+        }),
+      );
+    } on Object {
+      return const <PikoCustomTheme>[];
+    }
   }
 
   void setPrimaryColor(String hex) {

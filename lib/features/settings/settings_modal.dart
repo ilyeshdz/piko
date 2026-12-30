@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/foundation.dart';
@@ -17,6 +18,8 @@ import '../updates/update_controller.dart';
 import '../workspace/widgets/message_formatters.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
+import 'custom_theme.dart';
+import 'custom_theme_editor.dart';
 
 part 'profile_customization.dart';
 
@@ -245,6 +248,67 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   }
 
   void _updateProfileDraft(VoidCallback update) => setState(update);
+
+  Future<void> _editCustomTheme({PikoCustomTheme? theme}) async {
+    final result = await showCustomThemeEditor(context, initial: theme);
+    if (!mounted || result == null) return;
+    ref.read(settingsControllerProvider.notifier).saveCustomTheme(result);
+  }
+
+  Future<void> _importCustomTheme() async {
+    final files = await ref.read(nativeMediaBridgeProvider).pickFiles();
+    if (!mounted || files.isEmpty) return;
+    final file = files.first;
+    if (!file.name.toLowerCase().endsWith('.design') ||
+        file.size > 1024 * 1024) {
+      showPikoToast(
+        context: context,
+        message: 'Choose a .design file smaller than 1 MB.',
+        variant: PikoToastVariant.danger,
+      );
+      return;
+    }
+    try {
+      final theme = PikoCustomTheme.decode(
+        await File(file.path).readAsString(),
+      );
+      if (!mounted) return;
+      ref.read(settingsControllerProvider.notifier).saveCustomTheme(theme);
+      showPikoToast(
+        context: context,
+        message: '“${theme.name}” imported.',
+        variant: PikoToastVariant.success,
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      showPikoToast(
+        context: context,
+        message: 'Could not import theme: $error',
+        variant: PikoToastVariant.danger,
+      );
+    }
+  }
+
+  Future<void> _exportCustomTheme(PikoCustomTheme theme) async {
+    final bytes = Uint8List.fromList(utf8.encode(theme.encode()));
+    final path = await ref
+        .read(nativeMediaBridgeProvider)
+        .saveFile(
+          suggestedName:
+              '${theme.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '-').toLowerCase()}.design',
+          bytes: bytes,
+        );
+    if (!mounted) return;
+    showPikoToast(
+      context: context,
+      message: path == null
+          ? 'Theme export is unavailable on this platform.'
+          : 'Theme exported to $path.',
+      variant: path == null
+          ? PikoToastVariant.danger
+          : PikoToastVariant.success,
+    );
+  }
 
   Future<void> _pickProfileImage({required bool banner}) async {
     final files = await ref.read(nativeMediaBridgeProvider).pickFiles();
@@ -1327,6 +1391,133 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               onPressed: updateCtrl.openReleasePage,
             ),
           ],
+        ),
+        const SizedBox(height: 18),
+        PikoSettingsSection(
+          title: 'Custom themes',
+          description: 'Build a palette, preview it live, then import or export it as a .design file.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  PikoButton(
+                    label: 'Create theme',
+                    icon: LucideIcons.plus,
+                    onPressed: () => _editCustomTheme(),
+                  ),
+                  PikoButton(
+                    label: 'Import .design',
+                    icon: LucideIcons.folderOpen,
+                    variant: PikoButtonVariant.secondary,
+                    onPressed: _importCustomTheme,
+                  ),
+                ],
+              ),
+              if (settings.customThemes.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Your saved themes will appear here.',
+                    style: TextStyle(color: colors.textMuted),
+                  ),
+                )
+              else ...[
+                const SizedBox(height: 12),
+                for (final theme in settings.customThemes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: settings.activeCustomThemeId == theme.id
+                            ? colors.activeItemBg
+                            : colors.surfaceElevated,
+                        border: Border.all(
+                          color: settings.activeCustomThemeId == theme.id
+                              ? colors.accent
+                              : colors.border,
+                        ),
+                        borderRadius: BorderRadius.circular(PikoRadii.md),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: PikoColors.forPreset(theme.basePreset)
+                                  .withHexValues(theme.colors)
+                                  .accent,
+                              borderRadius: BorderRadius.circular(PikoRadii.sm),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  theme.name,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  theme.basePreset.label,
+                                  style: TextStyle(
+                                    color: colors.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          PikoButton(
+                            label: settings.activeCustomThemeId == theme.id
+                                ? 'Active'
+                                : 'Use',
+                            size: PikoButtonSize.sm,
+                            variant: settings.activeCustomThemeId == theme.id
+                                ? PikoButtonVariant.secondary
+                                : PikoButtonVariant.primary,
+                            onPressed: settings.activeCustomThemeId == theme.id
+                                ? null
+                                : () => ref
+                                      .read(settingsControllerProvider.notifier)
+                                      .activateCustomTheme(theme.id),
+                          ),
+                          const SizedBox(width: 6),
+                          PikoIconButton(
+                            icon: LucideIcons.pencil,
+                            tooltip: 'Edit theme',
+                            onPressed: () => _editCustomTheme(theme: theme),
+                          ),
+                          PikoIconButton(
+                            icon: LucideIcons.download,
+                            tooltip: 'Export .design',
+                            onPressed: () => _exportCustomTheme(theme),
+                          ),
+                          PikoIconButton(
+                            icon: LucideIcons.trash2,
+                            tooltip: 'Delete theme',
+                            onPressed: () => ref
+                                .read(settingsControllerProvider.notifier)
+                                .removeCustomTheme(theme.id),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
         ),
         const SizedBox(height: 18),
         PikoSettingTile(
