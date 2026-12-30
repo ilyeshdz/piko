@@ -48,6 +48,25 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
 
+  testWidgets('PikoSettingsSection has a clear section heading and divider', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const PikoSettingsSection(
+          title: 'Your themes',
+          description: 'Manage your custom themes.',
+          child: Text('Theme controls'),
+        ),
+      ),
+    );
+
+    final title = tester.widget<Text>(find.text('Your themes'));
+    expect(title.style?.fontSize, 18);
+    expect(find.byType(Divider), findsOneWidget);
+    expect(find.text('Manage your custom themes.'), findsOneWidget);
+  });
+
   testWidgets('PikoNavigationRow exposes selection and handles taps', (
     tester,
   ) async {

@@ -176,26 +176,29 @@ class PikoSettingsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        Divider(height: 1, thickness: 1, color: colors.border),
+        const SizedBox(height: 14),
         Text(
           title,
           style: TextStyle(
             color: colors.textPrimary,
-            fontSize: 15,
+            fontSize: 18,
             fontWeight: FontWeight.w700,
+            letterSpacing: -0.25,
           ),
         ),
         if (description != null) ...<Widget>[
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Text(
             description!,
             style: TextStyle(
-              color: colors.textMuted,
-              fontSize: 12,
+              color: colors.textSecondary,
+              fontSize: 13,
               height: 1.35,
             ),
           ),
         ],
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
         child,
       ],
     );

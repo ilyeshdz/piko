@@ -154,97 +154,84 @@ class _CustomThemeEditorInlineState extends State<CustomThemeEditorInline> {
         .withHexValues(_theme.colors);
     final query = _search.text.trim().toLowerCase();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Colors and fonts',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            Text(
-              'Changes apply as you edit',
-              style: TextStyle(
-                color: context.pikoColors.textMuted,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _ThemePreview(colors: colors),
-        const SizedBox(height: 14),
-        PikoInput(
-          label: 'Theme name',
-          controller: _name,
-          hintText: 'My theme',
-          onChanged: (value) {
-            if (value.trim().isNotEmpty) {
-              _publish(_theme.copyWith(name: value.trim()));
-            }
-          },
-        ),
-        const SizedBox(height: 12),
-        PikoInput(
-          controller: _search,
-          hintText: 'Search colors and fonts…',
-          prefixIcon: LucideIcons.search,
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 6),
-        for (final group in _groups)
-          if (_matchesGroup(group, query))
-            _ThemeColorGroup(
-              title: group.$1,
-              count: group.$2.length,
-              expanded: query.isNotEmpty || _expandedGroups.contains(group.$1),
-              onToggle: () => setState(() {
-                if (!_expandedGroups.add(group.$1)) {
-                  _expandedGroups.remove(group.$1);
-                }
-              }),
-              child: Column(
-                children: [
-                  for (final token in group.$2)
-                    if (_matchesToken(group, token, query))
-                      if (token == '__fontFamily')
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: PikoSettingsField(
-                            label: 'Interface font',
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final font in const <String>[
-                                  'Default',
-                                  'Arial',
-                                  'Georgia',
-                                  'Courier New',
-                                ])
-                                  PikoButton(
-                                    label: font,
-                                    size: PikoButtonSize.sm,
-                                    variant: _theme.fontFamily == font
-                                        ? PikoButtonVariant.secondary
-                                        : PikoButtonVariant.ghost,
-                                    onPressed: () => _publish(
-                                      _theme.copyWith(fontFamily: font),
+    return PikoSettingsSection(
+      title: 'Colors and fonts',
+      description: 'Changes apply as you edit.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _ThemePreview(colors: colors),
+          const SizedBox(height: 14),
+          PikoInput(
+            label: 'Theme name',
+            controller: _name,
+            hintText: 'My theme',
+            onChanged: (value) {
+              if (value.trim().isNotEmpty) {
+                _publish(_theme.copyWith(name: value.trim()));
+              }
+            },
+          ),
+          const SizedBox(height: 12),
+          PikoInput(
+            controller: _search,
+            hintText: 'Search colors and fonts…',
+            prefixIcon: LucideIcons.search,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 6),
+          for (final group in _groups)
+            if (_matchesGroup(group, query))
+              _ThemeColorGroup(
+                title: group.$1,
+                count: group.$2.length,
+                expanded:
+                    query.isNotEmpty || _expandedGroups.contains(group.$1),
+                onToggle: () => setState(() {
+                  if (!_expandedGroups.add(group.$1)) {
+                    _expandedGroups.remove(group.$1);
+                  }
+                }),
+                child: Column(
+                  children: [
+                    for (final token in group.$2)
+                      if (_matchesToken(group, token, query))
+                        if (token == '__fontFamily')
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: PikoSettingsField(
+                              label: 'Interface font',
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final font in const <String>[
+                                    'Default',
+                                    'Arial',
+                                    'Georgia',
+                                    'Courier New',
+                                  ])
+                                    PikoButton(
+                                      label: font,
+                                      size: PikoButtonSize.sm,
+                                      variant: _theme.fontFamily == font
+                                          ? PikoButtonVariant.secondary
+                                          : PikoButtonVariant.ghost,
+                                      onPressed: () => _publish(
+                                        _theme.copyWith(fontFamily: font),
+                                      ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                        )
-                      else
-                        _buildColorInput(token, colors),
-                ],
+                          )
+                        else
+                          _buildColorInput(token, colors),
+                  ],
+                ),
               ),
-            ),
-      ],
+        ],
+      ),
     );
   }
 
