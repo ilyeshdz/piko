@@ -10,6 +10,8 @@ import 'package:google_fonts/google_fonts_lite.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/cache/piko_cache_store.dart';
+import '../../core/models/emoji.dart';
+import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
 import '../../core/network/yapin_media_url.dart';
 import '../../core/platform/native_media_bridge.dart';
@@ -17,6 +19,7 @@ import '../../ui/piko_ui.dart';
 import '../auth/auth_controller.dart';
 import '../updates/update_controller.dart';
 import '../workspace/widgets/message_formatters.dart';
+import '../workspace/widgets/composer_media_picker.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
 import 'custom_theme.dart';
@@ -1471,11 +1474,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   Widget _buildChatTab(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final controller = ref.read(settingsControllerProvider.notifier);
-    final customEmojis = ref
-        .watch(workspaceControllerProvider)
-        .emojisById
-        .values
-        .toList(growable: false);
+    final workspace = ref.watch(workspaceControllerProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1505,71 +1504,76 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ),
         ),
         const SizedBox(height: 18),
-        PikoSettingsSection(
-          title: 'Quick reactions',
-          description: 'Choose up to five emojis for the message hover toolbar and context menu.',
-          child: Column(
-            children: <Widget>[
-              for (
-                var index = 0;
-                index < settings.quickReactionEmojis.length;
-                index++
-              )
-                PikoSettingTile(
-                  title: 'Reaction ${index + 1}',
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      PikoEmojiInput(
-                        value: settings.quickReactionEmojis[index],
-                        emojis: customEmojis,
-                        onChanged: (value) {
-                          final next = [...settings.quickReactionEmojis];
-                          if (value == null || value.isEmpty) {
-                            next.removeAt(index);
-                          } else {
-                            next[index] = value;
-                          }
-                          controller.setQuickReactionEmojis(next);
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      PikoIconButton(
-                        icon: LucideIcons.x,
-                        tooltip: 'Remove reaction ${index + 1}',
-                        size: 36,
-                        iconSize: 16,
-                        onPressed: () {
-                          final next = [...settings.quickReactionEmojis]
-                            ..removeAt(index);
-                          controller.setQuickReactionEmojis(next);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              if (settings.quickReactionEmojis.length < 5)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: PikoEmojiInput(
-                      value: null,
-                      emojis: customEmojis,
-                      onChanged: (value) {
-                        if (value == null || value.isEmpty) return;
-                        controller.setQuickReactionEmojis([
-                          ...settings.quickReactionEmojis,
-                          value,
-                        ]);
-                      },
-                    ),
-                  ),
-                ),
-            ],
-          ),
+        _QuickReactionsSettings(
+          values: settings.quickReactionEmojis,
+          emojis: workspace.emojisById,
+          onChanged: controller.setQuickReactionEmojis,
+          onOpenPicker: _openQuickReactionPicker,
         ),
       ],
+    );
+  }
+
+  void _openQuickReactionPicker(
+    BuildContext anchorContext, {
+    required int? replaceIndex,
+  }) {
+    final workspace = ref.read(workspaceControllerProvider);
+    final settings = ref.read(settingsControllerProvider);
+    final anchorBox = anchorContext.findRenderObject() as RenderBox?;
+    if (anchorBox == null || !anchorBox.hasSize) return;
+    final anchorRect = anchorBox.localToGlobal(Offset.zero) & anchorBox.size;
+    showPikoPopover<void>(
+      context: anchorContext,
+      barrierLabel: 'Dismiss quick reaction picker',
+      transitionDuration: PikoMotion.fast,
+      builder: (dialogContext) => LayoutBuilder(
+        builder: (layoutContext, constraints) {
+          final anchor = pikoPopoverLocalRect(dialogContext, anchorRect);
+          final rect = pikoPopoverRect(
+            anchor: anchor,
+            viewport: constraints.biggest,
+            desired: const Size(430, 470),
+            margin: 12,
+            gap: 8,
+          );
+          return Stack(
+            children: <Widget>[
+              Positioned(
+                left: rect.left,
+                top: rect.top,
+                child: SizedBox(
+                  width: rect.width,
+                  height: rect.height,
+                  child: ComposerMediaPicker(
+                    userId: workspace.currentUserId,
+                    initialTab: MediaPickerTab.emojis,
+                    emojisOnly: true,
+                    emojis: workspace.emojisById,
+                    servers: workspace.servers,
+                    onLoadStickers: () async => const <YapinSticker>[],
+                    onSearchGifs: (_) async => const <YapinGif>[],
+                    onInsertText: (emoji) {
+                      final next = [...settings.quickReactionEmojis];
+                      if (replaceIndex == null) {
+                        if (next.length < 5) next.add(emoji);
+                      } else if (replaceIndex < next.length) {
+                        next[replaceIndex] = emoji;
+                      }
+                      ref
+                          .read(settingsControllerProvider.notifier)
+                          .setQuickReactionEmojis(next);
+                      Navigator.of(dialogContext).pop();
+                    },
+                    onSendMedia: (_) {},
+                    onClose: () => Navigator.of(dialogContext).pop(),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -2453,6 +2457,189 @@ class _InfoRow extends StatelessWidget {
           ),
           ?trailing,
         ],
+      ),
+    );
+  }
+}
+
+class _QuickReactionsSettings extends StatelessWidget {
+  const _QuickReactionsSettings({
+    required this.values,
+    required this.emojis,
+    required this.onChanged,
+    required this.onOpenPicker,
+  });
+
+  final List<String> values;
+  final Map<String, YapinEmoji> emojis;
+  final ValueChanged<List<String>> onChanged;
+  final void Function(BuildContext context, {required int? replaceIndex})
+  onOpenPicker;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          'QUICK REACTIONS',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.75,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          'Your go-to emojis, one click away on every message. Server emojis work too. Follows your account to every device.',
+          style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colors.hoverBg,
+            border: Border.all(color: colors.borderStrong),
+            borderRadius: BorderRadius.circular(PikoRadii.md),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (var index = 0; index < values.length; index++)
+                    _QuickReactionSlot(
+                      value: values[index],
+                      emojis: emojis,
+                      onTap: (anchorContext) =>
+                          onOpenPicker(anchorContext, replaceIndex: index),
+                      onRemove: values.length > 3
+                          ? () => onChanged([...values]..removeAt(index))
+                          : null,
+                    ),
+                  if (values.length < 5)
+                    Builder(
+                      builder: (buttonContext) => _QuickReactionAddSlot(
+                        onTap: () =>
+                            onOpenPicker(buttonContext, replaceIndex: null),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Pick 3 to 5. They show when you hover a message and at the top of the message menu.',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickReactionSlot extends StatefulWidget {
+  const _QuickReactionSlot({
+    required this.value,
+    required this.emojis,
+    required this.onTap,
+    this.onRemove,
+  });
+
+  final String value;
+  final Map<String, YapinEmoji> emojis;
+  final ValueChanged<BuildContext> onTap;
+  final VoidCallback? onRemove;
+
+  @override
+  State<_QuickReactionSlot> createState() => _QuickReactionSlotState();
+}
+
+class _QuickReactionSlotState extends State<_QuickReactionSlot> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Builder(
+      builder: (buttonContext) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            GestureDetector(
+              onTap: () => widget.onTap(buttonContext),
+              child: Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.sidebarBg,
+                  border: Border.all(color: colors.borderStrong, width: 1.5),
+                  borderRadius: BorderRadius.circular(PikoRadii.md),
+                ),
+                child: PikoEmojiDisplay(
+                  value: widget.value,
+                  emojiById: widget.emojis,
+                  emojis: widget.emojis.values.toList(growable: false),
+                  size: 25,
+                ),
+              ),
+            ),
+            if (_hovered && widget.onRemove != null)
+              Positioned(
+                top: -8,
+                right: -8,
+                child: PikoIconButton(
+                  icon: LucideIcons.x,
+                  tooltip: 'Remove quick reaction',
+                  size: 20,
+                  iconSize: 12,
+                  onPressed: widget.onRemove,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickReactionAddSlot extends StatelessWidget {
+  const _QuickReactionAddSlot({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Semantics(
+      button: true,
+      label: 'Add quick reaction',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.transparent,
+              border: Border.all(color: colors.borderStrong, width: 1.5),
+              borderRadius: BorderRadius.circular(PikoRadii.md),
+            ),
+            child: Icon(LucideIcons.plus, size: 20, color: colors.textPrimary),
+          ),
+        ),
       ),
     );
   }
