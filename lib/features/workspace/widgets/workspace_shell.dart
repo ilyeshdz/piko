@@ -727,11 +727,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                                 targetServerId,
                                 targetFolderId,
                                 required insertAfter,
+                                required createGroup,
                               }) => controller.moveServer(
                                 serverId,
                                 targetServerId: targetServerId,
                                 targetFolderId: targetFolderId,
                                 insertAfter: insertAfter,
+                                createGroup: createGroup,
                               ),
                           onResetServerOrder: controller.resetServerOrder,
                           onLeaveServer: controller.leaveServer,

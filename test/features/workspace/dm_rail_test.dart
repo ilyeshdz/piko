@@ -80,6 +80,7 @@ void main() {
                 targetServerId,
                 targetFolderId,
                 required insertAfter,
+                required createGroup,
               }) {},
               onResetServerOrder: () {},
               onLeaveServer: (_) {},

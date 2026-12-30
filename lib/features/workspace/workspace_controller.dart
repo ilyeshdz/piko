@@ -1875,6 +1875,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     String? targetServerId,
     String? targetFolderId,
     required bool insertAfter,
+    required bool createGroup,
   }) async {
     final repo = _repo;
     final previousServers = state.servers;
@@ -1926,7 +1927,27 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           ),
         )
         .toList();
-    if (targetFolderId != null) {
+    final targetIsGrouped =
+        targetServerId != null &&
+        previousFolders.any(
+          (folder) => folder.serverIds.contains(targetServerId),
+        );
+    if (createGroup &&
+        targetServerId != null &&
+        targetFolderId == null &&
+        !targetIsGrouped) {
+      final targetServer = previousServers.firstWhere(
+        (server) => server.id == targetServerId,
+      );
+      nextFolders.add(
+        YapinServerFolder(
+          id: 'fld_${_uuid.v4().replaceAll('-', '').substring(0, 8)}',
+          name: '${movedServer.name} + ${targetServer.name}',
+          color: '#4e5cf6',
+          serverIds: <String>[serverId, targetServerId],
+        ),
+      );
+    } else if (targetFolderId != null) {
       final folderIndex = nextFolders.indexWhere(
         (folder) => folder.id == targetFolderId,
       );

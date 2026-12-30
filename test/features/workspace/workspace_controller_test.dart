@@ -1781,6 +1781,7 @@ void main() {
         YapinServer(id: 's1', name: 'Server One', ownerId: 'u-2'),
         YapinServer(id: 's2', name: 'Server Two', ownerId: 'u-2'),
         YapinServer(id: 's3', name: 'Server Three', ownerId: 'u-2'),
+        YapinServer(id: 's4', name: 'Server Four', ownerId: 'u-2'),
       ]
       ..savedFolders = <YapinServerFolder>[
         const YapinServerFolder(
@@ -1807,6 +1808,7 @@ void main() {
       targetServerId: 's1',
       targetFolderId: 'f1',
       insertAfter: false,
+      createGroup: false,
     );
     expect(
       container.read(workspaceControllerProvider).serverFolders.single.serverIds,
@@ -1817,6 +1819,7 @@ void main() {
       's2',
       targetServerId: 's3',
       insertAfter: false,
+      createGroup: false,
     );
     expect(
       container.read(workspaceControllerProvider).serverFolders.single.serverIds,
@@ -1827,6 +1830,7 @@ void main() {
       's3',
       targetFolderId: 'f1',
       insertAfter: true,
+      createGroup: false,
     );
     expect(
       container.read(workspaceControllerProvider).serverFolders.single.serverIds,
@@ -1835,9 +1839,20 @@ void main() {
     expect(fakeRepo.savedFolders.single.serverIds, <String>['s1', 's3']);
     expect(
       container.read(workspaceControllerProvider).servers.map((server) => server.id),
-      <String>['s1', 's3', 's2'],
+      <String>['s1', 's3', 's2', 's4'],
     );
-    expect(fakeRepo.savedServerOrder, <String>['s1', 's3', 's2']);
+    expect(fakeRepo.savedServerOrder, <String>['s1', 's3', 's2', 's4']);
+
+    await controller.moveServer(
+      's4',
+      targetServerId: 's2',
+      insertAfter: false,
+      createGroup: true,
+    );
+    final groupedState = container.read(workspaceControllerProvider);
+    expect(groupedState.serverFolders, hasLength(2));
+    expect(groupedState.serverFolders.last.serverIds, <String>['s4', 's2']);
+    expect(fakeRepo.savedFolders.last.serverIds, <String>['s4', 's2']);
   });
 
   test('allows admin and postRoles in read_only channels, hides private channels, and syncs realtime role updates', () async {

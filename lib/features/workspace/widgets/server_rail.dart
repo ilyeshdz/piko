@@ -103,6 +103,7 @@ class ServerRail extends StatelessWidget {
     String? targetServerId,
     String? targetFolderId,
     required bool insertAfter,
+    required bool createGroup,
   })
   onMoveServer;
   final VoidCallback onResetServerOrder;
@@ -148,7 +149,7 @@ class ServerRail extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 100),
       decoration: BoxDecoration(
-        border: active ? Border.all(color: colors.accent, width: 2) : null,
+        color: active ? colors.accent.withValues(alpha: 0.12) : null,
         borderRadius: BorderRadius.circular(PikoRadii.md),
       ),
       child: child,
@@ -162,34 +163,10 @@ class ServerRail extends StatelessWidget {
         details.data,
         targetFolderId: folder.id,
         insertAfter: true,
+        createGroup: false,
       ),
       builder: (context, candidates, rejected) =>
           _dropTargetFrame(context, child, candidates.isNotEmpty),
-    );
-  }
-
-  Widget _dropOnServer(YapinServer server, String? folderId, Widget child) {
-    RenderBox? targetBox;
-    return DragTarget<String>(
-      onWillAcceptWithDetails: (_) => true,
-      onAcceptWithDetails: (details) {
-        if (details.data == server.id) return;
-        final renderObject = targetBox;
-        if (renderObject == null || !renderObject.hasSize) return;
-        final localY = renderObject.globalToLocal(details.offset).dy;
-        final insertAfter = localY >= renderObject.size.height / 2;
-        onMoveServer(
-          details.data,
-          targetServerId: server.id,
-          targetFolderId: folderId,
-          insertAfter: insertAfter,
-        );
-      },
-      builder: (context, candidates, rejected) {
-        final renderObject = context.findRenderObject();
-        targetBox = renderObject is RenderBox ? renderObject : null;
-        return _dropTargetFrame(context, child, candidates.isNotEmpty);
-      },
     );
   }
 
@@ -198,7 +175,7 @@ class ServerRail extends StatelessWidget {
       onWillAcceptWithDetails: (details) =>
           folders.any((folder) => folder.serverIds.contains(details.data)),
       onAcceptWithDetails: (details) =>
-          onMoveServer(details.data, insertAfter: true),
+          onMoveServer(details.data, insertAfter: true, createGroup: false),
       builder: (context, candidates, rejected) => child,
     );
   }
@@ -523,7 +500,122 @@ class ServerRail extends StatelessWidget {
         fontSize: fontSize,
       ),
     );
-    return _dropOnServer(server, folderId, _dragServer(server.id, tile));
+    return _ServerDropTarget(
+      serverId: server.id,
+      folderId: folderId,
+      onMoveServer: onMoveServer,
+      child: _dragServer(server.id, tile),
+    );
+  }
+}
+
+class _ServerDropTarget extends StatefulWidget {
+  const _ServerDropTarget({
+    required this.serverId,
+    required this.folderId,
+    required this.onMoveServer,
+    required this.child,
+  });
+
+  final String serverId;
+  final String? folderId;
+  final void Function(
+    String serverId, {
+    String? targetServerId,
+    String? targetFolderId,
+    required bool insertAfter,
+    required bool createGroup,
+  })
+  onMoveServer;
+  final Widget child;
+
+  @override
+  State<_ServerDropTarget> createState() => _ServerDropTargetState();
+}
+
+class _ServerDropTargetState extends State<_ServerDropTarget> {
+  final GlobalKey _targetKey = GlobalKey();
+  double? _hoverRatio;
+
+  double? _ratioFor(Offset globalPosition) {
+    final renderObject = _targetKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    final local = renderObject.globalToLocal(globalPosition);
+    return (local.dy / renderObject.size.height).clamp(0, 1);
+  }
+
+  bool _isGroupDrop(double ratio) =>
+      widget.folderId == null && ratio >= 0.3 && ratio <= 0.7;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (details) => details.data != widget.serverId,
+      onMove: (details) {
+        final nextRatio = _ratioFor(details.offset);
+        if (nextRatio != null &&
+            (_hoverRatio == null || (nextRatio - _hoverRatio!).abs() > 0.04)) {
+          setState(() => _hoverRatio = nextRatio);
+        }
+      },
+      onLeave: (_) => setState(() => _hoverRatio = null),
+      onAcceptWithDetails: (details) {
+        final ratio = _ratioFor(details.offset) ?? _hoverRatio ?? 0.5;
+        final createGroup = _isGroupDrop(ratio);
+        widget.onMoveServer(
+          details.data,
+          targetServerId: widget.serverId,
+          targetFolderId: widget.folderId,
+          insertAfter: !createGroup && ratio >= 0.5,
+          createGroup: createGroup,
+        );
+        setState(() => _hoverRatio = null);
+      },
+      builder: (context, candidates, rejected) {
+        final ratio = candidates.isEmpty ? null : _hoverRatio;
+        final groupDrop = ratio != null && _isGroupDrop(ratio);
+        return Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: <Widget>[
+            AnimatedContainer(
+              key: _targetKey,
+              duration: const Duration(milliseconds: 100),
+              decoration: BoxDecoration(
+                color: groupDrop ? colors.accent.withValues(alpha: 0.18) : null,
+                borderRadius: BorderRadius.circular(PikoRadii.md),
+              ),
+              child: widget.child,
+            ),
+            if (groupDrop)
+              IgnorePointer(
+                child: Icon(
+                  LucideIcons.folderPlus,
+                  size: 20,
+                  color: colors.accent,
+                ),
+              )
+            else if (ratio != null)
+              Positioned(
+                left: 3,
+                right: 3,
+                top: ratio < 0.5 ? 0 : null,
+                bottom: ratio >= 0.5 ? 0 : null,
+                child: IgnorePointer(
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: colors.accent,
+                      borderRadius: BorderRadius.circular(PikoRadii.xs),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 }
 
