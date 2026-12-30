@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -104,6 +105,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(allowedMultiple, isTrue);
+    expect(find.text('first.png'), findsOneWidget);
+    expect(find.text('second.mp4'), findsOneWidget);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('second.mp4')));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(find.bySemanticsLabel('Remove second.mp4'));
+    await tester.pumpAndSettle();
+    expect(find.text('second.mp4'), findsNothing);
+
+    await tester.tap(find.byIcon(LucideIcons.plus));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload files'));
+    await tester.pumpAndSettle();
     expect(find.text('first.png'), findsOneWidget);
     expect(find.text('second.mp4'), findsOneWidget);
     final composerInput = find.byType(EditableText).last;

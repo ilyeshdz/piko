@@ -3642,7 +3642,7 @@ Widget _emojiImage(YapinEmoji emoji, PikoColors colors) {
   );
 }
 
-class _StagedAttachmentChip extends StatelessWidget {
+class _StagedAttachmentChip extends StatefulWidget {
   const _StagedAttachmentChip({
     required this.file,
     required this.sizeLabel,
@@ -3654,77 +3654,129 @@ class _StagedAttachmentChip extends StatelessWidget {
   final VoidCallback? onRemove;
 
   @override
+  State<_StagedAttachmentChip> createState() => _StagedAttachmentChipState();
+}
+
+class _StagedAttachmentChipState extends State<_StagedAttachmentChip> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 280),
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: colors.composerBg,
-        borderRadius: BorderRadius.circular(PikoRadii.md),
-        border: Border.all(color: colors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (file.isImage)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(PikoRadii.sm),
-              child: Image.file(
-                File(file.path),
-                width: 38,
-                height: 38,
-                cacheWidth: 128,
-                cacheHeight: 128,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) =>
-                    Icon(LucideIcons.image, size: 22, color: colors.textMuted),
-              ),
-            )
-          else
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: colors.accentSoft,
-                borderRadius: BorderRadius.circular(PikoRadii.sm),
-              ),
-              child: Icon(LucideIcons.file, size: 18, color: colors.accent),
-            ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  file.name,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
+    final file = widget.file;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Container(
+        width: 200,
+        decoration: BoxDecoration(
+          color: colors.composerBg,
+          borderRadius: BorderRadius.circular(PikoRadii.md),
+          border: Border.all(color: colors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SizedBox(
+              width: 200,
+              height: 142,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  if (file.isImage)
+                    Image.file(
+                      File(file.path),
+                      cacheWidth: 480,
+                      cacheHeight: 360,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => _filePreview(colors, file),
+                    )
+                  else
+                    _filePreview(colors, file),
+                  Positioned(
+                    top: 7,
+                    right: 7,
+                    child: AnimatedOpacity(
+                      opacity: _hovered ? 1 : 0.72,
+                      duration: const Duration(milliseconds: 120),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: colors.sidebarBg.withValues(alpha: 0.96),
+                          border: Border.all(color: colors.border),
+                          borderRadius: BorderRadius.circular(PikoRadii.sm),
+                        ),
+                        child: PikoIconButton(
+                          icon: LucideIcons.trash2,
+                          tooltip: 'Remove ${file.name}',
+                          size: 32,
+                          iconSize: 15,
+                          onPressed: widget.onRemove,
+                        ),
+                      ),
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  sizeLabel,
-                  style: TextStyle(color: colors.textMuted, fontSize: 10),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          PikoIconButton(
-            icon: LucideIcons.x,
-            tooltip: 'Remove ${file.name}',
-            size: 25,
-            iconSize: 14,
-            onPressed: onRemove,
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    file.name,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    widget.sizeLabel,
+                    style: TextStyle(color: colors.textMuted, fontSize: 10.5),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _filePreview(PikoColors colors, PickedLocalFile file) => Container(
+    color: colors.sidebarBg,
+    alignment: Alignment.center,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(
+          file.mime.startsWith('audio/')
+              ? LucideIcons.audioLines
+              : file.mime.startsWith('video/')
+              ? LucideIcons.video
+              : LucideIcons.file,
+          size: 34,
+          color: colors.accent,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          file.name.split('.').last.toUpperCase(),
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.7,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Composer extends StatelessWidget {
@@ -3834,7 +3886,7 @@ class _Composer extends StatelessWidget {
             ?slashMenu,
           if (stagedFiles.isNotEmpty)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 color: colors.sidebarBg,
                 borderRadius: const BorderRadius.vertical(
@@ -3848,8 +3900,8 @@ class _Composer extends StatelessWidget {
               ),
               child: Wrap(
                 alignment: WrapAlignment.start,
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 10,
+                runSpacing: 10,
                 children: <Widget>[
                   for (var index = 0; index < stagedFiles.length; index++)
                     _StagedAttachmentChip(
