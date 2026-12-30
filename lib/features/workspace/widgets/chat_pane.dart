@@ -206,8 +206,7 @@ class _ChatPaneState extends State<ChatPane> {
   StreamSubscription<List<PickedLocalFile>>? _dropSub;
   StreamSubscription<VoiceRecordingTick>? _recSub;
   bool _isDragOver = false;
-  PickedLocalFile? _stagedFile;
-  double? _uploadProgress;
+  List<PickedLocalFile> _stagedFiles = const <PickedLocalFile>[];
   bool _isRecordingVoice = false;
   bool _mediaPickerOpen = false;
   double _recordingSecs = 0;
@@ -228,6 +227,11 @@ class _ChatPaneState extends State<ChatPane> {
   bool get _canSendInActiveChannel {
     final channel = widget.state.activeChannel;
     return channel != null && widget.state.canSendInChannel(channel);
+  }
+
+  bool get _canAttachInActiveChannel {
+    final channel = widget.state.activeChannel;
+    return channel != null && widget.state.canAttachFilesInChannel(channel);
   }
 
   /// Composer focus can be stolen by a closing popover or lost while the
@@ -460,10 +464,14 @@ class _ChatPaneState extends State<ChatPane> {
     _dropSub = bridge.onFilesDropped.listen((files) {
       if (!mounted || files.isEmpty) return;
       final ch = widget.state.activeChannel;
-      if (ch == null || !ch.isTextLike) return;
+      if (ch == null ||
+          !widget.state.canSendInChannel(ch) ||
+          !widget.state.canAttachFilesInChannel(ch)) {
+        return;
+      }
       setState(() {
         _isDragOver = false;
-        _stagedFile = files.first;
+        _stagedFiles = _mergePickedFiles(_stagedFiles, files);
         _editingMessage = null;
       });
       _focusComposer();
@@ -487,19 +495,31 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   Future<void> _pickAttachment() async {
-    if (!_canSendInActiveChannel) return;
+    if (!_canSendInActiveChannel || !_canAttachInActiveChannel) return;
     final bridge = widget.mediaBridge;
     if (bridge == null) {
       _showSoon('File picker unavailable on this platform.');
       return;
     }
-    final files = await bridge.pickFiles();
+    final files = await bridge.pickFiles(allowMultiple: true);
     if (!mounted || files.isEmpty) return;
     setState(() {
-      _stagedFile = files.first;
+      _stagedFiles = _mergePickedFiles(_stagedFiles, files);
       _editingMessage = null;
     });
     _focusComposer();
+  }
+
+  List<PickedLocalFile> _mergePickedFiles(
+    List<PickedLocalFile> current,
+    List<PickedLocalFile> added,
+  ) {
+    final paths = current.map((file) => file.path).toSet();
+    return <PickedLocalFile>[
+      ...current,
+      for (final file in added)
+        if (paths.add(file.path)) file,
+    ];
   }
 
   Future<void> _startVoiceRecording() async {
@@ -541,21 +561,8 @@ class _ChatPaneState extends State<ChatPane> {
     });
     if (clip == null) return;
     final replying = _replyingTo;
-    setState(() {
-      _replyingTo = null;
-      _uploadProgress = 0.05;
-    });
-    try {
-      await sender(
-        clip,
-        replyToId: replying?.id,
-        onProgress: (p) {
-          if (mounted) setState(() => _uploadProgress = p);
-        },
-      );
-    } finally {
-      if (mounted) setState(() => _uploadProgress = null);
-    }
+    setState(() => _replyingTo = null);
+    await sender(clip, replyToId: replying?.id);
   }
 
   void _onScroll() {
@@ -970,28 +977,19 @@ class _ChatPaneState extends State<ChatPane> {
 
   void _submit() {
     if (!_canSendInActiveChannel) return;
-    final staged = _stagedFile;
+    final staged = _stagedFiles;
     final text = _composerController.text.trim();
-    if (staged != null && widget.onSendAttachment != null) {
+    if (staged.isNotEmpty && widget.onSendAttachment != null) {
+      if (!_canAttachInActiveChannel) return;
       final replying = _replyingTo;
       _composerController.clear();
       setState(() {
-        _stagedFile = null;
+        _stagedFiles = const <PickedLocalFile>[];
         _replyingTo = null;
-        _uploadProgress = 0.05;
       });
-      widget
-          .onSendAttachment!(
-            staged,
-            caption: text,
-            replyToId: replying?.id,
-            onProgress: (p) {
-              if (mounted) setState(() => _uploadProgress = p);
-            },
-          )
-          .whenComplete(() {
-            if (mounted) setState(() => _uploadProgress = null);
-          });
+      unawaited(
+        _sendStagedFiles(staged, caption: text, replyToId: replying?.id),
+      );
       _focusComposer();
       return;
     }
@@ -1039,6 +1037,23 @@ class _ChatPaneState extends State<ChatPane> {
       widget.onSendMessage(text, replyToId: replying?.id);
     }
     _focusComposer();
+  }
+
+  Future<void> _sendStagedFiles(
+    List<PickedLocalFile> files, {
+    required String caption,
+    String? replyToId,
+  }) async {
+    final sendAttachment = widget.onSendAttachment;
+    if (sendAttachment == null) return;
+    for (var index = 0; index < files.length; index++) {
+      await sendAttachment(
+        files[index],
+        caption: index == 0 ? caption : '',
+        replyToId: index == 0 ? replyToId : null,
+      );
+      if (!mounted) return;
+    }
   }
 
   void _openReactionPicker(
@@ -1135,11 +1150,12 @@ class _ChatPaneState extends State<ChatPane> {
       anchorBottom: true,
       width: 240,
       entries: <PikoMenuEntry>[
-        PikoMenuEntry(
-          label: 'Upload file',
-          icon: LucideIcons.paperclip,
-          onTap: _pickAttachment,
-        ),
+        if (_canAttachInActiveChannel)
+          PikoMenuEntry(
+            label: 'Upload files',
+            icon: LucideIcons.paperclip,
+            onTap: _pickAttachment,
+          ),
         PikoMenuEntry(
           label: 'Create thread',
           icon: LucideIcons.messagesSquare,
@@ -1724,9 +1740,11 @@ class _ChatPaneState extends State<ChatPane> {
                     });
                   },
                   onSubmit: _submit,
-                  stagedFile: _stagedFile,
-                  uploadProgress: _uploadProgress,
-                  onRemoveStagedFile: () => setState(() => _stagedFile = null),
+                  stagedFiles: _stagedFiles,
+                  onRemoveStagedFile: (index) => setState(() {
+                    _stagedFiles = List<PickedLocalFile>.from(_stagedFiles)
+                      ..removeAt(index);
+                  }),
                   isRecordingVoice: _isRecordingVoice,
                   recordingSecs: _recordingSecs,
                   recordingBars: _recordingBars,
@@ -3624,6 +3642,91 @@ Widget _emojiImage(YapinEmoji emoji, PikoColors colors) {
   );
 }
 
+class _StagedAttachmentChip extends StatelessWidget {
+  const _StagedAttachmentChip({
+    required this.file,
+    required this.sizeLabel,
+    required this.onRemove,
+  });
+
+  final PickedLocalFile file;
+  final String sizeLabel;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 280),
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: colors.composerBg,
+        borderRadius: BorderRadius.circular(PikoRadii.md),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (file.isImage)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+              child: Image.file(
+                File(file.path),
+                width: 38,
+                height: 38,
+                cacheWidth: 128,
+                cacheHeight: 128,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) =>
+                    Icon(LucideIcons.image, size: 22, color: colors.textMuted),
+              ),
+            )
+          else
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: colors.accentSoft,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+              ),
+              child: Icon(LucideIcons.file, size: 18, color: colors.accent),
+            ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  file.name,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  sizeLabel,
+                  style: TextStyle(color: colors.textMuted, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+          PikoIconButton(
+            icon: LucideIcons.x,
+            tooltip: 'Remove ${file.name}',
+            size: 25,
+            iconSize: 14,
+            onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.plusButtonKey,
@@ -3646,8 +3749,7 @@ class _Composer extends StatelessWidget {
     this.mentionSuggestions = const <_MentionComposeChoice>[],
     this.mentionSelectedIndex = 0,
     this.onPickMentionSuggestion,
-    this.stagedFile,
-    this.uploadProgress,
+    this.stagedFiles = const <PickedLocalFile>[],
     this.onRemoveStagedFile,
     this.isRecordingVoice = false,
     this.recordingSecs = 0,
@@ -3678,9 +3780,8 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onCancelContext;
   final VoidCallback onSubmit;
-  final PickedLocalFile? stagedFile;
-  final double? uploadProgress;
-  final VoidCallback? onRemoveStagedFile;
+  final List<PickedLocalFile> stagedFiles;
+  final ValueChanged<int>? onRemoveStagedFile;
   final bool isRecordingVoice;
   final double recordingSecs;
   final List<double> recordingBars;
@@ -3704,7 +3805,7 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
     final hasTopTray =
-        replyingTo != null || editingMessage != null || stagedFile != null;
+        replyingTo != null || editingMessage != null || stagedFiles.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -3731,14 +3832,9 @@ class _Composer extends StatelessWidget {
             )
           else
             ?slashMenu,
-          if (uploadProgress != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: PikoProgressBar(value: uploadProgress!),
-            ),
-          if (stagedFile != null)
+          if (stagedFiles.isNotEmpty)
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: colors.sidebarBg,
                 borderRadius: const BorderRadius.vertical(
@@ -3750,70 +3846,19 @@ class _Composer extends StatelessWidget {
                   right: BorderSide(color: colors.border),
                 ),
               ),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.start,
+                spacing: 8,
+                runSpacing: 8,
                 children: <Widget>[
-                  if (stagedFile!.isImage)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(PikoRadii.sm),
-                      child: Image.file(
-                        File(stagedFile!.path),
-                        width: 48,
-                        height: 48,
-                        cacheWidth: 160,
-                        cacheHeight: 160,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Icon(
-                          LucideIcons.image,
-                          size: 26,
-                          color: colors.textMuted,
-                        ),
-                      ),
-                    )
-                  else
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: colors.accentSoft,
-                        borderRadius: BorderRadius.circular(PikoRadii.sm),
-                      ),
-                      child: Icon(
-                        LucideIcons.file,
-                        size: 20,
-                        color: colors.accent,
-                      ),
+                  for (var index = 0; index < stagedFiles.length; index++)
+                    _StagedAttachmentChip(
+                      file: stagedFiles[index],
+                      sizeLabel: _formatBytes(stagedFiles[index].size),
+                      onRemove: onRemoveStagedFile == null
+                          ? null
+                          : () => onRemoveStagedFile!(index),
                     ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          stagedFile!.name,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          _formatBytes(stagedFile!.size),
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  PikoIconButton(
-                    icon: LucideIcons.x,
-                    tooltip: 'Remove attachment',
-                    size: 26,
-                    iconSize: 15,
-                    onPressed: onRemoveStagedFile,
-                  ),
                 ],
               ),
             ),
@@ -3823,7 +3868,7 @@ class _Composer extends StatelessWidget {
               decoration: BoxDecoration(
                 color: colors.sidebarBg,
                 borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(stagedFile != null ? 0 : 10),
+                  top: Radius.circular(stagedFiles.isNotEmpty ? 0 : 10),
                 ),
                 border: Border(
                   top: BorderSide(color: colors.border),
