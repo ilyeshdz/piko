@@ -35,7 +35,10 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<YapinPrivacySettings> fetchPrivacySettings() async =>
       const YapinPrivacySettings();
   @override
-  Future<void> updatePrivacySettings(YapinPrivacySettings settings) async {}
+  Future<void> updatePrivacySettings({
+    required YapinPrivacySettings previous,
+    required YapinPrivacySettings settings,
+  }) async {}
 
   @override
   Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async =>

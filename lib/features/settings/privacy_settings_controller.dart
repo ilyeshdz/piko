@@ -32,12 +32,14 @@ class PrivacySettingsController extends Notifier<PrivacySettingsState> {
   Future<void> load() async {
     final repository = ref.read(workspaceRepositoryProvider);
     if (repository == null) {
-      state = const PrivacySettingsState(loading: false);
+      state = PrivacySettingsState(settings: state.settings, loading: false);
       return;
     }
-    state = const PrivacySettingsState();
+    state = PrivacySettingsState(settings: state.settings);
     try {
-      final settings = await repository.fetchPrivacySettings();
+      final settings = await repository.fetchPrivacySettings().timeout(
+        const Duration(seconds: 30),
+      );
       if (!ref.mounted) return;
       state = PrivacySettingsState(settings: settings, loading: false);
     } catch (error) {
@@ -55,7 +57,9 @@ class PrivacySettingsController extends Notifier<PrivacySettingsState> {
     if (repository == null || state.saving) return;
     state = PrivacySettingsState(settings: next, saving: true);
     try {
-      await repository.updatePrivacySettings(next);
+      await repository
+          .updatePrivacySettings(previous: previous, settings: next)
+          .timeout(const Duration(seconds: 30));
       if (!ref.mounted) return;
       state = PrivacySettingsState(settings: next);
     } catch (error) {
