@@ -1434,6 +1434,18 @@ void main() {
           },
         ),
       );
+      fakeRepo.eventCtrl.add(
+        const RtServerOrChannelEvent(
+          eventType: 'unread',
+          table: 'unread',
+          operation: 'UPDATE',
+          record: <String, dynamic>{
+            'channel_id': 'c2',
+            'unread': 8,
+            'mentions': 3,
+          },
+        ),
+      );
       // Message in active channel appends and clears typing
       fakeRepo.eventCtrl.add(
         const RtMessageEvent(
@@ -1464,7 +1476,8 @@ void main() {
       final state = container.read(workspaceControllerProvider);
       expect(state.presenceByUser['u-2'], 'online');
       expect(state.activeTypingUsers, isEmpty);
-      expect(state.unreadByChannel['c2'], 4);
+      expect(state.unreadByChannel['c2'], 8);
+      expect(state.mentionsByChannel['c2'], 3);
       expect(state.activeMessages.last.content, 'live hello');
       expect(state.reactionsByMessage['m-live-1']?.single.emoji, '❤️');
     },
@@ -1817,8 +1830,9 @@ void main() {
         friends: <String, String>{},
         blockedIds: <String>{},
         unreadByChannel: <String, int>{'c-priv': 4, 'c-ann': 2},
-        mentionsByChannel: <String, int>{},
+        mentionsByChannel: <String, int>{'c-ann': 2},
         mutedChannelIds: <String>{},
+        mutedServerIds: <String>{'s1'},
         featureFlags: <String>{},
       );
     final container = ProviderContainer(
@@ -1838,7 +1852,8 @@ void main() {
     var st = container.read(workspaceControllerProvider);
     expect(st.activeChannelId, 'c-ann');
     expect(st.channelsForServer('s1').map((c) => c.id), <String>['c-ann']);
-    expect(st.unreadCountForServer('s1'), 2);
+    expect(st.unreadCountForServer('s1'), 0);
+    expect(st.notificationCountForServer('s1'), 2);
 
     // Regular member cannot send in read_only #announcements.
     final ann = st.channels.firstWhere((c) => c.id == 'c-ann');

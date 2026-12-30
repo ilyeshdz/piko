@@ -58,6 +58,7 @@ void main() {
               },
               unreadByChannel: const <String, int>{'dm-1': 3, 'dm-2': 0},
               unreadForServer: (_) => 0,
+              notificationCountForServer: (_) => 2,
               unreadForDms: 3,
               favoriteCount: 0,
               isDemo: false,
@@ -86,6 +87,7 @@ void main() {
       expect(find.text('AL'), findsOneWidget);
       expect(find.text('BO'), findsNothing);
       expect(find.text('3'), findsNWidgets(2));
+      expect(find.text('2'), findsOneWidget);
 
       await tester.tap(find.text('AL'));
       expect(selectedDmId, 'dm-1');

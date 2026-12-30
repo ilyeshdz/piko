@@ -284,6 +284,21 @@ class WorkspaceState {
     return total;
   }
 
+  /// Yapin shows server rail notification badges for unread mentions/replies,
+  /// while ordinary unread messages remain visible in the channel list.
+  /// Mention totals come from the backend unread feed and include replies.
+  int notificationCountForServer(String serverId) {
+    var total = 0;
+    for (final channel in channels) {
+      if (channel.serverId == serverId &&
+          !channel.isThread &&
+          canViewChannel(channel)) {
+        total += mentionsByChannel[channel.id] ?? 0;
+      }
+    }
+    return total;
+  }
+
   YapinServer? _serverById(String serverId) {
     for (final s in servers) {
       if (s.id == serverId) return s;

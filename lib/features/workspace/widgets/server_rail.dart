@@ -45,6 +45,7 @@ class ServerRail extends StatelessWidget {
     this.dmChannels = const <YapinChannel>[],
     this.profiles = const <String, YapinProfile>{},
     this.unreadByChannel = const <String, int>{},
+    this.notificationCountForServer,
     this.mutedChannelIds = const <String>{},
     this.activeChannelId,
     this.onSelectDmChannel,
@@ -63,6 +64,7 @@ class ServerRail extends StatelessWidget {
   final WorkspaceNavSection navSection;
   final String? activeServerId;
   final int Function(String serverId) unreadForServer;
+  final int Function(String serverId)? notificationCountForServer;
   final int unreadForDms;
   final int favoriteCount;
   final bool isDemo;
@@ -96,6 +98,9 @@ class ServerRail extends StatelessWidget {
   final ValueChanged<String> onRemoveFromFolder;
   final VoidCallback onResetServerOrder;
   final ValueChanged<String> onLeaveServer;
+
+  int _notificationsForServer(String serverId) =>
+      notificationCountForServer?.call(serverId) ?? unreadForServer(serverId);
 
   void _openServerMenu(BuildContext context, YapinServer server, Offset pos) {
     final isMuted = mutedServerIds.contains(server.id);
@@ -325,6 +330,7 @@ class ServerRail extends StatelessWidget {
                       navSection: navSection,
                       activeServerId: activeServerId,
                       unreadForServer: unreadForServer,
+                      notificationCountForServer: _notificationsForServer,
                       onToggle: () => onToggleFolder(folder.id),
                       onSelectServer: onSelectServer,
                       onSecondaryTapServer: (server, pos) =>
@@ -392,7 +398,7 @@ class ServerRail extends StatelessWidget {
       tooltip: server.name,
       tooltipLeading: server.isPartner ? const PartnerHomeBadge() : null,
       selected: selected,
-      unreadCount: unreadForServer(server.id),
+      unreadCount: _notificationsForServer(server.id),
       onTap: () => onSelectServer(server.id),
       onSecondaryTapDown: (d) =>
           _openServerMenu(context, server, d.globalPosition),
@@ -462,6 +468,7 @@ class _FolderTile extends StatelessWidget {
     required this.navSection,
     required this.activeServerId,
     required this.unreadForServer,
+    required this.notificationCountForServer,
     required this.onToggle,
     required this.onSelectServer,
     required this.onSecondaryTapServer,
@@ -473,6 +480,7 @@ class _FolderTile extends StatelessWidget {
   final WorkspaceNavSection navSection;
   final String? activeServerId;
   final int Function(String serverId) unreadForServer;
+  final int Function(String serverId) notificationCountForServer;
   final VoidCallback onToggle;
   final ValueChanged<String> onSelectServer;
   final void Function(YapinServer server, Offset pos) onSecondaryTapServer;
@@ -483,7 +491,7 @@ class _FolderTile extends StatelessWidget {
     final tint = parseHexColor(folder.color) ?? colors.accent;
     final totalUnread = servers.fold<int>(
       0,
-      (sum, s) => sum + unreadForServer(s.id),
+      (sum, s) => sum + notificationCountForServer(s.id),
     );
 
     if (!isOpen) {
@@ -497,6 +505,7 @@ class _FolderTile extends StatelessWidget {
             child: SizedBox(
               height: 44,
               child: Stack(
+                clipBehavior: Clip.none,
                 alignment: Alignment.center,
                 children: <Widget>[
                   Container(
@@ -525,8 +534,8 @@ class _FolderTile extends StatelessWidget {
                   ),
                   if (totalUnread > 0)
                     Positioned(
-                      right: 6,
-                      bottom: 0,
+                      right: -3,
+                      bottom: -2,
                       child: IgnorePointer(
                         child: PikoUnreadBadge(count: totalUnread),
                       ),
@@ -570,7 +579,7 @@ class _FolderTile extends StatelessWidget {
               selected:
                   navSection == WorkspaceNavSection.server &&
                   activeServerId == s.id,
-              unreadCount: unreadForServer(s.id),
+              unreadCount: notificationCountForServer(s.id),
               onTap: () => onSelectServer(s.id),
               onSecondaryTapDown: (d) =>
                   onSecondaryTapServer(s, d.globalPosition),
@@ -655,6 +664,7 @@ class _RailTileState extends State<_RailTile> {
           child: SizedBox(
             height: 42,
             child: Stack(
+              clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: <Widget>[
                 Positioned(
@@ -698,8 +708,8 @@ class _RailTileState extends State<_RailTile> {
                 ),
                 if (showUnread)
                   Positioned(
-                    right: 7,
-                    bottom: 0,
+                    right: -5,
+                    bottom: -3,
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(

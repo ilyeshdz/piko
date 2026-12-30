@@ -671,6 +671,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           mutedChannelIds: state.mutedChannelIds,
                           activeChannelId: state.activeChannelId,
                           unreadForServer: state.unreadCountForServer,
+                          notificationCountForServer:
+                              state.notificationCountForServer,
                           unreadForDms: state.unreadCountForDms,
                           favoriteCount: settings.favoriteChannelIds.length,
                           isDemo: state.isDemo,

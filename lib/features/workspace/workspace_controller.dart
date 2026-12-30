@@ -3592,13 +3592,36 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             _syncTopics();
           }
         } else if (event.eventType == 'unread' &&
-            event.operation == 'INSERT' &&
+            (event.operation == 'INSERT' || event.operation == 'UPDATE') &&
             event.record != null) {
           final cid = event.record!['channel_id']?.toString() ?? '';
           if (cid.isNotEmpty && cid != state.activeChannelId) {
             final unread = Map<String, int>.from(state.unreadByChannel);
-            unread[cid] = (unread[cid] ?? 0) + 1;
-            state = state.copyWith(unreadByChannel: unread);
+            final mentions = Map<String, int>.from(state.mentionsByChannel);
+            final unreadValue = event.record!['unread'];
+            final mentionValue = event.record!['mentions'];
+            if (unreadValue is num) {
+              final count = unreadValue.toInt();
+              if (count > 0) {
+                unread[cid] = count;
+              } else {
+                unread.remove(cid);
+              }
+            }
+            if (mentionValue is num) {
+              final count = mentionValue.toInt();
+              if (count > 0) {
+                mentions[cid] = count;
+              } else {
+                mentions.remove(cid);
+              }
+            }
+            if (unreadValue is num || mentionValue is num) {
+              state = state.copyWith(
+                unreadByChannel: unread,
+                mentionsByChannel: mentions,
+              );
+            }
           }
         } else if (event.eventType == 'profiles_changed' &&
             event.record != null) {
