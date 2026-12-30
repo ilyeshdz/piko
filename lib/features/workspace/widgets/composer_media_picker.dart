@@ -97,6 +97,11 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<_PickerEntry?> _hoveredEntry =
+      ValueNotifier<_PickerEntry?>(null);
+  final ValueNotifier<String?> _selectedRailNotifier = ValueNotifier<String?>(
+    null,
+  );
   final List<_PickerEntry> _favorites = <_PickerEntry>[];
   final Map<String, _UsageRecord> _usage = <String, _UsageRecord>{};
   final Map<String, YapinGif> _gifCategoryPreviews = <String, YapinGif>{};
@@ -115,9 +120,6 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
   bool _stickersLoading = false;
   bool _gifLoading = false;
   String? _gifError;
-  String? _selectedRailId;
-  String? _effectiveSelectedRailId;
-  _PickerEntry? _hoveredEntry;
   Map<String, double> _sectionOffsets = const <String, double>{};
   bool _suppressScrollSync = false;
 
@@ -173,6 +175,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     _scrollController.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
+    _hoveredEntry.dispose();
+    _selectedRailNotifier.dispose();
     PikoImageCache.scheduleTrimKeepAlive();
     super.dispose();
   }
@@ -190,7 +194,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
       _gifs = const <YapinGif>[];
       _gifError = null;
       _gifLoading = false;
-      _selectedRailId = null;
+      _selectedRailNotifier.value = null;
       _sectionOffsets = const <String, double>{};
       _invalidateSections();
     });
@@ -732,21 +736,18 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
         break;
       }
     }
-    if (current != null &&
-        current != _selectedRailId &&
-        current != _effectiveSelectedRailId) {
-      setState(() => _selectedRailId = current);
+    if (current != null && current != _selectedRailNotifier.value) {
+      _selectedRailNotifier.value = current;
     }
   }
 
   Future<void> _jumpToSection(_PickerSection section) async {
     final wasCollapsed =
         section.collapsible && _collapsedSections.contains(section.id);
-    setState(() {
-      _selectedRailId = section.id;
-      _effectiveSelectedRailId = section.id;
-      if (wasCollapsed) _collapsedSections.remove(section.id);
-    });
+    _selectedRailNotifier.value = section.id;
+    if (wasCollapsed) {
+      setState(() => _collapsedSections.remove(section.id));
+    }
     if (wasCollapsed) {
       // Recompute offsets after expanding before scrolling.
       await WidgetsBinding.instance.endOfFrame;
@@ -909,15 +910,16 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
           Expanded(child: _buildBody(colors, query)),
           if (_tab != MediaPickerTab.gifs) ...[
             Divider(height: 1, color: colors.border),
-            _PickerDetailsFooter(
-              entry: _hoveredEntry,
-              tab: _tab,
-              emojis: _emojiList,
-              emojiById: _emojiById,
-              servers: widget.servers,
-              usageCount: _hoveredEntry == null
-                  ? 0
-                  : (_usage[_hoveredEntry!.key]?.count ?? 0),
+            ValueListenableBuilder<_PickerEntry?>(
+              valueListenable: _hoveredEntry,
+              builder: (context, entry, _) => _PickerDetailsFooter(
+                entry: entry,
+                tab: _tab,
+                emojis: _emojiList,
+                emojiById: _emojiById,
+                servers: widget.servers,
+                usageCount: entry == null ? 0 : (_usage[entry.key]?.count ?? 0),
+              ),
             ),
           ],
         ],
@@ -982,17 +984,9 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     final isSticker = _tab == MediaPickerTab.stickers;
     final cell = isSticker ? _stickerCell : _emojiCell;
     final gap = isSticker ? _stickerGap : _emojiGap;
-    final selectedId = sections.any((section) => section.id == _selectedRailId)
-        ? _selectedRailId!
-        : sections.first.id;
-    _effectiveSelectedRailId = selectedId;
-
     return Row(
       children: <Widget>[
-        SizedBox(
-          width: _railWidth,
-          child: _buildRail(colors, sections, selectedId),
-        ),
+        SizedBox(width: _railWidth, child: _buildRail(colors, sections)),
         Container(width: 1, color: colors.border),
         Expanded(
           child: LayoutBuilder(
@@ -1078,9 +1072,8 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
                               onPick: () => _pick(entry),
                               onToggleFavorite: () =>
                                   _toggleFavoriteEntry(entry),
-                              onHover: (hovered) => setState(
-                                () => _hoveredEntry = hovered ? entry : null,
-                              ),
+                              onHover: (hovered) =>
+                                  _hoveredEntry.value = hovered ? entry : null,
                             );
                           }, childCount: section.entries.length),
                         ),
@@ -1096,43 +1089,49 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
     );
   }
 
-  Widget _buildRail(
-    PikoColors colors,
-    List<_PickerSection> sections,
-    String selectedId,
-  ) {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      itemCount: sections.length,
-      itemBuilder: (context, index) {
-        final section = sections[index];
-        final selected = section.id == selectedId;
-        final Widget icon;
-        if (section.isServer) {
-          icon = PikoServerIcon(
-            initials: section.serverInitials,
-            imageUrl: section.serverImageUrl,
-            size: 25,
-            borderRadius: PikoRadii.sm,
-            backgroundColor: selected ? colors.activeItemBg : colors.composerBg,
-            borderColor: selected ? colors.accent : colors.border,
-          );
-        } else {
-          icon = Icon(
-            section.railIcon ?? LucideIcons.smile,
-            size: 17,
-            color: selected ? colors.textPrimary : colors.textSecondary,
-          );
-        }
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 1.5, horizontal: 5),
-          child: _RailButton(
-            key: ValueKey<String>('rail-${section.id}'),
-            label: section.label,
-            selected: selected,
-            onTap: () => _jumpToSection(section),
-            child: icon,
-          ),
+  Widget _buildRail(PikoColors colors, List<_PickerSection> sections) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: _selectedRailNotifier,
+      builder: (context, selectedId, _) {
+        final activeId = sections.any((section) => section.id == selectedId)
+            ? selectedId
+            : sections.first.id;
+        return ListView.builder(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          itemCount: sections.length,
+          itemBuilder: (context, index) {
+            final section = sections[index];
+            final selected = section.id == activeId;
+            final Widget icon;
+            if (section.isServer) {
+              icon = PikoServerIcon(
+                initials: section.serverInitials,
+                imageUrl: section.serverImageUrl,
+                size: 25,
+                borderRadius: PikoRadii.sm,
+                backgroundColor: selected
+                    ? colors.activeItemBg
+                    : colors.composerBg,
+                borderColor: selected ? colors.accent : colors.border,
+              );
+            } else {
+              icon = Icon(
+                section.railIcon ?? LucideIcons.smile,
+                size: 17,
+                color: selected ? colors.textPrimary : colors.textSecondary,
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 1.5, horizontal: 5),
+              child: _RailButton(
+                key: ValueKey<String>('rail-${section.id}'),
+                label: section.label,
+                selected: selected,
+                onTap: () => _jumpToSection(section),
+                child: icon,
+              ),
+            );
+          },
         );
       },
     );
@@ -1168,7 +1167,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
-                  setState(() => _hoveredEntry = hovered ? entry : null),
+                  _hoveredEntry.value = hovered ? entry : null,
             );
           },
         );
@@ -1207,7 +1206,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
-                  setState(() => _hoveredEntry = hovered ? entry : null),
+                  _hoveredEntry.value = hovered ? entry : null,
             );
           },
         );
@@ -1278,7 +1277,7 @@ class ComposerMediaPickerState extends State<ComposerMediaPicker> {
               onPick: () => _pick(entry),
               onToggleFavorite: () => _toggleFavoriteEntry(entry),
               onHover: (hovered) =>
-                  setState(() => _hoveredEntry = hovered ? entry : null),
+                  _hoveredEntry.value = hovered ? entry : null,
             );
           },
         );
@@ -1825,8 +1824,8 @@ class _PickerTileState extends State<_PickerTile> {
         url: entry.imageUrl!,
         width: double.infinity,
         height: double.infinity,
-        cacheWidth: 384,
-        cacheHeight: 384,
+        cacheWidth: 256,
+        cacheHeight: 256,
         fit: BoxFit.cover,
         errorWidget: Icon(
           LucideIcons.imageOff,

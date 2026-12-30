@@ -7,8 +7,11 @@ import 'package:material_ui/material_ui.dart';
 abstract final class PikoImageCache {
   static const int defaultMaxEntries = 96;
   static const int defaultMaxBytes = 32 << 20;
-  static const int defaultSvgMaxEntries = 48;
-  static const int defaultSvgMaxBytes = 8 << 20;
+  // The bundled Fluent emoji set contains hundreds of separate SVGs. Keep
+  // enough compiled vectors resident to avoid reparsing them during fast
+  // picker scrolling, while retaining a bounded memory budget.
+  static const int defaultSvgMaxEntries = 1024;
+  static const int defaultSvgMaxBytes = 24 << 20;
 
   static const List<int> _buckets = <int>[64, 128, 256, 384, 512, 768, 1024];
 

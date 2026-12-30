@@ -668,6 +668,8 @@ void main() {
       );
       expect(svg.cache.maximumSize, PikoImageCache.defaultSvgMaxEntries);
       expect(svg.cache.maximumByteSize, PikoImageCache.defaultSvgMaxBytes);
+      expect(PikoImageCache.defaultSvgMaxEntries, greaterThan(757));
+      expect(PikoImageCache.defaultSvgMaxBytes, greaterThanOrEqualTo(14 << 20));
 
       PikoImageCache.clearAll(includeLive: true);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
