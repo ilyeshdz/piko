@@ -3982,6 +3982,7 @@ class _Composer extends StatelessWidget {
             ?slashMenu,
           if (stagedFiles.isNotEmpty)
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 color: colors.sidebarBg,

@@ -107,6 +107,10 @@ void main() {
     expect(allowedMultiple, isTrue);
     expect(find.text('first.png'), findsOneWidget);
     expect(find.text('second.mp4'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('first.png')).dx,
+      lessThan(tester.getSize(find.byType(ChatPane)).width / 2),
+    );
     await tester.tap(find.bySemanticsLabel('Edit file name for first.png'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(EditableText).last, 'renamed.png');
