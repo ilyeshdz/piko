@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server_template.dart';
+import 'package:piko/core/models/yapin_privacy_settings.dart';
 import 'package:piko/core/network/yapin_http_client.dart';
 import 'package:piko/core/realtime/yapin_realtime_client.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
@@ -62,6 +63,37 @@ ResponseBody _jsonBody(Object data, {int statusCode = 200}) {
 }
 
 void main() {
+  test(
+    'privacy settings reuse Yapin profile and read receipt contracts',
+    () async {
+      final adapter = _FakeAdapter((options) async => _jsonBody(<dynamic>[]));
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+
+      const previous = YapinPrivacySettings();
+      await repo.updatePrivacySettings(
+        previous: previous,
+        settings: previous.copyWith(readReceiptsEnabled: false),
+      );
+      final request = adapter.requests.single;
+      expect(request.method, 'POST');
+      expect(request.uri.path, endsWith('/read_receipts_off'));
+      expect(request.uri.queryParameters['on_conflict'], 'user_id');
+      expect(request.body, <String, dynamic>{'user_id': 'u-1'});
+    },
+  );
+
   test(
     'bot directory and server bot settings use Yapin bot endpoints',
     () async {

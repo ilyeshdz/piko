@@ -1282,51 +1282,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                               ),
                       ),
                     ),
-                    PikoSettingTile(
-                      title: 'Appear in suggestions',
-                      description: 'Allow Yapin to suggest your profile to other people.',
-                      trailing: PikoSwitch(
-                        value: privacy.showInSuggestions,
-                        onChanged: privacyState.saving
-                            ? null
-                            : (value) => privacyController.update(
-                                privacy.copyWith(showInSuggestions: value),
-                              ),
-                      ),
-                    ),
-                    PikoSettingTile(
-                      title: 'Hide me from leaderboards',
-                      trailing: PikoSwitch(
-                        value: privacy.hideFromLeaderboards,
-                        onChanged: privacyState.saving
-                            ? null
-                            : (value) => privacyController.update(
-                                privacy.copyWith(hideFromLeaderboards: value),
-                              ),
-                      ),
-                    ),
-                    PikoSettingTile(
-                      title: 'Show owned communities on my profile',
-                      trailing: PikoSwitch(
-                        value: privacy.showOwnedServers,
-                        onChanged: privacyState.saving
-                            ? null
-                            : (value) => privacyController.update(
-                                privacy.copyWith(showOwnedServers: value),
-                              ),
-                      ),
-                    ),
-                    PikoSettingTile(
-                      title: 'Show my streak',
-                      trailing: PikoSwitch(
-                        value: privacy.showStreak,
-                        onChanged: privacyState.saving
-                            ? null
-                            : (value) => privacyController.update(
-                                privacy.copyWith(showStreak: value),
-                              ),
-                      ),
-                    ),
                   ],
                 ),
         ),

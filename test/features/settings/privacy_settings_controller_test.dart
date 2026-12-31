@@ -48,12 +48,15 @@ void main() {
         isFalse,
       );
 
-      final next = repository.settings.copyWith(showStreak: false);
+      final next = repository.settings.copyWith(readReceiptsEnabled: false);
       await controller.update(next);
-      expect(repository.previousSave?.showStreak, isTrue);
-      expect(repository.nextSave?.showStreak, isFalse);
+      expect(repository.previousSave?.readReceiptsEnabled, isTrue);
+      expect(repository.nextSave?.readReceiptsEnabled, isFalse);
       expect(
-        container.read(privacySettingsControllerProvider).settings.showStreak,
+        container
+            .read(privacySettingsControllerProvider)
+            .settings
+            .readReceiptsEnabled,
         isFalse,
       );
     },
@@ -70,10 +73,12 @@ void main() {
       privacySettingsControllerProvider.notifier,
     );
     await Future<void>.delayed(Duration.zero);
-    await controller.update(repository.settings.copyWith(showStreak: false));
+    await controller.update(
+      repository.settings.copyWith(readReceiptsEnabled: false),
+    );
 
     final state = container.read(privacySettingsControllerProvider);
-    expect(state.settings.showStreak, isTrue);
+    expect(state.settings.readReceiptsEnabled, isTrue);
     expect(state.error, contains('Could not save privacy settings'));
     expect(state.saving, isFalse);
   });
