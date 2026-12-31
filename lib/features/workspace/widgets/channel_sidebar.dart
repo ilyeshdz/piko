@@ -207,16 +207,14 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
   ) {
     final isFav = widget.favoriteChannelIds.contains(channel.id);
     final isMuted = widget.state.mutedChannelIds.contains(channel.id);
+    final canEdit = _canEditChannel(channel);
 
     showPikoPopoverMenu(
       context: context,
       position: position,
       width: 224,
       entries: <PikoMenuEntry>[
-        if (widget.state.hasPermission(
-          channel.serverId ?? '',
-          'manage_channels',
-        )) ...<PikoMenuEntry>[
+        if (canEdit) ...<PikoMenuEntry>[
           PikoMenuEntry(
             label: 'Edit channel',
             icon: LucideIcons.settings2,
@@ -239,10 +237,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
           icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
           onTap: () => widget.onToggleChannelMuted(channel.id),
         ),
-        if (widget.state.hasPermission(
-          channel.serverId ?? '',
-          'manage_channels',
-        )) ...<PikoMenuEntry>[
+        if (canEdit) ...<PikoMenuEntry>[
           const PikoMenuEntry.divider(),
           PikoMenuEntry(
             label: 'Delete channel',
@@ -284,14 +279,18 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         final channelId = await controller.createServerChannel(
           serverId,
           name: name.text.trim(),
-          kind: kind,
+          kind: kind == 'suggestions' ? 'text' : kind,
           categoryId: categoryId,
         );
-        if (isPrivate && channelId.isNotEmpty) {
+        if (channelId.isEmpty) {
+          throw StateError('Yapin did not return a channel ID.');
+        }
+        if (isPrivate || kind == 'suggestions') {
           await controller.updateServerChannel(
             channelId,
-            isPrivate: true,
-            allowedRoles: const <String>[],
+            isPrivate: isPrivate ? true : null,
+            allowedRoles: isPrivate ? const <String>[] : null,
+            suggestions: kind == 'suggestions' ? true : null,
           );
         }
         await controller.refreshServerChannels(serverId);
@@ -323,7 +322,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                 PikoRadioGroup<String>(
                   heading: 'Channel type',
                   value: kind,
-                  options: const <PikoRadioOption<String>>[
+                  options: <PikoRadioOption<String>>[
                     PikoRadioOption<String>(
                       value: 'text',
                       title: 'Text',
@@ -336,36 +335,27 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                       description: 'Hang out together with voice, video and screen share',
                       icon: LucideIcons.audioLines,
                     ),
-                    PikoRadioOption<String>(
-                      value: 'stage',
-                      title: 'Stage',
-                      description: 'Host talks and events for a large audience',
-                      icon: LucideIcons.radio,
-                    ),
-                    PikoRadioOption<String>(
-                      value: 'announcement',
-                      title: 'Announcement',
-                      description: 'Post updates other communities can follow',
-                      icon: LucideIcons.megaphone,
-                    ),
-                    PikoRadioOption<String>(
-                      value: 'link',
-                      title: 'Link',
-                      description: 'Shortcut to an external website',
-                      icon: LucideIcons.link,
-                    ),
-                    PikoRadioOption<String>(
-                      value: 'forum',
-                      title: 'Forum',
-                      description: 'Posts organized by topic and tags',
-                      icon: LucideIcons.messagesSquare,
-                    ),
-                    PikoRadioOption<String>(
-                      value: 'media',
-                      title: 'Media',
-                      description: 'Posts built around images and videos',
-                      icon: LucideIcons.images,
-                    ),
+                    if (widget.state.isDemo ||
+                        widget.state.isFeatureFlagEnabled(
+                          'forums',
+                          serverId: serverId,
+                        ))
+                      PikoRadioOption<String>(
+                        value: 'forum',
+                        title: 'Forum',
+                        description: 'Posts organized by topic and tags',
+                        icon: LucideIcons.messagesSquare,
+                      ),
+                    if (widget.state.isFeatureFlagEnabled(
+                      'server_suggestions',
+                      serverId: serverId,
+                    ))
+                      const PikoRadioOption<String>(
+                        value: 'suggestions',
+                        title: 'Suggestions',
+                        description: 'Collect ideas and let members vote',
+                        icon: LucideIcons.lightbulb,
+                      ),
                   ],
                   onChanged: submitting
                       ? null
@@ -1319,6 +1309,18 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     if (server == null) {
       return _buildDmsView(context);
     }
+    final lobbyAvailable =
+        (widget.state.isDemo ||
+            widget.state.isFeatureFlagEnabled(
+              'server_lobby',
+              serverId: server.id,
+            ) ||
+            widget.state.isFeatureFlagEnabled(
+              'lobby_v2',
+              serverId: server.id,
+            )) &&
+        ref.watch(serverLobbyProvider(server.id)).asData?.value['enabled'] ==
+            true;
     return Column(
       children: <Widget>[
         _ServerBannerHeader(
@@ -1329,6 +1331,26 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
           links: server.links,
           onOpenLink: widget.onOpenExternalLink,
         ),
+        if (lobbyAvailable)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            child: _ChannelRow(
+              label: 'Lobby',
+              selected:
+                  widget.state.showingServerLobby &&
+                  widget.state.activeChannelId == null,
+              unreadCount: 0,
+              isVoice: false,
+              leading: Icon(
+                LucideIcons.house,
+                size: 17,
+                color: context.pikoColors.textMuted,
+              ),
+              onTap: () => ref
+                  .read(workspaceControllerProvider.notifier)
+                  .openServerLobby(server.id),
+            ),
+          ),
         Expanded(child: _buildServerChannels(context, server.id)),
       ],
     );
@@ -1530,7 +1552,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                   : colors.sidebarBg,
                             ),
                       onTap: () => widget.onSelectChannel(channel.id),
-                      onSecondaryTapDown: isGroup
+                      onSecondaryTapUp: isGroup
                           ? (d) => _openGroupMenu(
                               context,
                               channel,
@@ -1696,15 +1718,41 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
           !widget.state.mutedChannelIds.contains(c.id);
     }).toList();
     final categories = widget.state.categoriesForServer(serverId);
-    final uncategorized = channels.where((c) => c.categoryId == null).toList();
+    final threads = <String, List<YapinChannel>>{};
+    final matchingIds = channels.map((channel) => channel.id).toSet();
+    for (final channel in widget.state.channels) {
+      final parent = channel.parentId;
+      if (!channel.isThread ||
+          parent == null ||
+          channel.serverId != serverId ||
+          !widget.state.canViewChannel(channel) ||
+          (widget.hideMutedChannels &&
+              widget.state.mutedChannelIds.contains(channel.id))) {
+        continue;
+      }
+      if (matchingIds.contains(parent) || matchingIds.contains(channel.id)) {
+        threads.putIfAbsent(parent, () => []).add(channel);
+      }
+    }
+    bool isRoot(YapinChannel channel) =>
+        !channel.isThread &&
+        (matchingIds.contains(channel.id) ||
+            (threads[channel.id]?.isNotEmpty ?? false)) &&
+        widget.state.canViewChannel(channel) &&
+        (!widget.hideMutedChannels ||
+            !widget.state.mutedChannelIds.contains(channel.id));
+    final roots =
+        widget.state.channels
+            .where((c) => c.serverId == serverId && isRoot(c))
+            .toList()
+          ..sort((a, b) => a.position.compareTo(b.position));
+    final uncategorized = roots.where((c) => c.categoryId == null).toList();
 
     final entries = <(ChannelCategory?, YapinChannel?, bool)>[
       for (final ch in uncategorized) (null, ch, false),
     ];
     for (final cat in categories) {
-      final catChannels = channels
-          .where((c) => c.categoryId == cat.id)
-          .toList();
+      final catChannels = roots.where((c) => c.categoryId == cat.id).toList();
       final collapsed = _collapsedCategories.contains(cat.id);
       entries.add((cat, null, collapsed));
       if (!collapsed) {
@@ -1720,7 +1768,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     );
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onSecondaryTapDown: (details) =>
+      onSecondaryTapUp: (details) =>
           _openEmptySpaceMenu(context, serverId, details.globalPosition),
       child: ReorderableListView.builder(
         key: PageStorageKey<String>('server-channels-$serverId'),
@@ -1742,10 +1790,20 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
           if (ch != null) {
             return KeyedSubtree(
               key: ValueKey<String>('channel-${ch.id}'),
-              child: ReorderableDragStartListener(
-                index: index,
-                enabled: canManageChannels,
-                child: _serverChannelRow(ch),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ReorderableDragStartListener(
+                    index: index,
+                    enabled: canManageChannels,
+                    child: _serverChannelRow(ch),
+                  ),
+                  for (final thread in threads[ch.id] ?? const <YapinChannel>[])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 22),
+                      child: _serverChannelRow(thread),
+                    ),
+                ],
               ),
             );
           }
@@ -1756,7 +1814,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
               index: index,
               enabled: canManageChannels,
               child: GestureDetector(
-                onSecondaryTapDown: (details) => _openCategoryMenu(
+                onSecondaryTapUp: (details) => _openCategoryMenu(
                   context,
                   category,
                   details.globalPosition,
@@ -1799,13 +1857,6 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                               categoryId: category.id,
                             ),
                           ),
-                        Icon(
-                          collapsed
-                              ? LucideIcons.chevronRight
-                              : LucideIcons.chevronDown,
-                          size: 14,
-                          color: colors.textMuted,
-                        ),
                       ],
                     ),
                   ),
@@ -1846,7 +1897,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     }
     final included = channelIds.toSet();
     for (final channel in allChannels) {
-      if (included.add(channel.id)) {
+      if (!channel.isThread && included.add(channel.id)) {
         channelIds.add(channel.id);
         channelCategoryIds.add(channel.categoryId);
       }
@@ -2027,6 +2078,10 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     }
   }
 
+  bool _canEditChannel(YapinChannel channel) =>
+      !channel.isThread &&
+      widget.state.hasPermission(channel.serverId ?? '', 'manage_channels');
+
   Widget _serverChannelRow(YapinChannel channel) {
     final colors = context.pikoColors;
     final selected = widget.state.activeChannelId == channel.id;
@@ -2052,7 +2107,10 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
             : (unread > 0 ? colors.textSecondary : colors.textMuted),
       ),
       onTap: () => widget.onSelectChannel(channel.id),
-      onSecondaryTapDown: (d) =>
+      onSettings: _canEditChannel(channel)
+          ? () => openEditChannel(context, channel)
+          : null,
+      onSecondaryTapUp: (d) =>
           _openChannelMenu(context, channel, d.globalPosition),
     );
   }
@@ -2267,7 +2325,8 @@ class _ChannelRow extends StatefulWidget {
     required this.onTap,
     this.nameStyle,
     this.nameBanner,
-    this.onSecondaryTapDown,
+    this.onSecondaryTapUp,
+    this.onSettings,
   });
 
   final String label;
@@ -2282,7 +2341,8 @@ class _ChannelRow extends StatefulWidget {
   final Map<String, YapinEmoji> emojisById;
   final Widget leading;
   final VoidCallback onTap;
-  final GestureTapDownCallback? onSecondaryTapDown;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final VoidCallback? onSettings;
 
   @override
   State<_ChannelRow> createState() => _ChannelRowState();
@@ -2380,6 +2440,14 @@ class _ChannelRowState extends State<_ChannelRow> {
             )
           else if (widget.unreadCount > 0)
             PikoUnreadBadge(count: widget.unreadCount),
+          if (_hovered && widget.onSettings != null)
+            PikoIconButton(
+              icon: LucideIcons.settings,
+              tooltip: 'Channel settings',
+              size: 23,
+              iconSize: 14,
+              onPressed: widget.onSettings,
+            ),
         ],
       ),
     );
@@ -2393,7 +2461,7 @@ class _ChannelRowState extends State<_ChannelRow> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          onSecondaryTapDown: widget.onSecondaryTapDown,
+          onSecondaryTapUp: widget.onSecondaryTapUp,
           child: hasNameplate
               ? PikoNameplate(
                   value: rawBanner,

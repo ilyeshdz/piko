@@ -56,6 +56,12 @@ class YapinChannelOverride {
   }
 }
 
+class YapinForumTag {
+  const YapinForumTag({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
 /// Channel row from Yapin's `channels` table (server channels, DMs, groups,
 /// voice rooms, forums, and threads).
 class YapinChannel {
@@ -84,7 +90,12 @@ class YapinChannel {
     this.ticketPanel,
     this.locked = false,
     this.parentId,
+    this.starterMessageId,
+    this.threadCreatedAt,
+    this.threadReplyCount,
     this.closedAt,
+    this.forumTags = const [],
+    this.requireForumTag = false,
   });
 
   final String id;
@@ -111,7 +122,12 @@ class YapinChannel {
   final String? ticketPanel;
   final bool locked;
   final String? parentId;
+  final String? starterMessageId;
+  final DateTime? threadCreatedAt;
+  final int? threadReplyCount;
   final DateTime? closedAt;
+  final List<YapinForumTag> forumTags;
+  final bool requireForumTag;
 
   bool get isDm => serverId == null && (kind == 'dm' || kind == 'group');
   bool get isVoice => kind == 'voice';
@@ -200,6 +216,11 @@ class YapinChannel {
       ticketPanel: ticketPanel,
       locked: locked ?? this.locked,
       parentId: parentId,
+      starterMessageId: starterMessageId,
+      threadCreatedAt: threadCreatedAt,
+      threadReplyCount: threadReplyCount,
+      forumTags: forumTags,
+      requireForumTag: requireForumTag,
       closedAt: identical(closedAt, _channelSentinel)
           ? this.closedAt
           : closedAt as DateTime?,
@@ -231,7 +252,19 @@ class YapinChannel {
         parseRoleList(json['allowed_roles'] ?? json['allowedRoles']);
     final resolvedPostRoles =
         postRoles ?? parseRoleList(json['post_roles'] ?? json['postRoles']);
+    final rawTags = json['forum_tags'];
     return YapinChannel(
+      requireForumTag: json['require_tag'] == true,
+      forumTags: rawTags is List
+          ? [
+              for (final tag in rawTags.whereType<Map>())
+                if (tag['id'] is String && tag['name'] is String)
+                  YapinForumTag(
+                    id: tag['id'] as String,
+                    name: tag['name'] as String,
+                  ),
+            ]
+          : const [],
       id: (json['id'] ?? '').toString(),
       kind: (json['kind'] ?? 'text').toString(),
       name: json['name'] is String ? json['name'] as String : null,
@@ -271,6 +304,10 @@ class YapinChannel {
           ? json['ticket_panel'] as String
           : null,
       locked: json['locked'] == true,
+      starterMessageId: json['starter_message_id'] as String?,
+      threadCreatedAt: json['kind'] == 'thread'
+          ? DateTime.tryParse('${json['created_at']}')
+          : null,
       parentId: json['parent_id'] is String
           ? json['parent_id'] as String
           : null,

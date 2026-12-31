@@ -46,6 +46,7 @@ class WorkspaceState {
     this.blockedUserIds = const <String>{},
     this.friends = const <String, String>{},
     this.showingFriendsView = false,
+    this.showingServerLobby = false,
     this.serverFolders = const <YapinServerFolder>[],
     this.discoverableServers = const <YapinServer>[],
     this.discoverableBots = const <YapinCommunityBot>[],
@@ -102,6 +103,7 @@ class WorkspaceState {
   final Set<String> blockedUserIds;
   final Map<String, String> friends;
   final bool showingFriendsView;
+  final bool showingServerLobby;
   final List<YapinServerFolder> serverFolders;
   final List<YapinServer> discoverableServers;
   final List<YapinCommunityBot> discoverableBots;
@@ -398,6 +400,14 @@ class WorkspaceState {
     );
   }
 
+  bool canCreateForumPost(YapinChannel channel) =>
+      channel.isForum &&
+      channel.serverId != null &&
+      canSendInChannel(channel) &&
+      hasChannelPermission(channel, 'send_messages') &&
+      (!isFeatureFlagEnabled('forum_post_perms', serverId: channel.serverId) ||
+          hasChannelPermission(channel, 'create_threads'));
+
   bool canCreatePollInChannel(YapinChannel channel) {
     if (!channel.isTextLike) return false;
     if (channel.isDm) return true;
@@ -649,6 +659,7 @@ class WorkspaceState {
     Set<String>? blockedUserIds,
     Map<String, String>? friends,
     bool? showingFriendsView,
+    bool? showingServerLobby,
     List<YapinServerFolder>? serverFolders,
     List<YapinServer>? discoverableServers,
     List<YapinCommunityBot>? discoverableBots,
@@ -706,6 +717,7 @@ class WorkspaceState {
       blockedUserIds: blockedUserIds ?? this.blockedUserIds,
       friends: friends ?? this.friends,
       showingFriendsView: showingFriendsView ?? this.showingFriendsView,
+      showingServerLobby: showingServerLobby ?? this.showingServerLobby,
       serverFolders: serverFolders ?? this.serverFolders,
       discoverableServers: discoverableServers ?? this.discoverableServers,
       discoverableBots: discoverableBots ?? this.discoverableBots,

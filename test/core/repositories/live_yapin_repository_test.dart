@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/forum_post.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/models/yapin_privacy_settings.dart';
@@ -1205,6 +1206,72 @@ void main() {
       'p_tags': <String>[],
       'p_message': null,
       'p_content': 'Here is the context.',
+    });
+
+    await repo.createThread(
+      parentChannelId: 'channel-1',
+      title: 'From a message',
+      content: '',
+      starterMessageId: 'message-1',
+    );
+    expect(adapter.requests.last.body['p_message'], 'message-1');
+  });
+  test('forum posts use Yapin search, tags, and keyset pagination', () async {
+    final adapter = _FakeAdapter(
+      (options) async => _jsonBody([
+        {
+          'id': 'post-1',
+          'name': 'Shipping a forum',
+          'created_at': '2026-01-02T03:04:05Z',
+          'last_message_at': '2026-01-03T03:04:05Z',
+          'created_by': 'u-1',
+          'tags': ['tag-1'],
+          'messages': 3,
+          'first': {'author_id': 'u-1', 'content': 'Hello forum'},
+        },
+      ]),
+    );
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: Dio(BaseOptions(validateStatus: (_) => true))
+          ..httpClientAdapter = adapter,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final posts = await repo.fetchForumPosts(
+      'forum-1',
+      sort: YapinForumSort.newest,
+      query: ' hello ',
+      tagIds: ['tag-1'],
+    );
+    expect(posts.single.title, 'Shipping a forum');
+    expect(posts.single.replyCount, 2);
+    expect(posts.single.firstMessage?.content, 'Hello forum');
+    expect(posts.single.tagIds, ['tag-1']);
+
+    await repo.fetchForumPosts(
+      'forum-1',
+      sort: YapinForumSort.newest,
+      query: ' hello ',
+      tagIds: ['tag-1'],
+      before: posts.single,
+    );
+    expect(adapter.requests.last.uri.path, '/rest/v1/rpc/list_forum_posts');
+    expect(adapter.requests.last.body, {
+      'p_forum': 'forum-1',
+      'p_sort': 'new',
+      'p_tags': ['tag-1'],
+      'p_q': 'hello',
+      'p_following': false,
+      'p_before': '2026-01-02T03:04:05.000Z',
+      'p_before_id': 'post-1',
+      'p_limit': 25,
     });
   });
 }

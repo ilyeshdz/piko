@@ -18,6 +18,8 @@ import '../../settings/settings_controller.dart';
 import '../../settings/settings_modal.dart';
 import '../../updates/update_widgets.dart';
 import '../workspace_controller.dart';
+import 'forum_pane.dart';
+import 'server_lobby_view.dart';
 import '../workspace_state.dart';
 import 'channel_sidebar.dart';
 import 'chat_pane.dart';
@@ -859,6 +861,21 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       onRemoveFriend: controller.removeFriend,
                       onToggleBlock: controller.toggleBlockUser,
                       onCreateGroup: openCreateGroupDialog,
+                    )
+                  : state.showingServerLobby &&
+                        state.activeChannelId == null &&
+                        state.activeServer != null
+                  ? ServerLobbyView(
+                      server: state.activeServer!,
+                      onOpenLink: (url) => _openExternalLink(context, url),
+                      onOpenMember: openMemberCard,
+                    )
+                  : state.activeChannel?.isForum == true
+                  ? ForumPane(
+                      key: ValueKey(state.activeChannelId),
+                      channel: state.activeChannel!,
+                      onSettings: () => _channelSidebarKey.currentState
+                          ?.openEditChannel(context, state.activeChannel!),
                     )
                   : ChatPane(
                       state: state,

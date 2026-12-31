@@ -47,10 +47,17 @@ class _ServerLobbyPanelState extends ConsumerState<ServerLobbyPanel> {
           .whereType<Map>()
           .map((item) => '${item['q'] ?? ''} | ${item['a'] ?? ''}')
           .join('\n');
+      final sections = config['sections'];
+      final staff = sections is List
+          ? sections
+                .whereType<Map>()
+                .where((entry) => entry['id'] == 'staff')
+                .firstOrNull
+          : null;
       setState(() {
         _config = config;
         _enabled = config['enabled'] == true;
-        _showStaff = config['show_staff'] != false;
+        _showStaff = (staff?['on'] ?? config['show_staff']) != false;
         _about.text = config['about']?.toString() ?? '';
         _faq.text = faq;
         _featured = (config['featured'] as List? ?? const <dynamic>[])
@@ -103,12 +110,21 @@ class _ServerLobbyPanelState extends ConsumerState<ServerLobbyPanel> {
         })
         .where((item) => item['q']!.isNotEmpty && item['a']!.isNotEmpty)
         .toList();
+    final sections = _config['sections'];
     final config = <String, dynamic>{
       ..._config,
       'about': _about.text.trim(),
       'faq': faq,
       'featured': _featured.toList(),
       'show_staff': _showStaff,
+      if (sections is List)
+        'sections': [
+          for (final section in sections)
+            if (section is Map && section['id'] == 'staff')
+              {...section, 'on': _showStaff}
+            else
+              section,
+        ],
     };
     setState(() => _saving = true);
     try {

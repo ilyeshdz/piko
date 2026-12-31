@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../models/bootstrap_payload.dart';
 import '../models/bot.dart';
 import '../models/channel.dart';
+import '../models/forum_post.dart';
 import '../models/command.dart';
 import '../models/emoji.dart';
 import '../models/message.dart';
@@ -244,10 +245,20 @@ abstract class WorkspaceRepository {
     bool? suggestions,
   });
   Future<void> deleteServerChannel(String channelId);
+  Future<List<YapinForumPost>> fetchChannelThreads(String channelId);
+  Future<List<YapinForumPost>> fetchForumPosts(
+    String forumId, {
+    required YapinForumSort sort,
+    required String query,
+    required List<String> tagIds,
+    YapinForumPost? before,
+  });
   Future<String> createThread({
     required String parentChannelId,
     required String title,
     required String content,
+    List<String> tagIds = const [],
+    String? starterMessageId,
   });
   Future<void> deleteServerCategory(String categoryId);
   Future<void> setServerChannelLayout(
@@ -257,6 +268,12 @@ abstract class WorkspaceRepository {
     required List<String> categoryIds,
   });
   Future<Map<String, dynamic>> fetchServerLobby(String serverId);
+  Future<Map<String, dynamic>> fetchServerLobbyContent(
+    String serverId, {
+    required bool includeFeed,
+    required List<String> boardKinds,
+    required bool includeGiveaways,
+  });
   Future<void> setServerLobbyEnabled(String serverId, bool enabled);
   Future<Map<String, dynamic>> saveServerLobby(
     String serverId,
@@ -1602,18 +1619,74 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<List<YapinForumPost>> fetchChannelThreads(String channelId) async {
+    final raw = await httpClient.rpc(
+      'list_threads',
+      params: {
+        'p_parent': channelId,
+        'p_sort': 'activity',
+        'p_tag': null,
+        'p_before': null,
+        'p_limit': 25,
+        'p_before_id': null,
+      },
+    );
+    return _parseThreadRows(raw);
+  }
+
+  @override
+  Future<List<YapinForumPost>> fetchForumPosts(
+    String forumId, {
+    required YapinForumSort sort,
+    required String query,
+    required List<String> tagIds,
+    YapinForumPost? before,
+  }) async {
+    final raw = await httpClient.rpc(
+      'list_forum_posts',
+      params: {
+        'p_forum': forumId,
+        'p_sort': sort == YapinForumSort.newest ? 'new' : 'activity',
+        'p_tags': tagIds.isEmpty ? null : tagIds,
+        'p_q': query.trim().isEmpty ? null : query.trim(),
+        'p_following': false,
+        'p_before':
+            (sort == YapinForumSort.newest
+                    ? before?.createdAt
+                    : before?.lastMessageAt)
+                ?.toUtc()
+                .toIso8601String(),
+        'p_before_id': before?.id,
+        'p_limit': 25,
+      },
+    );
+    return _parseThreadRows(raw);
+  }
+
+  List<YapinForumPost> _parseThreadRows(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((row) => YapinForumPost.fromJson(Map<String, dynamic>.from(row)))
+        .where((post) => post.id.isNotEmpty)
+        .toList();
+  }
+
+  @override
   Future<String> createThread({
     required String parentChannelId,
     required String title,
     required String content,
+    List<String> tagIds = const [],
+    String? starterMessageId,
   }) async {
     final raw = await httpClient.rpc(
       'create_thread',
       params: <String, dynamic>{
         'p_parent': parentChannelId,
         'p_title': title.trim(),
-        'p_tags': const <String>[],
-        'p_message': null,
+        'p_tags': tagIds,
+        'p_message': starterMessageId,
         'p_content': content.trim(),
       },
     );
@@ -1675,6 +1748,41 @@ class LiveYapinRepository implements WorkspaceRepository {
       'enabled': rawServer is Map && rawServer['lobby_on'] == true,
       if (rawConfig is Map) ...Map<String, dynamic>.from(rawConfig),
     };
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchServerLobbyContent(
+    String serverId, {
+    required bool includeFeed,
+    required List<String> boardKinds,
+    required bool includeGiveaways,
+  }) async {
+    Future<dynamic> optionalRpc(
+      String name, [
+      Map<String, dynamic> args = const {},
+    ]) async {
+      try {
+        return await httpClient.rpc(name, params: {'sid': serverId, ...args});
+      } on YapinApiException {
+        return null;
+      }
+    }
+
+    final requests = <String, Future<dynamic>>{
+      if (includeGiveaways || boardKinds.contains('levels'))
+        'extras': optionalRpc('lobby_extras'),
+      if (includeFeed) 'feed': optionalRpc('lobby_feed_posts'),
+      for (final kind in boardKinds)
+        if (kind == 'messages' || kind == 'invites')
+          kind: optionalRpc('lobby_board', {'p_kind': kind}),
+    };
+    return Map.fromEntries(
+      await Future.wait(
+        requests.entries.map(
+          (entry) async => MapEntry(entry.key, await entry.value),
+        ),
+      ),
+    );
   }
 
   @override
@@ -5008,12 +5116,101 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     );
   }
 
+  final _demoThreadTags = <String, List<String>>{};
+
+  @override
+  Future<List<YapinForumPost>> fetchChannelThreads(String channelId) =>
+      fetchForumPosts(
+        channelId,
+        sort: YapinForumSort.activity,
+        query: '',
+        tagIds: const [],
+      );
+
+  @override
+  Future<List<YapinForumPost>> fetchForumPosts(
+    String forumId, {
+    required YapinForumSort sort,
+    required String query,
+    required List<String> tagIds,
+    YapinForumPost? before,
+  }) async {
+    final posts = <YapinForumPost>[];
+    for (final thread in _bootstrap.channels) {
+      if (thread.parentId != forumId) continue;
+      final messages = _messages[thread.id] ?? const <YapinMessage>[];
+      final first = messages.firstOrNull;
+      if (first == null) continue;
+      final tags = _demoThreadTags[thread.id] ?? const <String>[];
+      final title = thread.name ?? 'Untitled post';
+      if (tagIds.isNotEmpty && !tagIds.any(tags.contains)) continue;
+      if (!'$title ${first.content}'.toLowerCase().contains(
+        query.trim().toLowerCase(),
+      )) {
+        continue;
+      }
+      posts.add(
+        YapinForumPost(
+          id: thread.id,
+          title: title,
+          createdAt: first.createdAt,
+          lastMessageAt: messages.last.createdAt,
+          authorId: first.authorId,
+          firstMessage: first,
+          starterMessageId: thread.starterMessageId,
+          replyCount: messages.length - 1,
+          tagIds: tags,
+        ),
+      );
+    }
+    DateTime timestamp(YapinForumPost post) => sort == YapinForumSort.newest
+        ? post.createdAt
+        : post.lastMessageAt ?? post.createdAt;
+    posts.sort((a, b) => timestamp(b).compareTo(timestamp(a)));
+    final start = before == null
+        ? 0
+        : posts.indexWhere((post) => post.id == before.id) + 1;
+    return posts.skip(start).take(25).toList();
+  }
+
   @override
   Future<String> createThread({
     required String parentChannelId,
     required String title,
     required String content,
-  }) async => 'demo-thread-${_uuid.v4()}';
+    List<String> tagIds = const [],
+    String? starterMessageId,
+  }) async {
+    final parent = _bootstrap.channels.firstWhere(
+      (channel) => channel.id == parentChannelId,
+    );
+    final id = 'demo-thread-${_uuid.v4()}';
+    final message = YapinMessage(
+      id: _uuid.v4(),
+      channelId: id,
+      authorId: currentUserId,
+      content: content,
+      createdAt: DateTime.now().toUtc(),
+    );
+    _messages[id] = [message];
+    _demoThreadTags[id] = List.of(tagIds);
+    _replaceDemoLayout(
+      channels: [
+        ..._bootstrap.channels,
+        YapinChannel(
+          id: id,
+          kind: 'thread',
+          name: title,
+          serverId: parent.serverId,
+          parentId: parent.id,
+          starterMessageId: starterMessageId,
+          threadCreatedAt: message.createdAt,
+          lastMessageAt: message.createdAt,
+        ),
+      ],
+    );
+    return id;
+  }
 
   @override
   Future<void> deleteServerCategory(String categoryId) async {
@@ -5129,6 +5326,14 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           },
         ),
       );
+
+  @override
+  Future<Map<String, dynamic>> fetchServerLobbyContent(
+    String serverId, {
+    required bool includeFeed,
+    required List<String> boardKinds,
+    required bool includeGiveaways,
+  }) async => const {};
 
   @override
   Future<void> setServerLobbyEnabled(String serverId, bool enabled) async {

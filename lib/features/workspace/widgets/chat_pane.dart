@@ -178,6 +178,7 @@ class ChatPane extends StatefulWidget {
     required String channelId,
     required String title,
     required String content,
+    String? starterMessageId,
   })?
   onCreateThread;
   final Future<YapinServer?> Function(String serverId)? onResolveServerTag;
@@ -261,6 +262,7 @@ class _ChatPaneState extends State<ChatPane> {
         channel.kind == 'text' &&
         channel.serverId != null &&
         widget.state.canViewChannel(channel) &&
+        widget.state.canSendInChannel(channel) &&
         widget.state.hasChannelPermission(channel, 'create_threads');
   }
 
@@ -1233,7 +1235,7 @@ class _ChatPaneState extends State<ChatPane> {
     );
   }
 
-  Future<void> _openCreateThreadDialog() async {
+  Future<void> _openCreateThreadDialog([YapinMessage? starter]) async {
     final channel = widget.state.activeChannel;
     final onCreate = widget.onCreateThread;
     if (channel == null ||
@@ -1242,79 +1244,76 @@ class _ChatPaneState extends State<ChatPane> {
       return;
     }
 
-    final title = TextEditingController();
-    final content = TextEditingController();
+    var title = '';
+    var content = '';
     var submitting = false;
-    try {
-      await showPikoDialog<void>(
-        context: context,
-        barrierLabel: 'Create thread',
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (dialogContext, setDialogState) => PikoDialog(
-            title: 'Create thread',
-            subtitle: 'Start a discussion in #${channel.name ?? 'channel'}.',
-            content: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                PikoInput(
-                  controller: title,
-                  label: 'Thread title',
-                  hintText: 'What do you want to discuss?',
-                  maxLength: 100,
-                  onChanged: (_) => setDialogState(() {}),
-                ),
-                const SizedBox(height: 12),
-                PikoInput(
-                  controller: content,
-                  label: 'Message',
-                  hintText: 'Add a message to start the thread',
-                  minLines: 4,
-                  maxLines: 8,
-                ),
-              ],
-            ),
-            actions: <Widget>[
-              PikoButton(
-                label: 'Cancel',
-                variant: PikoButtonVariant.secondary,
-                onPressed: submitting
-                    ? null
-                    : () => Navigator.of(dialogContext).pop(),
+    await showPikoDialog<void>(
+      context: context,
+      barrierLabel: 'Create thread',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => PikoDialog(
+          title: 'Create thread',
+          subtitle: 'Start a discussion in #${channel.name ?? 'channel'}.',
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              PikoInput(
+                label: 'Thread title',
+                hintText: 'What do you want to discuss?',
+                maxLength: 100,
+                onChanged: (value) => setDialogState(() => title = value),
               ),
-              PikoButton(
-                label: 'Create thread',
-                loading: submitting,
-                onPressed: title.text.trim().isEmpty || submitting
-                    ? null
-                    : () async {
-                        setDialogState(() => submitting = true);
-                        final error = await onCreate(
-                          channelId: channel.id,
-                          title: title.text.trim(),
-                          content: content.text.trim(),
-                        );
-                        if (!dialogContext.mounted) return;
-                        if (error == null) {
-                          Navigator.of(dialogContext).pop();
-                        } else {
-                          setDialogState(() => submitting = false);
-                          showPikoToast(
-                            context: dialogContext,
-                            message: error,
-                            variant: PikoToastVariant.danger,
-                          );
-                        }
-                      },
+              const SizedBox(height: 12),
+              PikoInput(
+                label: 'Message',
+                hintText: 'Add a message to start the thread',
+                onChanged: (value) => content = value,
+                minLines: 4,
+                maxLines: 8,
               ),
             ],
           ),
+          actions: <Widget>[
+            PikoButton(
+              label: 'Cancel',
+              variant: PikoButtonVariant.secondary,
+              onPressed: submitting
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(),
+            ),
+            PikoButton(
+              label: 'Create thread',
+              loading: submitting,
+              onPressed: title.trim().isEmpty || submitting
+                  ? null
+                  : () async {
+                      setDialogState(() => submitting = true);
+                      final error = await onCreate(
+                        channelId: channel.id,
+                        title: title.trim(),
+                        content: content.trim(),
+                        starterMessageId: starter?.id,
+                      );
+                      if (!dialogContext.mounted ||
+                          ModalRoute.of(dialogContext)?.isCurrent != true) {
+                        return;
+                      }
+                      if (error == null) {
+                        Navigator.of(dialogContext).pop();
+                      } else {
+                        setDialogState(() => submitting = false);
+                        showPikoToast(
+                          context: dialogContext,
+                          message: error,
+                          variant: PikoToastVariant.danger,
+                        );
+                      }
+                    },
+            ),
+          ],
         ),
-      );
-    } finally {
-      await Future<void>.delayed(const Duration(milliseconds: 160));
-      title.dispose();
-      content.dispose();
-    }
+      ),
+    );
   }
 
   Future<void> _openCreatePollDialog() async {
@@ -1523,6 +1522,39 @@ class _ChatPaneState extends State<ChatPane> {
     _composerController.mentionLabels = mentionLabels;
     final allMessages = state.activeMessages;
     final messages = state.filteredActiveMessages;
+    final threadsByStarter = <String, List<YapinChannel>>{};
+    final standaloneThreads = <YapinChannel>[];
+    if (channel?.kind == 'text') {
+      for (final thread in state.channels) {
+        if (!thread.isThread ||
+            thread.parentId != channel!.id ||
+            !state.canViewChannel(thread)) {
+          continue;
+        }
+        final starter = thread.starterMessageId;
+        if (starter != null && starter.isNotEmpty) {
+          threadsByStarter.putIfAbsent(starter, () => []).add(thread);
+        } else if (thread.threadCreatedAt != null &&
+            state.messageSearchQuery.trim().isEmpty) {
+          standaloneThreads.add(thread);
+        }
+      }
+    }
+    final history = <(YapinMessage?, YapinChannel?)>[
+      for (final message in messages) (message, null),
+      for (final thread in standaloneThreads) (null, thread),
+    ];
+    DateTime entryTime((YapinMessage?, YapinChannel?) entry) =>
+        entry.$1?.createdAt ?? entry.$2!.threadCreatedAt!;
+    if (standaloneThreads.isNotEmpty) {
+      history.sort((a, b) {
+        final time = entryTime(a).compareTo(entryTime(b));
+        return time != 0
+            ? time
+            : (a.$1?.id ?? a.$2!.id).compareTo(b.$1?.id ?? b.$2!.id);
+      });
+    }
+
     final isLoading =
         channel != null && state.loadingChannels.contains(channel.id);
     final hasMore =
@@ -1539,6 +1571,7 @@ class _ChatPaneState extends State<ChatPane> {
             children: <Widget>[
               _ChatHeader(
                 state: state,
+                onSelectParent: widget.onChannelMentionTap,
                 isFavorite: widget.isFavorite,
                 searchController: _searchController,
                 searchFocusNode: widget.searchFocusNode,
@@ -1576,9 +1609,9 @@ class _ChatPaneState extends State<ChatPane> {
                           ),
                         ),
                       )
-                    : isLoading && messages.isEmpty
+                    : isLoading && history.isEmpty
                     ? const Center(child: PikoSpinner(size: 28))
-                    : messages.isEmpty
+                    : history.isEmpty
                     ? state.messageSearchQuery.trim().isNotEmpty
                           ? Center(
                               child: Text(
@@ -1626,9 +1659,9 @@ class _ChatPaneState extends State<ChatPane> {
                               addAutomaticKeepAlives: false,
                               reverse: true,
                               padding: const EdgeInsets.symmetric(vertical: 10),
-                              itemCount: messages.length + (hasMore ? 1 : 0),
+                              itemCount: history.length + (hasMore ? 1 : 0),
                               itemBuilder: (context, index) {
-                                if (hasMore && index == messages.length) {
+                                if (hasMore && index == history.length) {
                                   return Center(
                                     child: Padding(
                                       padding: const EdgeInsets.only(top: 10),
@@ -1646,19 +1679,44 @@ class _ChatPaneState extends State<ChatPane> {
                                   );
                                 }
 
-                                final msgIndex = messages.length - 1 - index;
-                                final message = messages[msgIndex];
-                                final prev = msgIndex > 0
-                                    ? messages[msgIndex - 1]
+                                final msgIndex = history.length - 1 - index;
+                                final entry = history[msgIndex];
+                                final previous = msgIndex > 0
+                                    ? history[msgIndex - 1]
                                     : null;
                                 final showDateHeader =
-                                    prev == null ||
+                                    previous == null ||
                                     !_sameDay(
-                                      prev.createdAt,
-                                      message.createdAt,
+                                      entryTime(previous),
+                                      entryTime(entry),
                                     );
+                                if (entry.$2 case final thread?) {
+                                  return Column(
+                                    key: ValueKey(
+                                      'history-thread-${thread.id}',
+                                    ),
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (showDateHeader)
+                                        _DateDivider(
+                                          date: entryTime(entry),
+                                          isNew: false,
+                                        ),
+                                      _HistoryThreadEntry(
+                                        thread: thread,
+                                        standalone: true,
+                                        onOpen: () => widget
+                                            .onChannelMentionTap(thread.id),
+                                      ),
+                                    ],
+                                  );
+                                }
+                                final message = entry.$1!;
+                                final prev = previous?.$1;
                                 final grouped =
                                     !showDateHeader &&
+                                    prev != null &&
                                     prev.authorId == message.authorId &&
                                     message.replyToId == null &&
                                     message.createdAt
@@ -1782,6 +1840,15 @@ class _ChatPaneState extends State<ChatPane> {
                                                     replyTarget.id,
                                                   ),
                                             onReply: () => _startReply(message),
+                                            onCreateThread:
+                                                widget.onCreateThread != null &&
+                                                    _canStartThreadInActiveChannel &&
+                                                    !threadsByStarter
+                                                        .containsKey(message.id)
+                                                ? () => _openCreateThreadDialog(
+                                                    message,
+                                                  )
+                                                : null,
                                             onEdit: () => _startEdit(message),
                                             onTogglePin:
                                                 widget.onTogglePin == null
@@ -1820,6 +1887,14 @@ class _ChatPaneState extends State<ChatPane> {
                                           ),
                                         ),
                                       ),
+                                      for (final thread
+                                          in threadsByStarter[message.id] ??
+                                              const <YapinChannel>[])
+                                        _HistoryThreadEntry(
+                                          thread: thread,
+                                          onOpen: () => widget
+                                              .onChannelMentionTap(thread.id),
+                                        ),
                                     ],
                                   ),
                                 );
@@ -2079,6 +2154,7 @@ class _EmptyChannelWelcome extends StatelessWidget {
 class _ChatHeader extends StatelessWidget {
   const _ChatHeader({
     required this.state,
+    required this.onSelectParent,
     required this.isFavorite,
     required this.searchController,
     required this.onSearchChanged,
@@ -2093,6 +2169,7 @@ class _ChatHeader extends StatelessWidget {
   });
 
   final WorkspaceState state;
+  final ValueChanged<String> onSelectParent;
   final bool isFavorite;
   final TextEditingController searchController;
   final FocusNode? searchFocusNode;
@@ -2134,6 +2211,12 @@ class _ChatHeader extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
+          if (channel?.parentId case final parentId?)
+            PikoIconButton(
+              icon: LucideIcons.arrowLeft,
+              tooltip: 'Back to parent channel',
+              onPressed: () => onSelectParent(parentId),
+            ),
           if (isOneToOneDm && dmPartner != null)
             PikoAvatar(
               initials: dmPartner.initials,
@@ -2588,6 +2671,53 @@ class _QuickReactionButtonState extends State<_QuickReactionButton> {
   }
 }
 
+class _HistoryThreadEntry extends StatelessWidget {
+  const _HistoryThreadEntry({
+    required this.thread,
+    required this.onOpen,
+    this.standalone = false,
+  });
+
+  final YapinChannel thread;
+  final VoidCallback onOpen;
+  final bool standalone;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final count = thread.threadReplyCount;
+    final detail = count == null
+        ? null
+        : count == 1
+        ? '1 reply'
+        : '$count replies';
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(standalone ? 18 : 54, 4, 16, 5),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Material(
+          color: colors.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(PikoRadii.md),
+            side: BorderSide(color: colors.border),
+          ),
+          child: PikoButton(
+            label: [
+              if (standalone) 'Thread started',
+              thread.name ?? 'Thread',
+              ?detail,
+            ].join(' · '),
+            icon: LucideIcons.messagesSquare,
+            size: PikoButtonSize.sm,
+            variant: PikoButtonVariant.ghost,
+            onPressed: onOpen,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MessageRow extends StatefulWidget {
   const _MessageRow({
     required this.message,
@@ -2618,6 +2748,7 @@ class _MessageRow extends StatefulWidget {
     required this.onJoinInvite,
     this.onReplyPreviewTap,
     required this.onReply,
+    this.onCreateThread,
     required this.onEdit,
     this.onTogglePin,
     required this.onDelete,
@@ -2663,6 +2794,7 @@ class _MessageRow extends StatefulWidget {
   final ValueChanged<String> onJoinInvite;
   final VoidCallback? onReplyPreviewTap;
   final VoidCallback onReply;
+  final VoidCallback? onCreateThread;
   final VoidCallback onEdit;
   final VoidCallback? onTogglePin;
   final VoidCallback onDelete;
@@ -2722,6 +2854,12 @@ class _MessageRowState extends State<_MessageRow> {
           icon: LucideIcons.reply,
           onTap: widget.onReply,
         ),
+        if (widget.onCreateThread != null)
+          PikoMenuEntry(
+            label: 'Create thread',
+            icon: LucideIcons.messagesSquare,
+            onTap: widget.onCreateThread!,
+          ),
         if (widget.isOwn)
           PikoMenuEntry(
             label: 'Edit message',

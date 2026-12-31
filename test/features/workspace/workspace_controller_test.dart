@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:piko/core/models/bootstrap_payload.dart';
 import 'package:piko/core/models/bot.dart';
 import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/forum_post.dart';
 import 'package:piko/core/models/command.dart';
 import 'package:piko/core/models/emoji.dart';
 import 'package:piko/core/models/message.dart';
@@ -106,10 +107,25 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<void> deleteServerChannel(String channelId) async {}
   @override
+  Future<List<YapinForumPost>> fetchChannelThreads(String channelId) async =>
+      const [];
+
+  @override
+  Future<List<YapinForumPost>> fetchForumPosts(
+    String forumId, {
+    required YapinForumSort sort,
+    required String query,
+    required List<String> tagIds,
+    YapinForumPost? before,
+  }) async => const [];
+
+  @override
   Future<String> createThread({
     required String parentChannelId,
     required String title,
     required String content,
+    List<String> tagIds = const [],
+    String? starterMessageId,
   }) async => 'thread-1';
   @override
   Future<void> deleteServerCategory(String categoryId) async {}
@@ -122,6 +138,14 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   }) async {}
   @override
   Future<Map<String, dynamic>> fetchServerLobby(String serverId) async => {};
+  @override
+  Future<Map<String, dynamic>> fetchServerLobbyContent(
+    String serverId, {
+    required bool includeFeed,
+    required List<String> boardKinds,
+    required bool includeGiveaways,
+  }) async => const {};
+
   @override
   Future<void> setServerLobbyEnabled(String serverId, bool enabled) async {}
   @override

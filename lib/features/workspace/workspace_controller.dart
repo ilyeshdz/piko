@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/channel.dart';
+import '../../core/models/forum_post.dart';
 import '../../core/models/bot.dart';
 import '../../core/models/command.dart';
 import '../../core/models/emoji.dart';
@@ -64,6 +65,22 @@ final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
   }
   return null;
 });
+
+final serverLobbyProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>(
+      (ref, serverId) => ref
+          .watch(workspaceControllerProvider.notifier)
+          .fetchServerLobby(serverId),
+    );
+
+final serverLobbyContentProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>((ref, serverId) async {
+      final config = await ref.watch(serverLobbyProvider(serverId).future);
+      if (!ref.mounted || config['enabled'] != true) return const {};
+      return ref
+          .read(workspaceControllerProvider.notifier)
+          .fetchServerLobbyContent(serverId, config);
+    });
 
 final workspaceControllerProvider =
     NotifierProvider<WorkspaceController, WorkspaceState>(
@@ -365,6 +382,20 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     await _initialize(repo, gen);
   }
 
+  void openServerLobby(String serverId) {
+    if (state.activeServerId != serverId ||
+        state.navSection != WorkspaceNavSection.server) {
+      return;
+    }
+    state = state.copyWith(
+      activeChannelId: null,
+      showingServerLobby: true,
+      messageSearchQuery: '',
+      clearNotice: true,
+    );
+    _syncTopics();
+  }
+
   Future<void> selectServer(String? serverId) async {
     final targetSection = serverId == null
         ? WorkspaceNavSection.dms
@@ -388,6 +419,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       navSection: targetSection,
       activeServerId: serverId,
       activeChannelId: nextChannelId,
+      showingServerLobby: false,
       showingFriendsView: serverId == null && nextChannelId == null,
       messageSearchQuery: '',
       channelFilter: '',
@@ -465,7 +497,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   }
 
   void _ensureActiveChannelVisible() {
-    if (state.navSection != WorkspaceNavSection.server) return;
+    if (state.navSection != WorkspaceNavSection.server ||
+        state.showingServerLobby) {
+      return;
+    }
     final active = state.activeChannel;
     if (active != null && (active.isDm || state.canViewChannel(active))) {
       return;
@@ -1791,10 +1826,126 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
   }
 
+  Future<List<YapinForumPost>> fetchForumPosts(
+    String forumId, {
+    required YapinForumSort sort,
+    required String query,
+    required List<String> tagIds,
+    YapinForumPost? before,
+  }) async {
+    final repo = _repo;
+    if (repo == null) throw StateError('Not connected.');
+    final posts = await repo.fetchForumPosts(
+      forumId,
+      sort: sort,
+      query: query,
+      tagIds: tagIds,
+      before: before,
+    );
+    if (!ref.mounted) return posts;
+    final authors = posts
+        .map((post) => post.authorId ?? post.firstMessage?.authorId)
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (authors.isNotEmpty) {
+      unawaited(
+        _fetchProfilesDeduplicated(
+          repo,
+          authors.toList(),
+        ).then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    return posts;
+  }
+
+  Future<void> openForumPost(YapinChannel forum, YapinForumPost post) async {
+    if (!state.canViewChannel(forum)) return;
+    await _openThread(
+      forum,
+      post.id,
+      post.title,
+      locked: post.locked,
+      closedAt: post.closedAt,
+      starterMessageId: post.starterMessageId,
+      createdAt: post.createdAt,
+      replyCount: post.replyCount,
+    );
+  }
+
+  Future<void> _hydrateChannelThreads(YapinChannel parent) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      final rows = await repo.fetchChannelThreads(parent.id);
+      if (!ref.mounted ||
+          _repo != repo ||
+          rows.isEmpty ||
+          !state.channels.any((channel) => channel.id == parent.id)) {
+        return;
+      }
+      final existingIds = state.channels.map((channel) => channel.id).toSet();
+      final fresh = [
+        for (final row in rows)
+          if (existingIds.add(row.id))
+            YapinChannel(
+              id: row.id,
+              kind: 'thread',
+              parentId: parent.id,
+              serverId: parent.serverId,
+              categoryId: parent.categoryId,
+              name: row.title,
+              locked: row.locked,
+              closedAt: row.closedAt,
+              lastMessageAt: row.lastMessageAt,
+              starterMessageId: row.starterMessageId,
+              threadCreatedAt: row.createdAt,
+              threadReplyCount: row.replyCount,
+            ),
+      ];
+      if (fresh.isNotEmpty) {
+        state = state.copyWith(channels: [...state.channels, ...fresh]);
+      }
+    } on YapinApiException {
+      // Text chat remains usable when the server does not expose thread lists.
+    }
+  }
+
+  Future<void> _openThread(
+    YapinChannel parent,
+    String id,
+    String title, {
+    bool locked = false,
+    DateTime? closedAt,
+    String? starterMessageId,
+    DateTime? createdAt,
+    int? replyCount,
+  }) async {
+    final thread = YapinChannel(
+      id: id,
+      kind: 'thread',
+      name: title,
+      serverId: parent.serverId,
+      categoryId: parent.categoryId,
+      parentId: parent.id,
+      locked: locked,
+      closedAt: closedAt,
+      starterMessageId: starterMessageId,
+      threadCreatedAt: createdAt,
+      threadReplyCount: replyCount,
+    );
+    state = state.copyWith(
+      channels: [...state.channels.where((item) => item.id != id), thread],
+    );
+    await selectChannel(id);
+  }
+
   Future<String?> createThread({
     required String channelId,
     required String title,
     required String content,
+    List<String> tagIds = const [],
+    String? starterMessageId,
   }) async {
     final repo = _repo;
     if (repo == null) return 'Not connected.';
@@ -1802,11 +1953,29 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         .where((item) => item.id == channelId)
         .firstOrNull;
     if (parent == null ||
-        parent.kind != 'text' ||
         parent.serverId == null ||
         !state.canViewChannel(parent) ||
-        !state.hasChannelPermission(parent, 'create_threads')) {
-      return 'You do not have permission to create threads in this channel.';
+        !(parent.isForum
+            ? state.canCreateForumPost(parent)
+            : parent.kind == 'text' &&
+                  state.canSendInChannel(parent) &&
+                  state.hasChannelPermission(parent, 'create_threads'))) {
+      return 'You do not have permission to start a discussion here.';
+    }
+    if (title.trim().isEmpty || (parent.isForum && content.trim().isEmpty)) {
+      return 'Enter a title and an opening message.';
+    }
+    if (starterMessageId != null &&
+        (parent.isForum ||
+            !(state.messagesByChannel[channelId] ?? const <YapinMessage>[]).any(
+              (message) =>
+                  message.id == starterMessageId &&
+                  message.sendStatus == MessageSendStatus.sent,
+            ))) {
+      return 'That message is no longer available.';
+    }
+    if (parent.isForum && parent.requireForumTag && tagIds.isEmpty) {
+      return 'Pick at least one tag.';
     }
 
     try {
@@ -1814,25 +1983,19 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         parentChannelId: channelId,
         title: title.trim(),
         content: content.trim(),
+        tagIds: tagIds,
+        starterMessageId: starterMessageId,
       );
-      if (!ref.mounted) return null;
+      if (!ref.mounted || _repo != repo) return null;
       if (threadId.isEmpty) return 'Yapin did not return a thread ID.';
-      final current = state;
-      final thread = YapinChannel(
-        id: threadId,
-        kind: 'thread',
-        name: title.trim(),
-        serverId: parent.serverId,
-        categoryId: parent.categoryId,
-        parentId: parent.id,
+      await _openThread(
+        parent,
+        threadId,
+        title.trim(),
+        starterMessageId: starterMessageId,
+        createdAt: DateTime.now().toUtc(),
+        replyCount: 0,
       );
-      state = current.copyWith(
-        channels: <YapinChannel>[
-          ...current.channels.where((item) => item.id != threadId),
-          thread,
-        ],
-      );
-      await selectChannel(threadId);
       return null;
     } on Object catch (error) {
       return error.toString();
@@ -1952,10 +2115,59 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     return repo.fetchServerLobby(serverId);
   }
 
+  Future<Map<String, dynamic>> fetchServerLobbyContent(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return const {};
+    final raw = config['sections'];
+    final sections = <String, Map>{
+      if (raw is List)
+        for (final section in raw.whereType<Map>())
+          if (section['id'] case final String id) id: section,
+    };
+    final board = sections['leaderboard'];
+    final kinds = board?['kinds'];
+    final content = await repo.fetchServerLobbyContent(
+      serverId,
+      includeFeed: sections['feed']?['on'] == true,
+      includeGiveaways: sections['giveaways']?['on'] == true,
+      boardKinds: board?['on'] != true
+          ? const []
+          : kinds is List && kinds.isNotEmpty
+          ? kinds.whereType<String>().toList()
+          : const ['levels'],
+    );
+    if (!ref.mounted || _repo != repo) return content;
+    final extras = content['extras'];
+    final ids = <String>{
+      for (final rows in [
+        content['messages'],
+        content['invites'],
+        if (extras is Map) extras['leaderboard'],
+      ])
+        if (rows is List)
+          for (final row in rows.whereType<Map>())
+            if (row['user_id'] case final String id) id,
+    };
+    if (ids.isNotEmpty) {
+      unawaited(
+        _fetchProfilesDeduplicated(
+          repo,
+          ids.toList(),
+        ).then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    return content;
+  }
+
   Future<void> setServerLobbyEnabled(String serverId, bool enabled) async {
     final repo = _repo;
     if (repo == null) return;
     await repo.setServerLobbyEnabled(serverId, enabled);
+    if (!ref.mounted) return;
+    ref.invalidate(serverLobbyProvider(serverId));
   }
 
   Future<Map<String, dynamic>> saveServerLobby(
@@ -1964,7 +2176,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   ) async {
     final repo = _repo;
     if (repo == null) return config;
-    return repo.saveServerLobby(serverId, config);
+    final saved = await repo.saveServerLobby(serverId, config);
+    if (ref.mounted) ref.invalidate(serverLobbyProvider(serverId));
+    return saved;
   }
 
   Future<void> refreshServerChannels(String serverId) async {
@@ -2773,6 +2987,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       navSection: nextSection,
       activeServerId: keepFavorites ? null : channel.serverId,
       activeChannelId: channel.id,
+      showingServerLobby: false,
       showingFriendsView: false,
       messageSearchQuery: '',
       clearNotice: true,
@@ -2807,6 +3022,21 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
 
+    if (state.channels.any(
+      (channel) => channel.id == channelId && channel.isForum,
+    )) {
+      return;
+    }
+    final channel = state.channels
+        .where((item) => item.id == channelId)
+        .firstOrNull;
+    if (channel != null &&
+        channel.kind == 'text' &&
+        channel.serverId != null &&
+        (state.isDemo ||
+            state.isFeatureFlagEnabled('forums', serverId: channel.serverId))) {
+      unawaited(_hydrateChannelThreads(channel));
+    }
     if (!_loadedHistoryChannels.contains(channelId)) {
       await loadMessages(channelId);
     } else {
