@@ -277,93 +277,35 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         barrierLabel: 'Create channel',
         builder: (dialogContext) => StatefulBuilder(
           builder: (dialogContext, setDialogState) => PikoDialog(
-            title: categoryId == null
-                ? 'Create channel'
-                : 'Create channel in category',
+            title: 'Create channel',
             subtitle:
                 'in ${widget.state.servers.where((s) => s.id == serverId).firstOrNull?.name ?? 'server'}',
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Text(
-                  'Channel Type',
-                  style: TextStyle(
-                    color: context.pikoColors.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                for (final option in <(String, String, String, IconData)>[
-                  (
-                    'text',
-                    'Text',
-                    'Send messages, images, GIFs, emoji, opinions, and puns',
-                    LucideIcons.hash,
-                  ),
-                  (
-                    'voice',
-                    'Voice',
-                    'Hang out together with voice, video, and screen share',
-                    LucideIcons.volume2,
-                  ),
-                  (
-                    'forum',
-                    'Forum',
-                    'Create a space for organized discussions',
-                    LucideIcons.messagesSquare,
-                  ),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 5),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(PikoRadii.md),
-                      onTap: () => setDialogState(() => kind = option.$1),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Row(
-                          children: <Widget>[
-                            Icon(
-                              kind == option.$1
-                                  ? LucideIcons.circleDot
-                                  : LucideIcons.circle,
-                              size: 19,
-                              color: kind == option.$1
-                                  ? context.pikoColors.accent
-                                  : context.pikoColors.textMuted,
-                            ),
-                            const SizedBox(width: 10),
-                            Icon(
-                              option.$4,
-                              size: 17,
-                              color: context.pikoColors.textSecondary,
-                            ),
-                            const SizedBox(width: 7),
-                            Text(
-                              option.$2,
-                              style: TextStyle(
-                                color: context.pikoColors.textPrimary,
-                                fontSize: 13,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                option.$3,
-                                style: TextStyle(
-                                  color: context.pikoColors.textMuted,
-                                  fontSize: 11.5,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                PikoRadioGroup<String>(
+                  heading: 'Channel Type',
+                  value: kind,
+                  options: const <PikoRadioOption<String>>[
+                    PikoRadioOption<String>(
+                      value: 'text',
+                      title: 'Text',
+                      description: 'Send messages, images, GIFs, emoji, opinions, and puns',
                     ),
-                  ),
+                    PikoRadioOption<String>(
+                      value: 'voice',
+                      title: 'Voice',
+                      description: 'Hang out together with voice, video, and screen share',
+                    ),
+                    PikoRadioOption<String>(
+                      value: 'forum',
+                      title: 'Forum',
+                      description: 'Create a space for organized discussions',
+                    ),
+                  ],
+                  onChanged: (value) => setDialogState(() => kind = value),
+                ),
                 const SizedBox(height: 10),
                 PikoInput(
                   controller: name,
