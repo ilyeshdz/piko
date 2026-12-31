@@ -374,10 +374,10 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     var readOnly = channel.readOnly;
     var slowmode = channel.slowmode;
     var stage = channel.stage;
-    var noImages = channel.noImages;
-    var noGifs = channel.noGifs;
-    var reactionSlowmode = channel.reactionSlowmode;
-    var suggestions = channel.suggestions;
+    var noImages = channel.noImages ?? false;
+    var noGifs = channel.noGifs ?? false;
+    var reactionSlowmode = channel.reactionSlowmode ?? 0;
+    var suggestions = channel.suggestions ?? false;
     var categoryId = channel.categoryId ?? '';
     var allowedRoles = List<String>.of(channel.allowedRoles);
     var postRoles = List<String>.of(channel.postRoles);

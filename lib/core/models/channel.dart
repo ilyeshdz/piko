@@ -102,10 +102,10 @@ class YapinChannel {
   final List<String> allowedRoles;
   final List<String> postRoles;
   final bool stage;
-  final bool noImages;
-  final bool noGifs;
-  final int reactionSlowmode;
-  final bool suggestions;
+  final bool? noImages;
+  final bool? noGifs;
+  final int? reactionSlowmode;
+  final bool? suggestions;
   final String? topic;
   final String? ticketBy;
   final String? ticketPanel;
@@ -191,10 +191,10 @@ class YapinChannel {
       allowedRoles: allowedRoles ?? this.allowedRoles,
       postRoles: postRoles ?? this.postRoles,
       stage: stage ?? this.stage,
-      noImages: noImages ?? this.noImages,
-      noGifs: noGifs ?? this.noGifs,
-      reactionSlowmode: reactionSlowmode ?? this.reactionSlowmode,
-      suggestions: suggestions ?? this.suggestions,
+      noImages: noImages ?? this.noImages ?? false,
+      noGifs: noGifs ?? this.noGifs ?? false,
+      reactionSlowmode: reactionSlowmode ?? this.reactionSlowmode ?? 0,
+      suggestions: suggestions ?? this.suggestions ?? false,
       topic: topic ?? this.topic,
       ticketBy: ticketBy,
       ticketPanel: ticketPanel,
