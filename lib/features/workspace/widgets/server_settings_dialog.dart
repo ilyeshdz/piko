@@ -114,6 +114,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   final _navSearchController = TextEditingController();
   final _onboardingKey = GlobalKey<ServerOnboardingPanelState>();
   bool _confirmingOnboarding = false;
+  bool _closingSettings = false;
   final _memberSearchController = TextEditingController();
   final _vanityController = TextEditingController();
   final _roleNameController = TextEditingController();
@@ -334,13 +335,18 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
 
   Future<void> _selectTab(ServerSettingsTab tab) async {
     if (_activeTab == tab) return;
-    if (!await _confirmLeaveOnboarding()) return;
+    if (!await _confirmLeaveOnboarding()) {
+      _closingSettings = false;
+      return;
+    }
     if (!mounted) return;
     setState(() => _activeTab = tab);
     await _loadTabData(tab);
   }
 
   Future<void> _closeSettings() async {
+    if (_closingSettings || ModalRoute.of(context)?.isCurrent != true) return;
+    _closingSettings = true;
     if (!await _confirmLeaveOnboarding()) return;
     if (!mounted) return;
     Navigator.of(context).pop();
@@ -836,7 +842,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     return PopScope<Object?>(
       canPop: currentTab != ServerSettingsTab.onboarding,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _closeSettings();
+        if (!didPop && ModalRoute.of(context)?.isCurrent == true) {
+          _closeSettings();
+        }
       },
       child: frame,
     );
