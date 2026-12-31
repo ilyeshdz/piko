@@ -30,7 +30,8 @@ enum ServerSettingsTab {
   bans('Bans & Timeouts', LucideIcons.gavel),
   auditLog('Audit Log', LucideIcons.history),
   automod('AutoMod', LucideIcons.shieldAlert),
-  assets('Emoji & stickers', LucideIcons.smilePlus),
+  assets('Emoji', LucideIcons.smilePlus),
+  stickers('Stickers', LucideIcons.sticker),
   trash('Trash', LucideIcons.trash2),
   bots('Server tools', LucideIcons.bot);
 
@@ -51,11 +52,14 @@ const Map<String, List<ServerSettingsTab>> _serverSettingsGroups =
         ServerSettingsTab.automod,
         ServerSettingsTab.bans,
       ],
-      'Customization': <ServerSettingsTab>[ServerSettingsTab.assets],
       'People': <ServerSettingsTab>[
         ServerSettingsTab.roles,
         ServerSettingsTab.members,
         ServerSettingsTab.invites,
+      ],
+      'Expression': <ServerSettingsTab>[
+        ServerSettingsTab.assets,
+        ServerSettingsTab.stickers,
       ],
       'Activity & tools': <ServerSettingsTab>[
         ServerSettingsTab.auditLog,
@@ -191,6 +195,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
       if (canManageServer) ServerSettingsTab.lobby,
       if (canManageServer) ServerSettingsTab.automod,
       if (canManageServer) ServerSettingsTab.assets,
+      if (canManageServer) ServerSettingsTab.stickers,
       if (canManageServer) ServerSettingsTab.trash,
       if (canManageServer) ServerSettingsTab.discovery,
       if (canManageServer &&
@@ -289,6 +294,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
       case ServerSettingsTab.members:
       case ServerSettingsTab.automod:
       case ServerSettingsTab.assets:
+      case ServerSettingsTab.stickers:
         break;
     }
   }
@@ -800,8 +806,17 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                   ServerSettingsTab.automod =>
                                     ServerAutoModPanel(serverId: server.id),
                                   ServerSettingsTab.assets => ServerAssetsPanel(
+                                    key: const ValueKey<String>('emoji-assets'),
                                     serverId: server.id,
                                   ),
+                                  ServerSettingsTab.stickers =>
+                                    ServerAssetsPanel(
+                                      key: const ValueKey<String>(
+                                        'sticker-assets',
+                                      ),
+                                      serverId: server.id,
+                                      stickers: true,
+                                    ),
                                   ServerSettingsTab.trash => _buildTrash(
                                     colors,
                                   ),

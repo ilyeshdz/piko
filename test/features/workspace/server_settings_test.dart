@@ -754,6 +754,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Add an emoji'), findsOneWidget);
+      await tester.ensureVisible(find.text('Stickers', skipOffstage: false));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Stickers'));
       await tester.pumpAndSettle();
       expect(find.text('Add a sticker'), findsOneWidget);

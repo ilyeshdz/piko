@@ -239,6 +239,7 @@ class _ServerDiscoverySettingsPanelState
               const SizedBox(height: 16),
               PikoSettingsField(
                 label: 'Description',
+                stackControl: true,
                 description:
                     'Shown on your Discovery card and invite page. '
                     '$descLength/${YapinServer.maxDescriptionLength}',
@@ -254,6 +255,7 @@ class _ServerDiscoverySettingsPanelState
               const SizedBox(height: 12),
               PikoSettingsField(
                 label: 'Tags',
+                stackControl: true,
                 description:
                     'Up to ${YapinServer.maxDiscoveryTags}. Press Enter or '
                     'comma to add.',
@@ -347,50 +349,57 @@ class _ServerDiscoverySettingsPanelState
                 ),
               for (var i = 0; i < _links.length; i++)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      Expanded(
-                        flex: 2,
-                        child: PikoInput(
-                          controller: _links[i].label,
-                          hintText: 'Label (e.g. YouTube)',
-                          isDense: true,
-                          maxLength: ServerLink.maxLabelLength,
-                          onChanged: (_) => setState(() => _linksSaved = false),
-                        ),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              'Link ${i + 1}',
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          PikoIconButton(
+                            icon: LucideIcons.chevronUp,
+                            tooltip: 'Move link up',
+                            onPressed: i == 0 ? null : () => _moveLink(i, -1),
+                          ),
+                          PikoIconButton(
+                            icon: LucideIcons.chevronDown,
+                            tooltip: 'Move link down',
+                            onPressed: i == _links.length - 1
+                                ? null
+                                : () => _moveLink(i, 1),
+                          ),
+                          PikoIconButton(
+                            icon: LucideIcons.trash2,
+                            tooltip: 'Remove link',
+                            onPressed: () => setState(() {
+                              _links.removeAt(i).dispose();
+                              _linksSaved = false;
+                            }),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 3,
-                        child: PikoInput(
-                          controller: _links[i].url,
-                          hintText: 'https://…',
-                          isDense: true,
-                          maxLength: ServerLink.maxUrlLength,
-                          onChanged: (_) => setState(() => _linksSaved = false),
-                        ),
+                      const SizedBox(height: 8),
+                      PikoInput(
+                        controller: _links[i].label,
+                        hintText: 'Label (e.g. YouTube)',
+                        maxLength: ServerLink.maxLabelLength,
+                        onChanged: (_) => setState(() => _linksSaved = false),
                       ),
-                      PikoIconButton(
-                        icon: LucideIcons.chevronUp,
-                        tooltip: 'Move link up',
-                        onPressed: i == 0 ? null : () => _moveLink(i, -1),
-                      ),
-                      PikoIconButton(
-                        icon: LucideIcons.chevronDown,
-                        tooltip: 'Move link down',
-                        onPressed: i == _links.length - 1
-                            ? null
-                            : () => _moveLink(i, 1),
-                      ),
-                      PikoIconButton(
-                        icon: LucideIcons.trash2,
-                        tooltip: 'Remove link',
-                        onPressed: () => setState(() {
-                          _links.removeAt(i).dispose();
-                          _linksSaved = false;
-                        }),
+                      const SizedBox(height: 10),
+                      PikoInput(
+                        controller: _links[i].url,
+                        hintText: 'https://…',
+                        maxLength: ServerLink.maxUrlLength,
+                        onChanged: (_) => setState(() => _linksSaved = false),
                       ),
                     ],
                   ),

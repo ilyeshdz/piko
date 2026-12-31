@@ -184,12 +184,14 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
         ),
         const SizedBox(height: 20),
         PikoSettingsSection(
-          title: 'Identity',
+          title: 'Branding',
           description: 'How your server appears in invites and the sidebar.',
           child: Column(
             children: <Widget>[
               PikoSettingsField(
                 label: 'Icon',
+                stackControl: true,
+                alignControlStart: true,
                 description: 'Square image, shown in the server list.',
                 child: _ImageActions(
                   hasImage: server.iconPath != null,
@@ -202,8 +204,11 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
                   onRemove: () => _applyImage(icon: true, file: null),
                 ),
               ),
+              const SizedBox(height: 20),
               PikoSettingsField(
                 label: 'Banner',
+                stackControl: true,
+                alignControlStart: true,
                 description: 'Wide image above the channel list.',
                 child: _ImageActions(
                   hasImage: server.bannerPath != null,
@@ -216,8 +221,10 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
                   onRemove: () => _applyImage(icon: false, file: null),
                 ),
               ),
+              const SizedBox(height: 20),
               PikoSettingsField(
                 label: 'Server name',
+                stackControl: true,
                 child: PikoInput(
                   controller: _nameController,
                   maxLength: 60,
@@ -235,6 +242,7 @@ class _ServerProfilePanelState extends ConsumerState<ServerProfilePanel> {
             children: <Widget>[
               PikoSettingsField(
                 label: 'Verification level',
+                stackControl: true,
                 description:
                     'What new members must satisfy before they can talk.',
                 child: PikoDropdown<int>(

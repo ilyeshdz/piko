@@ -64,8 +64,8 @@ class PikoInput extends StatelessWidget {
     final resolvedPadding =
         contentPadding ??
         EdgeInsets.symmetric(
-          horizontal: isDense ? 10 : 12,
-          vertical: isDense ? 7 : 10,
+          horizontal: isDense ? 12 : 16,
+          vertical: isDense ? 8 : 12,
         );
     final resolvedPrefix =
         prefix ??
@@ -98,6 +98,7 @@ class PikoInput extends StatelessWidget {
       ),
       decoration: InputDecoration(
         isDense: isDense,
+        hoverColor: Colors.transparent,
         hintText: hintText,
         filled: !borderless,
         fillColor: borderless ? null : (fillColor ?? colors.searchBg),

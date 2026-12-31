@@ -10,9 +10,14 @@ import '../../../ui/piko_ui.dart';
 import '../workspace_controller.dart';
 
 class ServerAssetsPanel extends ConsumerStatefulWidget {
-  const ServerAssetsPanel({super.key, required this.serverId});
+  const ServerAssetsPanel({
+    super.key,
+    required this.serverId,
+    this.stickers = false,
+  });
 
   final String serverId;
+  final bool stickers;
 
   @override
   ConsumerState<ServerAssetsPanel> createState() => _ServerAssetsPanelState();
@@ -23,7 +28,7 @@ class _ServerAssetsPanelState extends ConsumerState<ServerAssetsPanel> {
   List<YapinEmoji> _emojis = const <YapinEmoji>[];
   List<YapinSticker> _stickers = const <YapinSticker>[];
   PickedLocalFile? _file;
-  bool _stickerMode = false;
+  bool get _stickerMode => widget.stickers;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -236,41 +241,12 @@ class _ServerAssetsPanelState extends ConsumerState<ServerAssetsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Text(
-          'Emoji & stickers',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-          ),
+          _stickerMode
+              ? 'Upload and manage custom stickers for this server.'
+              : 'Upload and manage custom emoji for this server.',
+          style: TextStyle(color: colors.textSecondary, fontSize: 13),
         ),
-        const SizedBox(height: 5),
-        Text(
-          'Upload, rename, and remove custom assets for this server.',
-          style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: <Widget>[
-            PikoButton(
-              label: 'Emoji',
-              variant: _stickerMode
-                  ? PikoButtonVariant.ghost
-                  : PikoButtonVariant.secondary,
-              icon: LucideIcons.smile,
-              onPressed: () => setState(() => _stickerMode = false),
-            ),
-            const SizedBox(width: 8),
-            PikoButton(
-              label: 'Stickers',
-              variant: _stickerMode
-                  ? PikoButtonVariant.secondary
-                  : PikoButtonVariant.ghost,
-              icon: LucideIcons.sticker,
-              onPressed: () => setState(() => _stickerMode = true),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         PikoSettingsSection(
           title: 'Add ${_stickerMode ? 'a sticker' : 'an emoji'}',
           description:
@@ -278,7 +254,11 @@ class _ServerAssetsPanelState extends ConsumerState<ServerAssetsPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              PikoInput(controller: _name, hintText: 'Asset name'),
+              PikoInput(
+                controller: _name,
+                hintText: 'Asset name',
+                onChanged: (_) => setState(() {}),
+              ),
               const SizedBox(height: 9),
               Row(
                 children: <Widget>[
