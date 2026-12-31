@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/channel.dart';
 import '../../../core/models/command.dart';
 import '../../../core/models/emoji.dart';
 import '../../../core/models/media_picker.dart';
@@ -45,6 +46,7 @@ class ChatPane extends StatefulWidget {
   const ChatPane({
     super.key,
     required this.state,
+    this.onEditChannel,
     this.keybindOverrides = const <String, int>{},
     required this.isFavorite,
     required this.compactMode,
@@ -94,6 +96,7 @@ class ChatPane extends StatefulWidget {
   });
 
   final WorkspaceState state;
+  final ValueChanged<YapinChannel>? onEditChannel;
   final Map<String, int> keybindOverrides;
   final bool isFavorite;
   final bool compactMode;
@@ -1504,6 +1507,9 @@ class _ChatPaneState extends State<ChatPane> {
                                 ),
                                 isDm: channel.isDm,
                                 topic: channel.topic,
+                                onEditChannel: widget.onEditChannel == null
+                                    ? null
+                                    : () => widget.onEditChannel!(channel),
                                 dmPartner: dmPartner,
                                 dmPresence: dmPartnerId != null
                                     ? (state.presenceByUser[dmPartnerId] ??
@@ -1868,6 +1874,7 @@ class _EmptyChannelWelcome extends StatelessWidget {
     required this.channelName,
     required this.isDm,
     required this.topic,
+    this.onEditChannel,
     this.dmPartner,
     this.dmPresence,
   });
@@ -1875,6 +1882,7 @@ class _EmptyChannelWelcome extends StatelessWidget {
   final String channelName;
   final bool isDm;
   final String? topic;
+  final VoidCallback? onEditChannel;
   final YapinProfile? dmPartner;
   final String? dmPresence;
 
@@ -1956,7 +1964,7 @@ class _EmptyChannelWelcome extends StatelessWidget {
                   label: 'Edit Channel',
                   icon: LucideIcons.pencil,
                   variant: PikoButtonVariant.secondary,
-                  onPressed: null,
+                  onPressed: onEditChannel,
                 ),
               ],
             ],

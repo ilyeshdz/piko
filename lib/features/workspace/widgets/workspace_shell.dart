@@ -43,6 +43,8 @@ class WorkspaceShell extends ConsumerStatefulWidget {
 
 class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   final FocusNode _searchFocusNode = FocusNode();
+  final GlobalKey<ChannelSidebarState> _channelSidebarKey =
+      GlobalKey<ChannelSidebarState>();
   final ValueNotifier<int> _voiceShortcutTrigger = ValueNotifier<int>(0);
   StreamSubscription<void>? _openSettingsSub;
   bool _isQuickSwitcherOpen = false;
@@ -764,6 +766,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       Expanded(
                         child: RepaintBoundary(
                           child: ChannelSidebar(
+                            key: _channelSidebarKey,
                             state: state,
                             favoriteChannelIds: settings.favoriteChannelIds,
                             hideMutedChannels:
@@ -859,6 +862,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                     )
                   : ChatPane(
                       state: state,
+                      onEditChannel:
+                          state.activeChannel?.serverId != null &&
+                              state.hasPermission(
+                                state.activeChannel!.serverId!,
+                                'manage_channels',
+                              )
+                          ? (channel) => _channelSidebarKey.currentState
+                                ?.openEditChannel(context, channel)
+                          : null,
                       keybindOverrides: settings.keybindOverrides,
                       searchFocusNode: _searchFocusNode,
                       mediaBridge: mediaBridge,
