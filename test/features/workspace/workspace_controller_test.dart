@@ -73,12 +73,30 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String serverId, {
     required String name,
     required String kind,
+    String? categoryId,
   }) async => 'channel-id';
   @override
   Future<String> createServerCategory(String serverId, String name) async =>
       'category-id';
   @override
   Future<void> renameServerCategory(String categoryId, String name) async {}
+  @override
+  Future<void> updateServerChannel(
+    String channelId, {
+    String? name,
+    String? topic,
+  }) async {}
+  @override
+  Future<void> deleteServerChannel(String channelId) async {}
+  @override
+  Future<void> deleteServerCategory(String categoryId) async {}
+  @override
+  Future<void> setServerChannelLayout(
+    String serverId, {
+    required List<String> channelIds,
+    required List<String?> channelCategoryIds,
+    required List<String> categoryIds,
+  }) async {}
   @override
   Future<Map<String, dynamic>> fetchServerLobby(String serverId) async => {};
   @override

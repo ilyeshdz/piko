@@ -223,9 +223,23 @@ abstract class WorkspaceRepository {
     String serverId, {
     required String name,
     required String kind,
+    String? categoryId,
   });
   Future<String> createServerCategory(String serverId, String name);
   Future<void> renameServerCategory(String categoryId, String name);
+  Future<void> updateServerChannel(
+    String channelId, {
+    String? name,
+    String? topic,
+  });
+  Future<void> deleteServerChannel(String channelId);
+  Future<void> deleteServerCategory(String categoryId);
+  Future<void> setServerChannelLayout(
+    String serverId, {
+    required List<String> channelIds,
+    required List<String?> channelCategoryIds,
+    required List<String> categoryIds,
+  });
   Future<Map<String, dynamic>> fetchServerLobby(String serverId);
   Future<void> setServerLobbyEnabled(String serverId, bool enabled);
   Future<Map<String, dynamic>> saveServerLobby(
@@ -1437,6 +1451,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     String serverId, {
     required String name,
     required String kind,
+    String? categoryId,
   }) async {
     final raw = await httpClient.rpc(
       'create_channel',
@@ -1446,7 +1461,14 @@ class LiveYapinRepository implements WorkspaceRepository {
         'channel_kind': kind,
       },
     );
-    return raw?.toString() ?? '';
+    final id = raw?.toString() ?? '';
+    if (categoryId != null && id.isNotEmpty) {
+      await httpClient.rpc(
+        'set_channel_category',
+        params: <String, dynamic>{'chid': id, 'cid': categoryId, 'ids': null},
+      );
+    }
+    return id;
   }
 
   @override
@@ -1463,6 +1485,57 @@ class LiveYapinRepository implements WorkspaceRepository {
     await httpClient.rpc(
       'rename_category',
       params: <String, dynamic>{'cid': categoryId, 'p_name': name.trim()},
+    );
+  }
+
+  @override
+  Future<void> updateServerChannel(
+    String channelId, {
+    String? name,
+    String? topic,
+  }) async {
+    await httpClient.restPatch(
+      'channels',
+      body: <String, dynamic>{
+        if (name != null) 'name': name.trim(),
+        if (topic != null) 'topic': topic.trim().isEmpty ? null : topic.trim(),
+      },
+      queryParameters: <String, dynamic>{'id': 'eq.$channelId'},
+      headers: const <String, String>{'Prefer': 'return=minimal'},
+    );
+  }
+
+  @override
+  Future<void> deleteServerChannel(String channelId) async {
+    await httpClient.restDelete(
+      'channels',
+      queryParameters: <String, dynamic>{'id': 'eq.$channelId'},
+    );
+  }
+
+  @override
+  Future<void> deleteServerCategory(String categoryId) async {
+    await httpClient.restDelete(
+      'channel_categories',
+      queryParameters: <String, dynamic>{'id': 'eq.$categoryId'},
+    );
+  }
+
+  @override
+  Future<void> setServerChannelLayout(
+    String serverId, {
+    required List<String> channelIds,
+    required List<String?> channelCategoryIds,
+    required List<String> categoryIds,
+  }) async {
+    await httpClient.rpc(
+      'set_channel_layout',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'ch_ids': channelIds,
+        'ch_cats': channelCategoryIds,
+        'cat_ids': categoryIds,
+      },
     );
   }
 
@@ -4539,6 +4612,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String serverId, {
     required String name,
     required String kind,
+    String? categoryId,
   }) async {
     final id = 'demo-${_uuid.v4()}';
     _bootstrap = BootstrapPayload(
@@ -4552,6 +4626,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           kind: kind,
           name: name.trim(),
           serverId: serverId,
+          categoryId: categoryId,
           position:
               _bootstrap.channels
                   .where((channel) => channel.serverId == serverId)
@@ -4633,6 +4708,141 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           )
           .toList(),
       channels: _bootstrap.channels,
+      dmChannels: _bootstrap.dmChannels,
+      membersByServer: _bootstrap.membersByServer,
+      memberNicknames: _bootstrap.memberNicknames,
+      rolesByServer: _bootstrap.rolesByServer,
+      memberRolesByServer: _bootstrap.memberRolesByServer,
+      featureFlagsByKey: _bootstrap.featureFlagsByKey,
+      unreadByChannel: _bootstrap.unreadByChannel,
+      mentionsByChannel: _bootstrap.mentionsByChannel,
+      mutedChannelIds: _bootstrap.mutedChannelIds,
+      mutedServerIds: _bootstrap.mutedServerIds,
+      blockedIds: _bootstrap.blockedIds,
+      friends: _bootstrap.friends,
+      emojis: _bootstrap.emojis,
+      featureFlags: _bootstrap.featureFlags,
+    );
+  }
+
+  @override
+  Future<void> updateServerChannel(
+    String channelId, {
+    String? name,
+    String? topic,
+  }) async {
+    _replaceDemoLayout(
+      channels: _bootstrap.channels
+          .map(
+            (channel) => channel.id == channelId
+                ? YapinChannel(
+                    id: channel.id,
+                    kind: channel.kind,
+                    name: name?.trim() ?? channel.name,
+                    serverId: channel.serverId,
+                    categoryId: channel.categoryId,
+                    position: channel.position,
+                    isPrivate: channel.isPrivate,
+                    readOnly: channel.readOnly,
+                    slowmode: channel.slowmode,
+                    topic: topic ?? channel.topic,
+                  )
+                : channel,
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Future<void> deleteServerChannel(String channelId) async {
+    _replaceDemoLayout(
+      channels: _bootstrap.channels
+          .where((channel) => channel.id != channelId)
+          .toList(),
+    );
+  }
+
+  @override
+  Future<void> deleteServerCategory(String categoryId) async {
+    _replaceDemoLayout(
+      categories: _bootstrap.categories
+          .where((category) => category.id != categoryId)
+          .toList(),
+      channels: _bootstrap.channels
+          .map(
+            (channel) => channel.categoryId == categoryId
+                ? YapinChannel(
+                    id: channel.id,
+                    kind: channel.kind,
+                    name: channel.name,
+                    serverId: channel.serverId,
+                    position: channel.position,
+                    topic: channel.topic,
+                  )
+                : channel,
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Future<void> setServerChannelLayout(
+    String serverId, {
+    required List<String> channelIds,
+    required List<String?> channelCategoryIds,
+    required List<String> categoryIds,
+  }) async {
+    final order = <String, int>{
+      for (var index = 0; index < channelIds.length; index++)
+        channelIds[index]: index,
+    };
+    final categoryOrder = <String, int>{
+      for (var index = 0; index < categoryIds.length; index++)
+        categoryIds[index]: index,
+    };
+    final categoryByChannel = <String, String?>{
+      for (var index = 0; index < channelIds.length; index++)
+        channelIds[index]: channelCategoryIds[index],
+    };
+    _replaceDemoLayout(
+      channels: _bootstrap.channels.map((channel) {
+        if (channel.serverId != serverId || !order.containsKey(channel.id)) {
+          return channel;
+        }
+        return YapinChannel(
+          id: channel.id,
+          kind: channel.kind,
+          name: channel.name,
+          serverId: channel.serverId,
+          categoryId: categoryByChannel[channel.id],
+          position: order[channel.id]!,
+          topic: channel.topic,
+        );
+      }).toList(),
+      categories: _bootstrap.categories.map((category) {
+        if (category.serverId != serverId ||
+            !categoryOrder.containsKey(category.id)) {
+          return category;
+        }
+        return ChannelCategory(
+          id: category.id,
+          serverId: category.serverId,
+          name: category.name,
+          position: categoryOrder[category.id]!,
+        );
+      }).toList(),
+    );
+  }
+
+  void _replaceDemoLayout({
+    List<YapinChannel>? channels,
+    List<ChannelCategory>? categories,
+  }) {
+    _bootstrap = BootstrapPayload(
+      profiles: _bootstrap.profiles,
+      servers: _bootstrap.servers,
+      categories: categories ?? _bootstrap.categories,
+      channels: channels ?? _bootstrap.channels,
       dmChannels: _bootstrap.dmChannels,
       membersByServer: _bootstrap.membersByServer,
       memberNicknames: _bootstrap.memberNicknames,

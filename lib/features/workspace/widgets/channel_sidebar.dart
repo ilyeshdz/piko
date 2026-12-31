@@ -1,5 +1,6 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/channel.dart';
@@ -10,6 +11,7 @@ import '../../../core/network/yapin_media_url.dart';
 import '../../../core/utils/text_initials.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
+import '../workspace_controller.dart';
 import 'invite_server_dialog.dart';
 import 'message_formatters.dart';
 import 'server_menu_actions.dart';
@@ -18,7 +20,7 @@ import 'server_events_dialog.dart';
 import 'server_settings_dialog.dart';
 import 'server_links_bar.dart';
 
-class ChannelSidebar extends StatefulWidget {
+class ChannelSidebar extends ConsumerStatefulWidget {
   const ChannelSidebar({
     super.key,
     required this.state,
@@ -69,10 +71,10 @@ class ChannelSidebar extends StatefulWidget {
   final ValueChanged<String>? onOpenExternalLink;
 
   @override
-  State<ChannelSidebar> createState() => _ChannelSidebarState();
+  ConsumerState<ChannelSidebar> createState() => _ChannelSidebarState();
 }
 
-class _ChannelSidebarState extends State<ChannelSidebar> {
+class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
   final Set<String> _collapsedCategories = <String>{};
 
   @override
@@ -211,6 +213,17 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       position: position,
       width: 224,
       entries: <PikoMenuEntry>[
+        if (widget.state.hasPermission(
+          channel.serverId ?? '',
+          'manage_channels',
+        )) ...<PikoMenuEntry>[
+          PikoMenuEntry(
+            label: 'Edit channel',
+            icon: LucideIcons.settings2,
+            onTap: () => _editChannel(context, channel),
+          ),
+          const PikoMenuEntry.divider(),
+        ],
         PikoMenuEntry(
           label: 'Mark as read',
           icon: LucideIcons.listChecks,
@@ -226,6 +239,18 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
           icon: isMuted ? LucideIcons.bellRing : LucideIcons.bellOff,
           onTap: () => widget.onToggleChannelMuted(channel.id),
         ),
+        if (widget.state.hasPermission(
+          channel.serverId ?? '',
+          'manage_channels',
+        )) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Delete channel',
+            icon: LucideIcons.trash2,
+            isDanger: true,
+            onTap: () => _confirmDeleteChannel(context, channel),
+          ),
+        ],
         if (widget.developerMode) ...<PikoMenuEntry>[
           const PikoMenuEntry.divider(),
           PikoMenuEntry(
@@ -236,6 +261,276 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
         ],
       ],
     );
+  }
+
+  Future<void> _createChannel(
+    BuildContext context,
+    String serverId, {
+    String? categoryId,
+  }) async {
+    final name = TextEditingController();
+    var kind = 'text';
+    var submitting = false;
+    try {
+      await showPikoDialog<void>(
+        context: context,
+        barrierLabel: 'Create channel',
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => PikoDialog(
+            title: categoryId == null
+                ? 'Create channel'
+                : 'Create channel in category',
+            subtitle: 'This channel will be created on your Yapin server.',
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                PikoInput(
+                  controller: name,
+                  label: 'Channel name',
+                  hintText: 'new-channel',
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+                const SizedBox(height: 12),
+                PikoDropdown<String>(
+                  value: kind,
+                  items: const <String>['text', 'voice', 'forum'],
+                  labelBuilder: (value) => switch (value) {
+                    'voice' => 'Voice channel',
+                    'forum' => 'Forum channel',
+                    _ => 'Text channel',
+                  },
+                  onChanged: (value) => setDialogState(() => kind = value),
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              PikoButton(
+                label: 'Cancel',
+                variant: PikoButtonVariant.secondary,
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(),
+              ),
+              PikoButton(
+                label: 'Create channel',
+                loading: submitting,
+                onPressed: name.text.trim().isEmpty || submitting
+                    ? null
+                    : () async {
+                        setDialogState(() => submitting = true);
+                        try {
+                          await ref
+                              .read(workspaceControllerProvider.notifier)
+                              .createServerChannel(
+                                serverId,
+                                name: name.text.trim(),
+                                kind: kind,
+                                categoryId: categoryId,
+                              );
+                          await ref
+                              .read(workspaceControllerProvider.notifier)
+                              .refreshServerChannels(serverId);
+                          if (!dialogContext.mounted) return;
+                          Navigator.of(dialogContext).pop();
+                        } on Object catch (error) {
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() => submitting = false);
+                          showPikoToast(
+                            context: dialogContext,
+                            message: error.toString(),
+                            variant: PikoToastVariant.danger,
+                          );
+                        }
+                      },
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      name.dispose();
+    }
+  }
+
+  Future<void> _editChannel(BuildContext context, YapinChannel channel) async {
+    final name = TextEditingController(text: channel.name ?? '');
+    final topic = TextEditingController(text: channel.topic ?? '');
+    var submitting = false;
+    try {
+      await showPikoDialog<void>(
+        context: context,
+        barrierLabel: 'Edit channel',
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => PikoDialog(
+            title: 'Channel settings',
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                PikoInput(
+                  controller: name,
+                  label: 'Name',
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+                const SizedBox(height: 12),
+                PikoInput(
+                  controller: topic,
+                  label: 'Topic',
+                  maxLength: 1024,
+                  hintText: 'What is this channel for?',
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              PikoButton(
+                label: 'Cancel',
+                variant: PikoButtonVariant.secondary,
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(),
+              ),
+              PikoButton(
+                label: 'Save changes',
+                loading: submitting,
+                onPressed: name.text.trim().isEmpty || submitting
+                    ? null
+                    : () async {
+                        setDialogState(() => submitting = true);
+                        try {
+                          final controller = ref.read(
+                            workspaceControllerProvider.notifier,
+                          );
+                          await controller.updateServerChannel(
+                            channel.id,
+                            name: name.text.trim(),
+                            topic: topic.text,
+                          );
+                          await controller.refreshServerChannels(
+                            channel.serverId!,
+                          );
+                          if (!dialogContext.mounted) return;
+                          Navigator.of(dialogContext).pop();
+                        } on Object catch (error) {
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() => submitting = false);
+                          showPikoToast(
+                            context: dialogContext,
+                            message: error.toString(),
+                            variant: PikoToastVariant.danger,
+                          );
+                        }
+                      },
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      name.dispose();
+      topic.dispose();
+    }
+  }
+
+  Future<void> _editCategory(
+    BuildContext context,
+    ChannelCategory category,
+  ) async {
+    final name = TextEditingController(text: category.name);
+    try {
+      await showPikoDialog<void>(
+        context: context,
+        barrierLabel: 'Rename category',
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => PikoDialog(
+            title: 'Rename category',
+            content: PikoInput(
+              controller: name,
+              label: 'Category name',
+              onChanged: (_) => setDialogState(() {}),
+            ),
+            actions: <Widget>[
+              PikoButton(
+                label: 'Cancel',
+                variant: PikoButtonVariant.secondary,
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+              PikoButton(
+                label: 'Save',
+                onPressed: name.text.trim().isEmpty
+                    ? null
+                    : () async {
+                        try {
+                          final controller = ref.read(
+                            workspaceControllerProvider.notifier,
+                          );
+                          await controller.renameServerCategory(
+                            category.id,
+                            name.text.trim(),
+                          );
+                          await controller.refreshServerChannels(
+                            category.serverId,
+                          );
+                          if (!dialogContext.mounted) return;
+                          Navigator.of(dialogContext).pop();
+                        } on Object catch (error) {
+                          if (!dialogContext.mounted) return;
+                          showPikoToast(
+                            context: dialogContext,
+                            message: error.toString(),
+                            variant: PikoToastVariant.danger,
+                          );
+                        }
+                      },
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      name.dispose();
+    }
+  }
+
+  Future<void> _confirmDeleteChannel(
+    BuildContext context,
+    YapinChannel channel,
+  ) async {
+    final confirmed = await showPikoDialog<bool>(
+      context: context,
+      barrierLabel: 'Delete channel',
+      builder: (dialogContext) => PikoDialog(
+        title: 'Delete #${channel.name ?? 'channel'}?',
+        content: const Text(
+          'The channel will be moved to the server trash when recovery is available.',
+        ),
+        actions: <Widget>[
+          PikoButton(
+            label: 'Cancel',
+            variant: PikoButtonVariant.secondary,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          PikoButton(
+            label: 'Delete channel',
+            variant: PikoButtonVariant.danger,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || channel.serverId == null) return;
+    try {
+      final controller = ref.read(workspaceControllerProvider.notifier);
+      await controller.deleteServerChannel(channel.id);
+      await controller.refreshServerChannels(channel.serverId!);
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      showPikoToast(
+        context: context,
+        message: error.toString(),
+        variant: PikoToastVariant.danger,
+      );
+    }
   }
 
   Widget _buildServerView(BuildContext context, YapinServer? server) {
@@ -628,7 +923,6 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       final catChannels = channels
           .where((c) => c.categoryId == cat.id)
           .toList();
-      if (catChannels.isEmpty) continue;
       final collapsed = _collapsedCategories.contains(cat.id);
       entries.add((cat, null, collapsed));
       if (!collapsed) {
@@ -638,53 +932,317 @@ class _ChannelSidebarState extends State<ChannelSidebar> {
       }
     }
 
-    return ListView.builder(
-      addAutomaticKeepAlives: false,
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final (cat, ch, collapsed) = entries[index];
-        if (ch != null) return _serverChannelRow(ch);
-        final category = cat!;
-        return InkWell(
-          borderRadius: BorderRadius.circular(5),
-          onTap: () {
-            setState(() {
-              if (collapsed) {
-                _collapsedCategories.remove(category.id);
-              } else {
-                _collapsedCategories.add(category.id);
-              }
-            });
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 12, 6, 4),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    category.name,
-                    style: TextStyle(
-                      color: colors.textMuted,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+    final canManageChannels = widget.state.hasPermission(
+      serverId,
+      'manage_channels',
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapDown: (details) =>
+          _openEmptySpaceMenu(context, serverId, details.globalPosition),
+      child: ReorderableListView.builder(
+        key: PageStorageKey<String>('server-channels-$serverId'),
+        buildDefaultDragHandles: false,
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+        itemCount: entries.length,
+        onReorderItem: canManageChannels
+            ? (oldIndex, newIndex) => _reorderServerEntries(
+                serverId,
+                entries,
+                widget.state.channelsForServer(serverId),
+                categories,
+                oldIndex,
+                newIndex,
+              )
+            : (_, _) {},
+        itemBuilder: (context, index) {
+          final (cat, ch, collapsed) = entries[index];
+          if (ch != null) {
+            return KeyedSubtree(
+              key: ValueKey<String>('channel-${ch.id}'),
+              child: ReorderableDragStartListener(
+                index: index,
+                enabled: canManageChannels,
+                child: _serverChannelRow(ch),
+              ),
+            );
+          }
+          final category = cat!;
+          return KeyedSubtree(
+            key: ValueKey<String>('category-${category.id}'),
+            child: ReorderableDragStartListener(
+              index: index,
+              enabled: canManageChannels,
+              child: GestureDetector(
+                onSecondaryTapDown: (details) => _openCategoryMenu(
+                  context,
+                  category,
+                  details.globalPosition,
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(5),
+                  onTap: () {
+                    setState(() {
+                      if (collapsed) {
+                        _collapsedCategories.remove(category.id);
+                      } else {
+                        _collapsedCategories.add(category.id);
+                      }
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 12, 2, 4),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            category.name,
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (canManageChannels)
+                          PikoIconButton(
+                            icon: LucideIcons.plus,
+                            tooltip: 'Create channel in ${category.name}',
+                            size: 25,
+                            iconSize: 14,
+                            onPressed: () => _createChannel(
+                              context,
+                              serverId,
+                              categoryId: category.id,
+                            ),
+                          ),
+                        Icon(
+                          collapsed
+                              ? LucideIcons.chevronRight
+                              : LucideIcons.chevronDown,
+                          size: 14,
+                          color: colors.textMuted,
+                        ),
+                      ],
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                Icon(
-                  collapsed
-                      ? LucideIcons.chevronRight
-                      : LucideIcons.chevronDown,
-                  size: 14,
-                  color: colors.textMuted,
-                ),
-              ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
+  }
+
+  Future<void> _reorderServerEntries(
+    String serverId,
+    List<(ChannelCategory?, YapinChannel?, bool)> current,
+    List<YapinChannel> allChannels,
+    List<ChannelCategory> allCategories,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    final next = List<(ChannelCategory?, YapinChannel?, bool)>.from(current);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    final categoryIds = next
+        .where((entry) => entry.$1 != null)
+        .map((entry) => entry.$1!.id)
+        .toList();
+    final channelIds = <String>[];
+    final channelCategoryIds = <String?>[];
+    var activeCategoryId = null as String?;
+    for (final entry in next) {
+      if (entry.$1 != null) {
+        activeCategoryId = entry.$1!.id;
+      } else if (entry.$2 != null) {
+        channelIds.add(entry.$2!.id);
+        channelCategoryIds.add(activeCategoryId);
+      }
+    }
+    final included = channelIds.toSet();
+    for (final channel in allChannels) {
+      if (included.add(channel.id)) {
+        channelIds.add(channel.id);
+        channelCategoryIds.add(channel.categoryId);
+      }
+    }
+    for (final category in allCategories) {
+      if (!categoryIds.contains(category.id)) categoryIds.add(category.id);
+    }
+    try {
+      final controller = ref.read(workspaceControllerProvider.notifier);
+      await controller.setServerChannelLayout(
+        serverId,
+        channelIds: channelIds,
+        channelCategoryIds: channelCategoryIds,
+        categoryIds: categoryIds,
+      );
+      await controller.refreshServerChannels(serverId);
+    } on Object catch (error) {
+      if (!mounted) return;
+      showPikoToast(
+        context: context,
+        message: error.toString(),
+        variant: PikoToastVariant.danger,
+      );
+    }
+  }
+
+  void _openCategoryMenu(
+    BuildContext context,
+    ChannelCategory category,
+    Offset position,
+  ) {
+    if (!widget.state.hasPermission(category.serverId, 'manage_channels')) {
+      return;
+    }
+    showPikoPopoverMenu(
+      context: context,
+      position: position,
+      width: 200,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'Create channel in category',
+          icon: LucideIcons.plus,
+          onTap: () => _createChannel(
+            context,
+            category.serverId,
+            categoryId: category.id,
+          ),
+        ),
+        PikoMenuEntry(
+          label: 'Rename category',
+          icon: LucideIcons.pencil,
+          onTap: () => _editCategory(context, category),
+        ),
+        PikoMenuEntry(
+          label: 'Delete category',
+          icon: LucideIcons.trash2,
+          isDanger: true,
+          onTap: () => _confirmDeleteCategory(context, category),
+        ),
+      ],
+    );
+  }
+
+  void _openEmptySpaceMenu(BuildContext context, String serverId, Offset pos) {
+    if (!widget.state.hasPermission(serverId, 'manage_channels')) return;
+    showPikoPopoverMenu(
+      context: context,
+      position: pos,
+      width: 196,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'Create channel',
+          icon: LucideIcons.hash,
+          onTap: () => _createChannel(context, serverId),
+        ),
+        PikoMenuEntry(
+          label: 'Create category',
+          icon: LucideIcons.folderPlus,
+          onTap: () => _createCategory(context, serverId),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _createCategory(BuildContext context, String serverId) async {
+    final name = TextEditingController();
+    try {
+      await showPikoDialog<void>(
+        context: context,
+        barrierLabel: 'Create category',
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => PikoDialog(
+            title: 'Create category',
+            content: PikoInput(
+              controller: name,
+              label: 'Category name',
+              onChanged: (_) => setDialogState(() {}),
+            ),
+            actions: <Widget>[
+              PikoButton(
+                label: 'Cancel',
+                variant: PikoButtonVariant.secondary,
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+              PikoButton(
+                label: 'Create category',
+                onPressed: name.text.trim().isEmpty
+                    ? null
+                    : () async {
+                        try {
+                          final controller = ref.read(
+                            workspaceControllerProvider.notifier,
+                          );
+                          await controller.createServerCategory(
+                            serverId,
+                            name.text.trim(),
+                          );
+                          await controller.refreshServerChannels(serverId);
+                          if (!dialogContext.mounted) return;
+                          Navigator.of(dialogContext).pop();
+                        } on Object catch (error) {
+                          if (!dialogContext.mounted) return;
+                          showPikoToast(
+                            context: dialogContext,
+                            message: error.toString(),
+                            variant: PikoToastVariant.danger,
+                          );
+                        }
+                      },
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      name.dispose();
+    }
+  }
+
+  Future<void> _confirmDeleteCategory(
+    BuildContext context,
+    ChannelCategory category,
+  ) async {
+    final confirmed = await showPikoDialog<bool>(
+      context: context,
+      barrierLabel: 'Delete category',
+      builder: (dialogContext) => PikoDialog(
+        title: 'Delete ${category.name}?',
+        content: const Text(
+          'Channels in this category will remain in the server and become uncategorized.',
+        ),
+        actions: <Widget>[
+          PikoButton(
+            label: 'Cancel',
+            variant: PikoButtonVariant.secondary,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          PikoButton(
+            label: 'Delete category',
+            variant: PikoButtonVariant.danger,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final controller = ref.read(workspaceControllerProvider.notifier);
+      await controller.deleteServerCategory(category.id);
+      await controller.refreshServerChannels(category.serverId);
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      showPikoToast(
+        context: context,
+        message: error.toString(),
+        variant: PikoToastVariant.danger,
+      );
+    }
   }
 
   Widget _serverChannelRow(YapinChannel channel) {

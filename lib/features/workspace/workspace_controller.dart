@@ -1779,10 +1779,16 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     String serverId, {
     required String name,
     required String kind,
+    String? categoryId,
   }) async {
     final repo = _repo;
     if (repo == null) return '';
-    return repo.createServerChannel(serverId, name: name, kind: kind);
+    return repo.createServerChannel(
+      serverId,
+      name: name,
+      kind: kind,
+      categoryId: categoryId,
+    );
   }
 
   Future<String> createServerCategory(String serverId, String name) async {
@@ -1795,6 +1801,44 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final repo = _repo;
     if (repo == null) return;
     await repo.renameServerCategory(categoryId, name);
+  }
+
+  Future<void> updateServerChannel(
+    String channelId, {
+    String? name,
+    String? topic,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    await repo.updateServerChannel(channelId, name: name, topic: topic);
+  }
+
+  Future<void> deleteServerChannel(String channelId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    await repo.deleteServerChannel(channelId);
+  }
+
+  Future<void> deleteServerCategory(String categoryId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    await repo.deleteServerCategory(categoryId);
+  }
+
+  Future<void> setServerChannelLayout(
+    String serverId, {
+    required List<String> channelIds,
+    required List<String?> channelCategoryIds,
+    required List<String> categoryIds,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    await repo.setServerChannelLayout(
+      serverId,
+      channelIds: channelIds,
+      channelCategoryIds: channelCategoryIds,
+      categoryIds: categoryIds,
+    );
   }
 
   Future<Map<String, dynamic>> fetchServerLobby(String serverId) async {
