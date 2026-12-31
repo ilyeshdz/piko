@@ -976,12 +976,10 @@ class _FolderTile extends StatelessWidget {
       );
     }
 
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 190),
-      curve: Curves.easeInOutCubic,
-      alignment: Alignment.topCenter,
-      child: body,
-    );
+    // Let the rail list adopt the folder's expanded height in the same frame.
+    // AnimatedSize kept laying out the expanded Column at the old 42px folder
+    // height during its transition, which produced a RenderFlex overflow.
+    return body;
   }
 }
 

@@ -128,4 +128,80 @@ void main() {
       expect(createServerTapped, isTrue);
     },
   );
+
+  testWidgets('opening a server folder expands without rail overflow', (
+    tester,
+  ) async {
+    var isOpen = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ServerRail(
+              servers: const <YapinServer>[
+                YapinServer(id: 's1', name: 'One', ownerId: 'u1'),
+                YapinServer(id: 's2', name: 'Two', ownerId: 'u1'),
+              ],
+              folders: const <YapinServerFolder>[
+                YapinServerFolder(
+                  id: 'f1',
+                  name: 'Friends',
+                  serverIds: <String>['s1', 's2'],
+                ),
+              ],
+              openFolderIds: isOpen ? const <String>{'f1'} : const <String>{},
+              mutedServerIds: const <String>{},
+              currentUserId: 'u1',
+              navSection: WorkspaceNavSection.dms,
+              activeServerId: null,
+              activeChannelId: null,
+              unreadForServer: (_) => 0,
+              unreadForDms: 0,
+              favoriteCount: 0,
+              isDemo: false,
+              onSelectDms: () {},
+              onSelectFavorites: () {},
+              onSelectDiscover: () {},
+              onCreateServer: () {},
+              onSelectServer: (_) {},
+              onToggleFolder: (_) => setState(() => isOpen = !isOpen),
+              onUpdateFolder: (_) async => null,
+              onMarkServerRead: (_) {},
+              onJumpToUnread: (_) {},
+              onInvitePeople: (_) {},
+              onToggleMuteServer: (_) {},
+              onAddToFolder: (_, {folderId, newFolderName}) {},
+              onRemoveFromFolder: (_) {},
+              onMoveServer: (
+                _, {
+                targetServerId,
+                targetFolderId,
+                required insertAfter,
+                required createGroup,
+              }) {},
+              onResetServerOrder: () {},
+              onLeaveServer: (_) async {},
+              onMoveFolder: (
+                _, {
+                targetServerId,
+                targetFolderId,
+                required insertAfter,
+              }) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final folderRect = tester.getRect(
+      find.byKey(const ValueKey<String>('drag-folder:f1')),
+    );
+    await tester.tapAt(Offset(folderRect.center.dx, folderRect.top + 16));
+    await tester.pump();
+    expect(isOpen, isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
