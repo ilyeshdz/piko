@@ -78,11 +78,6 @@ typedef _ProfileColors = ({String first, String second});
 
 extension _ProfileCustomization on _SettingsModalState {
   Widget _buildProfileTab(BuildContext context, YapinProfile? profile) {
-    final privacyState = ref.watch(privacySettingsControllerProvider);
-    final privacyController = ref.read(
-      privacySettingsControllerProvider.notifier,
-    );
-    final privacy = privacyState.settings;
     final preview =
         (profile ?? const YapinProfile(id: 'preview', username: 'user'))
             .copyWith(
@@ -167,63 +162,6 @@ extension _ProfileCustomization on _SettingsModalState {
           ),
           const SizedBox(height: 12),
         ],
-        const SizedBox(height: 12),
-        if (privacyState.error != null) ...<Widget>[
-          PikoBanner(
-            message: privacyState.error!,
-            variant: PikoBannerVariant.danger,
-          ),
-          const SizedBox(height: 10),
-        ],
-        PikoSettingsSection(
-          title: 'Profile privacy',
-          description: 'These preferences are saved to your Yapin account.',
-          child: privacyState.loading
-              ? const Center(child: PikoSpinner(size: 20))
-              : Column(
-                  children: <Widget>[
-                    PikoSettingTile(
-                      title: 'Suggest me to people with similar interests',
-                      description: 'Show your profile to people who share your games, anime, music, movies, or communities.',
-                      trailing: PikoSwitch(
-                        value: privacy.showInSuggestions,
-                        onChanged: (value) => privacyController.update(
-                          privacy.copyWith(showInSuggestions: value),
-                        ),
-                      ),
-                    ),
-                    PikoSettingTile(
-                      title: 'Hide me from leaderboards',
-                      description: 'You will not appear on leaderboards.',
-                      trailing: PikoSwitch(
-                        value: privacy.hideFromLeaderboards,
-                        onChanged: (value) => privacyController.update(
-                          privacy.copyWith(hideFromLeaderboards: value),
-                        ),
-                      ),
-                    ),
-                    PikoSettingTile(
-                      title: 'Show servers I own on my profile',
-                      description: 'Your public communities appear on your profile card.',
-                      trailing: PikoSwitch(
-                        value: privacy.showOwnedServers,
-                        onChanged: (value) => privacyController.update(
-                          privacy.copyWith(showOwnedServers: value),
-                        ),
-                      ),
-                    ),
-                    PikoSettingTile(
-                      title: 'Show my streak on my profile',
-                      trailing: PikoSwitch(
-                        value: privacy.showStreak,
-                        onChanged: (value) => privacyController.update(
-                          privacy.copyWith(showStreak: value),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
       ],
     );
     return LayoutBuilder(

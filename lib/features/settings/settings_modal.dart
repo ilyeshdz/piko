@@ -37,8 +37,6 @@ enum SettingsTab {
   profile('Profile', LucideIcons.userRound),
   account('Account', LucideIcons.shield),
   privacy('Privacy', LucideIcons.eye),
-  notifications('Notifications', LucideIcons.bell),
-  authorizedApps('Authorized Apps', LucideIcons.keyRound),
   appearance('Appearance', LucideIcons.brush),
   themes('Themes', LucideIcons.palette),
   chat('Chat', LucideIcons.messageCircle),
@@ -757,8 +755,6 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.profile => _buildProfileTab(context, profile),
       SettingsTab.account => _buildAccountTab(context, profile),
       SettingsTab.privacy => _buildPrivacyTab(context),
-      SettingsTab.notifications => _buildNotificationsTab(context),
-      SettingsTab.authorizedApps => _buildAuthorizedAppsTab(context),
       SettingsTab.themes => _buildThemesTab(context),
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
@@ -1088,6 +1084,11 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ],
         ),
         const SizedBox(height: 18),
+        const SizedBox(height: 20),
+        _buildNotificationsTab(context),
+        const SizedBox(height: 18),
+        _buildAuthorizedAppsTab(context),
+        const SizedBox(height: 20),
         PikoButton(
           label: 'Sign out',
           variant: PikoButtonVariant.danger,
@@ -1275,6 +1276,55 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                         onChanged: (value) => privacyController.update(
                           privacy.copyWith(readReceiptsEnabled: value),
                         ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    PikoSettingsSection(
+                      title: 'Profile visibility',
+                      description: 'Control how your profile and activity appear across Yapin.',
+                      child: Column(
+                        children: <Widget>[
+                          PikoSettingTile(
+                            title:
+                                'Suggest me to people with similar interests',
+                            description: 'Show your profile to people who share your games, anime, music, movies, or communities.',
+                            trailing: PikoSwitch(
+                              value: privacy.showInSuggestions,
+                              onChanged: (value) => privacyController.update(
+                                privacy.copyWith(showInSuggestions: value),
+                              ),
+                            ),
+                          ),
+                          PikoSettingTile(
+                            title: 'Hide me from leaderboards',
+                            description: 'You will not appear on leaderboards.',
+                            trailing: PikoSwitch(
+                              value: privacy.hideFromLeaderboards,
+                              onChanged: (value) => privacyController.update(
+                                privacy.copyWith(hideFromLeaderboards: value),
+                              ),
+                            ),
+                          ),
+                          PikoSettingTile(
+                            title: 'Show servers I own on my profile',
+                            description: 'Your public communities appear on your profile card.',
+                            trailing: PikoSwitch(
+                              value: privacy.showOwnedServers,
+                              onChanged: (value) => privacyController.update(
+                                privacy.copyWith(showOwnedServers: value),
+                              ),
+                            ),
+                          ),
+                          PikoSettingTile(
+                            title: 'Show my streak on my profile',
+                            trailing: PikoSwitch(
+                              value: privacy.showStreak,
+                              onChanged: (value) => privacyController.update(
+                                privacy.copyWith(showStreak: value),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
