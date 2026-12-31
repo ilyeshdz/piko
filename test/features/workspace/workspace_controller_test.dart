@@ -107,6 +107,11 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<void> deleteServerChannel(String channelId) async {}
   @override
+  Future<Set<String>> fetchParticipatedThreadIds(
+    Iterable<String> threadIds,
+  ) async => {};
+
+  @override
   Future<List<YapinForumPost>> fetchChannelThreads(String channelId) async =>
       const [];
 

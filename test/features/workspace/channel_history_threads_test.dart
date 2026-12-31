@@ -20,6 +20,7 @@ void main() {
       currentUserId: 'owner',
       activeServerId: 'server',
       activeChannelId: 'channel',
+      participatedThreadIds: const {'standalone'},
       servers: const [
         YapinServer(id: 'server', name: 'Server', ownerId: 'owner'),
       ],
@@ -30,6 +31,7 @@ void main() {
           kind: 'thread',
           serverId: 'server',
           name: 'Attached thread',
+          threadCreatorId: 'owner',
           parentId: 'channel',
           starterMessageId: 'starter',
           threadCreatedAt: createdAt,
@@ -40,8 +42,20 @@ void main() {
           kind: 'thread',
           serverId: 'server',
           name: 'Standalone thread',
+          threadCreatorId: 'someone-else',
+          threadReplyCount: 0,
           parentId: 'channel',
           threadCreatedAt: createdAt.add(const Duration(minutes: 1)),
+        ),
+        YapinChannel(
+          id: 'unjoined',
+          kind: 'thread',
+          serverId: 'server',
+          name: 'Unjoined thread',
+          threadCreatorId: 'someone-else',
+          parentId: 'channel',
+          starterMessageId: 'starter',
+          threadCreatedAt: createdAt,
         ),
       ],
       messagesByChannel: {
@@ -100,8 +114,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     final starter = find.text('Starter message', findRichText: true);
-    final attached = find.text('Attached thread · 1 reply');
-    final standalone = find.text('Thread started · Standalone thread');
+    final attached = find.text('Attached thread');
+    final standalone = find.text('Standalone thread');
     expect(
       tester.getTopLeft(attached).dy,
       greaterThan(tester.getTopLeft(starter).dy),
@@ -110,6 +124,17 @@ void main() {
       tester.getTopLeft(standalone).dy,
       greaterThan(tester.getTopLeft(attached).dy),
     );
+    expect(
+      tester.getTopLeft(attached).dx,
+      closeTo(tester.getTopLeft(starter).dx, 1),
+    );
+    expect(
+      tester.getTopLeft(standalone).dx,
+      closeTo(tester.getTopLeft(attached).dx, 1),
+    );
+    expect(find.text('1 reply'), findsOneWidget);
+    expect(find.text('No replies yet'), findsOneWidget);
+    expect(find.text('Unjoined thread'), findsNothing);
     await tester.tap(attached);
     await tester.tap(standalone);
     expect(opened, ['attached', 'standalone']);

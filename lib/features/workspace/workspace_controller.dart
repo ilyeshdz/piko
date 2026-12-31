@@ -1868,6 +1868,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       locked: post.locked,
       closedAt: post.closedAt,
       starterMessageId: post.starterMessageId,
+      creatorId: post.authorId,
       createdAt: post.createdAt,
       replyCount: post.replyCount,
     );
@@ -1884,28 +1885,45 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           !state.channels.any((channel) => channel.id == parent.id)) {
         return;
       }
-      final existingIds = state.channels.map((channel) => channel.id).toSet();
-      final fresh = [
-        for (final row in rows)
-          if (existingIds.add(row.id))
-            YapinChannel(
-              id: row.id,
-              kind: 'thread',
-              parentId: parent.id,
-              serverId: parent.serverId,
-              categoryId: parent.categoryId,
-              name: row.title,
-              locked: row.locked,
-              closedAt: row.closedAt,
-              lastMessageAt: row.lastMessageAt,
-              starterMessageId: row.starterMessageId,
-              threadCreatedAt: row.createdAt,
-              threadReplyCount: row.replyCount,
-            ),
-      ];
-      if (fresh.isNotEmpty) {
-        state = state.copyWith(channels: [...state.channels, ...fresh]);
+      final existing = {
+        for (final channel in state.channels) channel.id: channel,
+      };
+      for (final row in rows) {
+        final previous = existing[row.id];
+        existing[row.id] = YapinChannel(
+          id: row.id,
+          kind: 'thread',
+          parentId: parent.id,
+          serverId: parent.serverId,
+          categoryId: parent.categoryId,
+          name: row.title,
+          locked: row.locked,
+          closedAt: row.closedAt,
+          lastMessageAt: row.lastMessageAt,
+          starterMessageId: row.starterMessageId ?? previous?.starterMessageId,
+          threadCreatorId: row.authorId ?? previous?.threadCreatorId,
+          threadCreatedAt: row.createdAt,
+          threadReplyCount: row.replyCount,
+        );
       }
+      state = state.copyWith(channels: existing.values.toList());
+      final candidates = rows
+          .map((row) => existing[row.id]!)
+          .where(
+            (thread) =>
+                state.canViewChannel(thread) && !state.shouldShowThread(thread),
+          )
+          .map((thread) => thread.id)
+          .toList();
+      if (candidates.isEmpty) return;
+      final participated = await repo.fetchParticipatedThreadIds(candidates);
+      if (!ref.mounted || _repo != repo || participated.isEmpty) return;
+      state = state.copyWith(
+        participatedThreadIds: {
+          ...state.participatedThreadIds,
+          ...participated,
+        },
+      );
     } on YapinApiException {
       // Text chat remains usable when the server does not expose thread lists.
     }
@@ -1918,6 +1936,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     bool locked = false,
     DateTime? closedAt,
     String? starterMessageId,
+    String? creatorId,
     DateTime? createdAt,
     int? replyCount,
   }) async {
@@ -1931,6 +1950,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       locked: locked,
       closedAt: closedAt,
       starterMessageId: starterMessageId,
+      threadCreatorId: creatorId,
       threadCreatedAt: createdAt,
       threadReplyCount: replyCount,
     );
@@ -1993,6 +2013,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         threadId,
         title.trim(),
         starterMessageId: starterMessageId,
+        creatorId: state.currentUserId,
         createdAt: DateTime.now().toUtc(),
         replyCount: 0,
       );
@@ -3284,9 +3305,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final nextLoading = Set<String>.from(state.loadingChannels)
         ..remove(channelId);
 
+      final participated = page.messages.any(_isOwnThreadMessage);
       state = state.copyWith(
         profiles: profiles,
         messagesByChannel: nextMessages,
+        participatedThreadIds: participated
+            ? {...state.participatedThreadIds, channelId}
+            : null,
         reactionsByMessage: reactions,
         hasMoreByChannel: nextHasMore,
         loadingChannels: nextLoading,
@@ -4881,6 +4906,15 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     state = state.copyWith(presenceByUser: next);
   }
 
+  bool _isOwnThreadMessage(YapinMessage message) =>
+      message.authorId == state.currentUserId &&
+      !message.system &&
+      message.sendStatus == MessageSendStatus.sent &&
+      !state.participatedThreadIds.contains(message.channelId) &&
+      state.channels.any(
+        (channel) => channel.id == message.channelId && channel.isThread,
+      );
+
   void _upsertMessage(YapinMessage message) {
     final current =
         state.messagesByChannel[message.channelId] ?? const <YapinMessage>[];
@@ -4888,7 +4922,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final nextMap = Map<String, List<YapinMessage>>.from(
       state.messagesByChannel,
     )..[message.channelId] = updated;
-    state = state.copyWith(messagesByChannel: nextMap);
+    state = state.copyWith(
+      messagesByChannel: nextMap,
+      participatedThreadIds: _isOwnThreadMessage(message)
+          ? {...state.participatedThreadIds, message.channelId}
+          : null,
+    );
   }
 
   void _removeMessage(String messageId, String channelId) {

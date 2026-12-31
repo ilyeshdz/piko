@@ -91,6 +91,7 @@ class YapinChannel {
     this.locked = false,
     this.parentId,
     this.starterMessageId,
+    this.threadCreatorId,
     this.threadCreatedAt,
     this.threadReplyCount,
     this.closedAt,
@@ -123,6 +124,7 @@ class YapinChannel {
   final bool locked;
   final String? parentId;
   final String? starterMessageId;
+  final String? threadCreatorId;
   final DateTime? threadCreatedAt;
   final int? threadReplyCount;
   final DateTime? closedAt;
@@ -217,6 +219,7 @@ class YapinChannel {
       locked: locked ?? this.locked,
       parentId: parentId,
       starterMessageId: starterMessageId,
+      threadCreatorId: threadCreatorId,
       threadCreatedAt: threadCreatedAt,
       threadReplyCount: threadReplyCount,
       forumTags: forumTags,
@@ -305,6 +308,9 @@ class YapinChannel {
           : null,
       locked: json['locked'] == true,
       starterMessageId: json['starter_message_id'] as String?,
+      threadCreatorId: json['kind'] == 'thread'
+          ? json['created_by'] as String?
+          : null,
       threadCreatedAt: json['kind'] == 'thread'
           ? DateTime.tryParse('${json['created_at']}')
           : null,

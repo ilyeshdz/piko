@@ -59,6 +59,7 @@ class WorkspaceState {
     this.commandsByServer = const <String, List<YapinCommand>>{},
     this.activeServerId,
     this.activeChannelId,
+    this.participatedThreadIds = const <String>{},
     this.messagesByChannel = const <String, List<YapinMessage>>{},
     this.reactionsByMessage = const <String, List<YapinReaction>>{},
     this.ephemeralRepliesByMessage =
@@ -144,6 +145,7 @@ class WorkspaceState {
   final String? activeChannelId;
 
   final Map<String, List<YapinMessage>> messagesByChannel;
+  final Set<String> participatedThreadIds;
   final Map<String, List<YapinReaction>> reactionsByMessage;
   final Map<String, List<YapinInteractionReply>> ephemeralRepliesByMessage;
   final Map<String, YapinPoll> pollsByMessageId;
@@ -355,6 +357,13 @@ class WorkspaceState {
       parentChannel: _parentChannelFor(channel),
     );
   }
+
+  bool shouldShowThread(YapinChannel thread) =>
+      thread.isThread &&
+      currentUserId.isNotEmpty &&
+      (thread.threadCreatorId == currentUserId ||
+          participatedThreadIds.contains(thread.id)) &&
+      canViewChannel(thread);
 
   bool canViewChannel(YapinChannel channel) {
     if (channel.isDm) return true;
@@ -673,6 +682,7 @@ class WorkspaceState {
     Object? activeServerId = _sentinel,
     Object? activeChannelId = _sentinel,
     Map<String, List<YapinMessage>>? messagesByChannel,
+    Set<String>? participatedThreadIds,
     Map<String, List<YapinReaction>>? reactionsByMessage,
     Map<String, List<YapinInteractionReply>>? ephemeralRepliesByMessage,
     Map<String, YapinPoll>? pollsByMessageId,
@@ -736,6 +746,8 @@ class WorkspaceState {
           ? this.activeChannelId
           : activeChannelId as String?,
       messagesByChannel: messagesByChannel ?? this.messagesByChannel,
+      participatedThreadIds:
+          participatedThreadIds ?? this.participatedThreadIds,
       reactionsByMessage: reactionsByMessage ?? this.reactionsByMessage,
       ephemeralRepliesByMessage:
           ephemeralRepliesByMessage ?? this.ephemeralRepliesByMessage,

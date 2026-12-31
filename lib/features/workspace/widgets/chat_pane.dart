@@ -1523,15 +1523,16 @@ class _ChatPaneState extends State<ChatPane> {
     final allMessages = state.activeMessages;
     final messages = state.filteredActiveMessages;
     final threadsByStarter = <String, List<YapinChannel>>{};
+    final threadedMessageIds = <String>{};
     final standaloneThreads = <YapinChannel>[];
     if (channel?.kind == 'text') {
       for (final thread in state.channels) {
-        if (!thread.isThread ||
-            thread.parentId != channel!.id ||
-            !state.canViewChannel(thread)) {
-          continue;
-        }
+        if (!thread.isThread || thread.parentId != channel!.id) continue;
         final starter = thread.starterMessageId;
+        if (starter != null && starter.isNotEmpty) {
+          threadedMessageIds.add(starter);
+        }
+        if (!state.shouldShowThread(thread)) continue;
         if (starter != null && starter.isNotEmpty) {
           threadsByStarter.putIfAbsent(starter, () => []).add(thread);
         } else if (thread.threadCreatedAt != null &&
@@ -1843,8 +1844,8 @@ class _ChatPaneState extends State<ChatPane> {
                                             onCreateThread:
                                                 widget.onCreateThread != null &&
                                                     _canStartThreadInActiveChannel &&
-                                                    !threadsByStarter
-                                                        .containsKey(message.id)
+                                                    !threadedMessageIds
+                                                        .contains(message.id)
                                                 ? () => _openCreateThreadDialog(
                                                     message,
                                                   )
@@ -2671,6 +2672,12 @@ class _QuickReactionButtonState extends State<_QuickReactionButton> {
   }
 }
 
+const _messageHorizontalInset = 16.0;
+const _messageAvatarColumnWidth = 36.0;
+const _messageAvatarGap = 12.0;
+const _messageTextInset =
+    _messageHorizontalInset + _messageAvatarColumnWidth + _messageAvatarGap;
+
 class _HistoryThreadEntry extends StatelessWidget {
   const _HistoryThreadEntry({
     required this.thread,
@@ -2685,34 +2692,159 @@ class _HistoryThreadEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final title = thread.name ?? 'Thread';
+    final startedAt = thread.threadCreatedAt;
     final count = thread.threadReplyCount;
-    final detail = count == null
-        ? null
-        : count == 1
-        ? '1 reply'
-        : '$count replies';
+    final detail = switch (count) {
+      null => 'Open discussion',
+      0 => 'No replies yet',
+      1 => '1 reply',
+      _ => '$count replies',
+    };
+    const cardPadding = 8.0;
+    const branchStart = _messageHorizontalInset + _messageAvatarColumnWidth / 2;
+    const cardStart = _messageTextInset - cardPadding;
+    final radius = BorderRadius.circular(PikoRadii.md);
+
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(standalone ? 18 : 54, 4, 16, 5),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Material(
-          color: colors.surfaceElevated,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PikoRadii.md),
-            side: BorderSide(color: colors.border),
+      padding: EdgeInsets.only(top: standalone ? 12 : 0, bottom: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (standalone)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                _messageHorizontalInset,
+                0,
+                _messageHorizontalInset,
+                0,
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: _messageAvatarColumnWidth,
+                    child: Icon(
+                      LucideIcons.messagesSquare,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: _messageAvatarGap),
+                  Expanded(
+                    child: Text(
+                      startedAt == null
+                          ? 'Thread started'
+                          : 'Thread started · ${formatMessageTimestamp(startedAt)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: colors.textMuted, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Stack(
+            children: [
+              PositionedDirectional(
+                start: branchStart,
+                top: 0,
+                child: ExcludeSemantics(
+                  child: Container(
+                    width: cardStart - branchStart,
+                    height: 23,
+                    decoration: BoxDecoration(
+                      border: BorderDirectional(
+                        start: BorderSide(color: colors.borderStrong),
+                        bottom: BorderSide(color: colors.borderStrong),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  cardStart,
+                  4,
+                  _messageHorizontalInset,
+                  0,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    child: SelectionContainer.disabled(
+                      child: Semantics(
+                        button: true,
+                        label: 'Open thread: $title',
+                        child: Material(
+                          color: colors.surfaceElevated,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: radius,
+                            side: BorderSide(color: colors.border),
+                          ),
+                          child: InkWell(
+                            borderRadius: radius,
+                            mouseCursor: SystemMouseCursors.click,
+                            onTap: onOpen,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: cardPadding,
+                                vertical: 6,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: colors.textPrimary,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          detail,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: colors.textMuted,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Icon(
+                                    Directionality.of(context) ==
+                                            TextDirection.rtl
+                                        ? LucideIcons.chevronLeft
+                                        : LucideIcons.chevronRight,
+                                    size: 15,
+                                    color: colors.link,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          child: PikoButton(
-            label: [
-              if (standalone) 'Thread started',
-              thread.name ?? 'Thread',
-              ?detail,
-            ].join(' · '),
-            icon: LucideIcons.messagesSquare,
-            size: PikoButtonSize.sm,
-            variant: PikoButtonVariant.ghost,
-            onPressed: onOpen,
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -2990,13 +3122,13 @@ class _MessageRowState extends State<_MessageRow> {
             AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               padding: EdgeInsets.fromLTRB(
-                16,
+                _messageHorizontalInset,
                 widget.grouped
                     ? (widget.compact ? 1 : 2)
                     : (widget.compact
                           ? math.max(0, widget.groupSpacing - 4)
                           : widget.groupSpacing),
-                16,
+                _messageHorizontalInset,
                 widget.compact ? 1 : 2,
               ),
               color: widget.isHighlighted
@@ -3017,7 +3149,7 @@ class _MessageRowState extends State<_MessageRow> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       SizedBox(
-                        width: 36,
+                        width: _messageAvatarColumnWidth,
                         child: widget.grouped
                             ? const SizedBox.shrink()
                             : GestureDetector(
@@ -3038,7 +3170,7 @@ class _MessageRowState extends State<_MessageRow> {
                                 ),
                               ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: _messageAvatarGap),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

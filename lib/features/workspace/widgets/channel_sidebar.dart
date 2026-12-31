@@ -1725,7 +1725,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
       if (!channel.isThread ||
           parent == null ||
           channel.serverId != serverId ||
-          !widget.state.canViewChannel(channel) ||
+          !widget.state.shouldShowThread(channel) ||
           (widget.hideMutedChannels &&
               widget.state.mutedChannelIds.contains(channel.id))) {
         continue;
@@ -1788,6 +1788,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         itemBuilder: (context, index) {
           final (cat, ch, collapsed) = entries[index];
           if (ch != null) {
+            final children = threads[ch.id] ?? const <YapinChannel>[];
             return KeyedSubtree(
               key: ValueKey<String>('channel-${ch.id}'),
               child: Column(
@@ -1798,10 +1799,33 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                     enabled: canManageChannels,
                     child: _serverChannelRow(ch),
                   ),
-                  for (final thread in threads[ch.id] ?? const <YapinChannel>[])
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 22),
-                      child: _serverChannelRow(thread),
+                  for (var index = 0; index < children.length; index++)
+                    Stack(
+                      alignment: AlignmentDirectional.centerStart,
+                      children: [
+                        PositionedDirectional(
+                          start: 16,
+                          top: 0,
+                          bottom: index == children.length - 1 ? null : 0,
+                          child: Container(
+                            width: 1,
+                            height: index == children.length - 1 ? 14 : null,
+                            color: colors.borderStrong,
+                          ),
+                        ),
+                        PositionedDirectional(
+                          start: 16,
+                          child: Container(
+                            width: 15,
+                            height: 1,
+                            color: colors.borderStrong,
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 32),
+                          child: _serverChannelRow(children[index]),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -2098,14 +2122,16 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
       unreadCount: unread,
       isVoice: channel.isVoice,
       muted: widget.state.mutedChannelIds.contains(channel.id),
-      leading: PikoChannelIcon(
-        channel: channel,
-        isRules: isRules,
-        size: 17,
-        color: selected
-            ? colors.textPrimary
-            : (unread > 0 ? colors.textSecondary : colors.textMuted),
-      ),
+      leading: channel.isThread
+          ? null
+          : PikoChannelIcon(
+              channel: channel,
+              isRules: isRules,
+              size: 17,
+              color: selected
+                  ? colors.textPrimary
+                  : (unread > 0 ? colors.textSecondary : colors.textMuted),
+            ),
       onTap: () => widget.onSelectChannel(channel.id),
       onSettings: _canEditChannel(channel)
           ? () => openEditChannel(context, channel)
@@ -2339,7 +2365,7 @@ class _ChannelRow extends StatefulWidget {
   final bool muted;
   final bool isDmRow;
   final Map<String, YapinEmoji> emojisById;
-  final Widget leading;
+  final Widget? leading;
   final VoidCallback onTap;
   final GestureTapUpCallback? onSecondaryTapUp;
   final VoidCallback? onSettings;
@@ -2365,7 +2391,11 @@ class _ChannelRowState extends State<_ChannelRow> {
         PikoCosmeticsScope.of(context).effectiveNameplates &&
         rawBanner.isNotEmpty &&
         rawBanner.toLowerCase() != 'none';
-    final minHeight = widget.isDmRow || widget.subtitle != null ? 42.0 : 32.0;
+    final minHeight = widget.isDmRow || widget.subtitle != null
+        ? 42.0
+        : widget.leading == null
+        ? 26.0
+        : 32.0;
 
     final rowBody = Container(
       constraints: BoxConstraints(minHeight: minHeight),
@@ -2383,8 +2413,10 @@ class _ChannelRowState extends State<_ChannelRow> {
             ),
       child: Row(
         children: <Widget>[
-          widget.leading,
-          const SizedBox(width: 8),
+          if (widget.leading case final leading?) ...[
+            leading,
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,

@@ -245,6 +245,7 @@ abstract class WorkspaceRepository {
     bool? suggestions,
   });
   Future<void> deleteServerChannel(String channelId);
+  Future<Set<String>> fetchParticipatedThreadIds(Iterable<String> threadIds);
   Future<List<YapinForumPost>> fetchChannelThreads(String channelId);
   Future<List<YapinForumPost>> fetchForumPosts(
     String forumId, {
@@ -1616,6 +1617,39 @@ class LiveYapinRepository implements WorkspaceRepository {
       'channels',
       queryParameters: <String, dynamic>{'id': 'eq.$channelId'},
     );
+  }
+
+  @override
+  Future<Set<String>> fetchParticipatedThreadIds(
+    Iterable<String> threadIds,
+  ) async {
+    final remaining = threadIds.toSet();
+    final participated = <String>{};
+    while (remaining.isNotEmpty) {
+      final batch = remaining.take(50).toList();
+      final raw = await httpClient.restGet(
+        'messages',
+        queryParameters: {
+          'select': 'channel_id',
+          'author_id': 'eq.$currentUserId',
+          'system': 'not.is.true',
+          'channel_id': 'in.(${batch.join(',')})',
+          'limit': '50',
+        },
+      );
+      if (raw is! List) break;
+      final found = raw
+          .whereType<Map>()
+          .map((row) => row['channel_id'])
+          .whereType<String>()
+          .where(batch.contains)
+          .toSet();
+      participated.addAll(found);
+      // A full page may contain many messages from one thread. Remove the
+      // confirmed threads before asking for the others.
+      remaining.removeAll(raw.length < 50 || found.isEmpty ? batch : found);
+    }
+    return participated;
   }
 
   @override
@@ -5119,6 +5153,18 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   final _demoThreadTags = <String, List<String>>{};
 
   @override
+  Future<Set<String>> fetchParticipatedThreadIds(
+    Iterable<String> threadIds,
+  ) async => {
+    for (final id in threadIds)
+      if (_messages[id]?.any(
+            (message) => message.authorId == currentUserId && !message.system,
+          ) ??
+          false)
+        id,
+  };
+
+  @override
   Future<List<YapinForumPost>> fetchChannelThreads(String channelId) =>
       fetchForumPosts(
         channelId,
@@ -5204,6 +5250,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           serverId: parent.serverId,
           parentId: parent.id,
           starterMessageId: starterMessageId,
+          threadCreatorId: currentUserId,
           threadCreatedAt: message.createdAt,
           lastMessageAt: message.createdAt,
         ),

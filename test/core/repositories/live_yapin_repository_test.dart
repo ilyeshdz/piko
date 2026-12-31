@@ -1274,4 +1274,47 @@ void main() {
       'p_limit': 25,
     });
   });
+  test(
+    'thread participation finds older replies without downloading messages',
+    () async {
+      final adapter = _FakeAdapter(
+        (options) async => _jsonBody(
+          options.uri.queryParameters['channel_id']?.contains('busy-thread') ==
+                  true
+              ? List.generate(50, (_) => {'channel_id': 'busy-thread'})
+              : [
+                  {'channel_id': 'older-reply'},
+                ],
+        ),
+      );
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: Dio(BaseOptions(validateStatus: (_) => true))
+            ..httpClientAdapter = adapter,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'me',
+      );
+      addTearDown(repo.dispose);
+
+      final threads = await repo.fetchParticipatedThreadIds([
+        'busy-thread',
+        'older-reply',
+        'unjoined',
+      ]);
+      expect(threads, {'busy-thread', 'older-reply'});
+      expect(adapter.requests, hasLength(2));
+      expect(adapter.requests.last.uri.path, '/rest/v1/messages');
+      expect(adapter.requests.last.uri.queryParameters, {
+        'select': 'channel_id',
+        'author_id': 'eq.me',
+        'system': 'not.is.true',
+        'channel_id': 'in.(older-reply,unjoined)',
+        'limit': '50',
+      });
+    },
+  );
 }
