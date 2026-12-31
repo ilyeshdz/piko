@@ -16,12 +16,11 @@ import 'server_onboarding_panel.dart';
 import 'server_discovery_settings_panel.dart';
 import 'server_profile_panel.dart';
 import 'server_automod_panel.dart';
-import 'server_channels_panel.dart';
 import 'server_lobby_panel.dart';
+import 'server_assets_panel.dart';
 
 enum ServerSettingsTab {
   overview('Overview', LucideIcons.slidersHorizontal),
-  channels('Channels', LucideIcons.hash),
   lobby('Lobby', LucideIcons.panelTop),
   discovery('Discovery', LucideIcons.compass),
   onboarding('Onboarding', LucideIcons.listChecks),
@@ -31,6 +30,7 @@ enum ServerSettingsTab {
   bans('Bans & Timeouts', LucideIcons.gavel),
   auditLog('Audit Log', LucideIcons.history),
   automod('AutoMod', LucideIcons.shieldAlert),
+  assets('Emoji & stickers', LucideIcons.smilePlus),
   trash('Trash', LucideIcons.trash2),
   bots('Server tools', LucideIcons.bot);
 
@@ -38,6 +38,31 @@ enum ServerSettingsTab {
   final String label;
   final IconData icon;
 }
+
+const Map<String, List<ServerSettingsTab>> _serverSettingsGroups =
+    <String, List<ServerSettingsTab>>{
+      'Server': <ServerSettingsTab>[
+        ServerSettingsTab.overview,
+        ServerSettingsTab.lobby,
+        ServerSettingsTab.discovery,
+        ServerSettingsTab.onboarding,
+      ],
+      'Moderation': <ServerSettingsTab>[
+        ServerSettingsTab.automod,
+        ServerSettingsTab.bans,
+      ],
+      'Customization': <ServerSettingsTab>[ServerSettingsTab.assets],
+      'People': <ServerSettingsTab>[
+        ServerSettingsTab.roles,
+        ServerSettingsTab.members,
+        ServerSettingsTab.invites,
+      ],
+      'Activity & tools': <ServerSettingsTab>[
+        ServerSettingsTab.auditLog,
+        ServerSettingsTab.trash,
+        ServerSettingsTab.bots,
+      ],
+    };
 
 const List<String> _roleColorSwatches = <String>[
   '#4E5CF6',
@@ -163,9 +188,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
 
     return <ServerSettingsTab>[
       if (canManageServer) ServerSettingsTab.overview,
-      if (canManageServer) ServerSettingsTab.channels,
       if (canManageServer) ServerSettingsTab.lobby,
       if (canManageServer) ServerSettingsTab.automod,
+      if (canManageServer) ServerSettingsTab.assets,
       if (canManageServer) ServerSettingsTab.trash,
       if (canManageServer) ServerSettingsTab.discovery,
       if (canManageServer &&
@@ -257,13 +282,13 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           );
         }
       case ServerSettingsTab.overview:
-      case ServerSettingsTab.channels:
       case ServerSettingsTab.lobby:
       case ServerSettingsTab.discovery:
       case ServerSettingsTab.onboarding:
       case ServerSettingsTab.roles:
       case ServerSettingsTab.members:
       case ServerSettingsTab.automod:
+      case ServerSettingsTab.assets:
         break;
     }
   }
@@ -598,10 +623,20 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         state.servers.where((s) => s.id == widget.server.id).firstOrNull ??
         widget.server;
     final allowedTabs = _allowedTabs(state);
-    final visibleTabs = allowedTabs.where((tab) {
-      if (_navQuery.isEmpty) return true;
-      return tab.label.toLowerCase().contains(_navQuery);
-    }).toList();
+    final visibleGroups = _serverSettingsGroups.entries
+        .map(
+          (entry) => MapEntry(
+            entry.key,
+            entry.value.where((tab) {
+              if (!allowedTabs.contains(tab)) return false;
+              if (_navQuery.isEmpty) return true;
+              return tab.label.toLowerCase().contains(_navQuery) ||
+                  entry.key.toLowerCase().contains(_navQuery);
+            }).toList(),
+          ),
+        )
+        .where((entry) => entry.value.isNotEmpty)
+        .toList();
     final currentTab =
         _activeTab ??
         (allowedTabs.isNotEmpty
@@ -657,12 +692,26 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                       vertical: 4,
                     ),
                     children: <Widget>[
-                      for (final tab in visibleTabs)
-                        _SidebarTabTile(
-                          tab: tab,
-                          selected: currentTab == tab,
-                          onTap: () => _selectTab(tab),
+                      for (final group in visibleGroups) ...<Widget>[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(9, 14, 8, 6),
+                          child: Text(
+                            group.key.toUpperCase(),
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: .6,
+                            ),
+                          ),
                         ),
+                        for (final tab in group.value)
+                          _SidebarTabTile(
+                            tab: tab,
+                            selected: currentTab == tab,
+                            onTap: () => _selectTab(tab),
+                          ),
+                      ],
                     ],
                   ),
                 ),
@@ -719,8 +768,6 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                 child: switch (currentTab) {
                                   ServerSettingsTab.overview =>
                                     ServerProfilePanel(serverId: server.id),
-                                  ServerSettingsTab.channels =>
-                                    ServerChannelsPanel(serverId: server.id),
                                   ServerSettingsTab.lobby => ServerLobbyPanel(
                                     serverId: server.id,
                                   ),
@@ -752,6 +799,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                   ),
                                   ServerSettingsTab.automod =>
                                     ServerAutoModPanel(serverId: server.id),
+                                  ServerSettingsTab.assets => ServerAssetsPanel(
+                                    serverId: server.id,
+                                  ),
                                   ServerSettingsTab.trash => _buildTrash(
                                     colors,
                                   ),

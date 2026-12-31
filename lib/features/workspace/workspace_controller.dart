@@ -3147,6 +3147,117 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<List<YapinEmoji>> fetchServerEmojis(String serverId) async =>
+      _repo?.fetchServerEmojis(serverId) ?? const <YapinEmoji>[];
+
+  Future<List<YapinSticker>> fetchServerStickers(String serverId) async =>
+      (await _repo?.fetchStickers() ?? const <YapinSticker>[])
+          .where((item) => item.serverId == serverId)
+          .toList();
+
+  Future<YapinEmoji> uploadServerEmoji(
+    String serverId,
+    String name,
+    PickedLocalFile file,
+  ) async {
+    final repo = _repo;
+    if (repo == null) throw StateError('You are not connected to a workspace.');
+    final path = await repo.uploadMediaAsset(
+      bucket: 'emojis',
+      localPath: file.path,
+      name: file.name,
+      mime: file.mime,
+    );
+    if (!ref.mounted) throw StateError('Workspace closed during upload.');
+    final emoji = await repo.createServerEmoji(
+      serverId,
+      name: name,
+      path: path,
+      animated:
+          file.mime == 'image/gif' || file.name.toLowerCase().endsWith('.gif'),
+    );
+    if (!ref.mounted) throw StateError('Workspace closed during upload.');
+    final emojis = Map<String, YapinEmoji>.from(state.emojisById)
+      ..[emoji.id] = emoji;
+    state = state.copyWith(emojisById: emojis);
+    return emoji;
+  }
+
+  Future<YapinSticker> uploadServerSticker(
+    String serverId,
+    String name,
+    PickedLocalFile file,
+  ) async {
+    final repo = _repo;
+    if (repo == null) throw StateError('You are not connected to a workspace.');
+    final path = await repo.uploadMediaAsset(
+      bucket: 'stickers',
+      localPath: file.path,
+      name: file.name,
+      mime: file.mime,
+    );
+    if (!ref.mounted) throw StateError('Workspace closed during upload.');
+    final sticker = await repo.createServerSticker(
+      serverId,
+      name: name,
+      path: path,
+      animated:
+          file.mime == 'image/gif' || file.name.toLowerCase().endsWith('.gif'),
+    );
+    if (!ref.mounted) throw StateError('Workspace closed during upload.');
+    final stickers = Map<String, YapinSticker>.from(state.stickersById)
+      ..[sticker.id] = sticker;
+    state = state.copyWith(stickersById: stickers);
+    return sticker;
+  }
+
+  Future<void> renameServerEmoji(String id, String name) async {
+    await _repo?.renameServerEmoji(id, name);
+    if (!ref.mounted) return;
+    final old = state.emojisById[id];
+    if (old == null) return;
+    final emojis = Map<String, YapinEmoji>.from(state.emojisById)
+      ..[id] = YapinEmoji(
+        id: old.id,
+        name: name,
+        path: old.path,
+        animated: old.animated,
+        serverId: old.serverId,
+      );
+    state = state.copyWith(emojisById: emojis);
+  }
+
+  Future<void> deleteServerEmoji(String id) async {
+    await _repo?.deleteServerEmoji(id);
+    if (!ref.mounted) return;
+    final emojis = Map<String, YapinEmoji>.from(state.emojisById)..remove(id);
+    state = state.copyWith(emojisById: emojis);
+  }
+
+  Future<void> renameServerSticker(String id, String name) async {
+    await _repo?.renameServerSticker(id, name);
+    if (!ref.mounted) return;
+    final old = state.stickersById[id];
+    if (old == null) return;
+    final stickers = Map<String, YapinSticker>.from(state.stickersById)
+      ..[id] = YapinSticker(
+        id: old.id,
+        name: name,
+        path: old.path,
+        animated: old.animated,
+        serverId: old.serverId,
+      );
+    state = state.copyWith(stickersById: stickers);
+  }
+
+  Future<void> deleteServerSticker(String id) async {
+    await _repo?.deleteServerSticker(id);
+    if (!ref.mounted) return;
+    final stickers = Map<String, YapinSticker>.from(state.stickersById)
+      ..remove(id);
+    state = state.copyWith(stickersById: stickers);
+  }
+
   Future<List<YapinGif>> searchComposerGifs(String query) async {
     final repo = _repo;
     if (repo == null) return const <YapinGif>[];

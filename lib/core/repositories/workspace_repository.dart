@@ -252,6 +252,23 @@ abstract class WorkspaceRepository {
   Future<void> setVanityInvite(String serverId, String code);
   Future<void> deleteServerInvite(String code);
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids);
+  Future<List<YapinEmoji>> fetchServerEmojis(String serverId);
+  Future<YapinEmoji> createServerEmoji(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  });
+  Future<void> renameServerEmoji(String emojiId, String name);
+  Future<void> deleteServerEmoji(String emojiId);
+  Future<YapinSticker> createServerSticker(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  });
+  Future<void> renameServerSticker(String stickerId, String name);
+  Future<void> deleteServerSticker(String stickerId);
   Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds});
   Future<List<YapinGif>> searchGifs(String query);
   Future<YapinInviteCard?> fetchInviteCard(String code);
@@ -1688,6 +1705,103 @@ class LiveYapinRepository implements WorkspaceRepository {
     }
     return out;
   }
+
+  @override
+  Future<List<YapinEmoji>> fetchServerEmojis(String serverId) async {
+    final raw = await httpClient.restGet(
+      'emojis',
+      queryParameters: <String, dynamic>{
+        'select': 'id,name,path,animated,server_id',
+        'server_id': 'eq.$serverId',
+        'order': 'name.asc',
+        'limit': '500',
+      },
+    );
+    if (raw is! List) return const <YapinEmoji>[];
+    return raw
+        .whereType<Map>()
+        .map((row) => YapinEmoji.fromJson(Map<String, dynamic>.from(row)))
+        .toList();
+  }
+
+  @override
+  Future<YapinEmoji> createServerEmoji(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  }) async {
+    final raw = await httpClient.restPost(
+      'emojis',
+      body: <String, dynamic>{
+        'server_id': serverId,
+        'name': name.trim(),
+        'path': path,
+        'animated': animated,
+      },
+      headers: const <String, String>{'Prefer': 'return=representation'},
+    );
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      return YapinEmoji.fromJson(Map<String, dynamic>.from(raw.first as Map));
+    }
+    if (raw is Map) return YapinEmoji.fromJson(Map<String, dynamic>.from(raw));
+    throw const YapinApiException('Unexpected create emoji response.');
+  }
+
+  @override
+  Future<void> renameServerEmoji(String emojiId, String name) async =>
+      httpClient.restPatch(
+        'emojis',
+        queryParameters: <String, dynamic>{'id': 'eq.$emojiId'},
+        body: <String, dynamic>{'name': name.trim()},
+      );
+
+  @override
+  Future<void> deleteServerEmoji(String emojiId) async => httpClient.restDelete(
+    'emojis',
+    queryParameters: <String, dynamic>{'id': 'eq.$emojiId'},
+  );
+
+  @override
+  Future<YapinSticker> createServerSticker(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  }) async {
+    final raw = await httpClient.restPost(
+      'stickers',
+      body: <String, dynamic>{
+        'server_id': serverId,
+        'name': name.trim(),
+        'path': path,
+        'animated': animated,
+      },
+      headers: const <String, String>{'Prefer': 'return=representation'},
+    );
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      return YapinSticker.fromJson(Map<String, dynamic>.from(raw.first as Map));
+    }
+    if (raw is Map) {
+      return YapinSticker.fromJson(Map<String, dynamic>.from(raw));
+    }
+    throw const YapinApiException('Unexpected create sticker response.');
+  }
+
+  @override
+  Future<void> renameServerSticker(String stickerId, String name) async =>
+      httpClient.restPatch(
+        'stickers',
+        queryParameters: <String, dynamic>{'id': 'eq.$stickerId'},
+        body: <String, dynamic>{'name': name.trim()},
+      );
+
+  @override
+  Future<void> deleteServerSticker(String stickerId) async =>
+      httpClient.restDelete(
+        'stickers',
+        queryParameters: <String, dynamic>{'id': 'eq.$stickerId'},
+      );
 
   @override
   Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds}) async {
@@ -4964,6 +5078,50 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   @override
   Future<List<YapinEmoji>> fetchEmojisByIds(List<String> ids) async =>
       const <YapinEmoji>[];
+
+  @override
+  Future<List<YapinEmoji>> fetchServerEmojis(String serverId) async =>
+      const <YapinEmoji>[];
+
+  @override
+  Future<YapinEmoji> createServerEmoji(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  }) async => YapinEmoji(
+    id: _uuid.v4(),
+    name: name,
+    path: path,
+    animated: animated,
+    serverId: serverId,
+  );
+
+  @override
+  Future<void> renameServerEmoji(String emojiId, String name) async {}
+
+  @override
+  Future<void> deleteServerEmoji(String emojiId) async {}
+
+  @override
+  Future<YapinSticker> createServerSticker(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  }) async => YapinSticker(
+    id: _uuid.v4(),
+    name: name,
+    path: path,
+    animated: animated,
+    serverId: serverId,
+  );
+
+  @override
+  Future<void> renameServerSticker(String stickerId, String name) async {}
+
+  @override
+  Future<void> deleteServerSticker(String stickerId) async {}
 
   @override
   Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds}) async =>

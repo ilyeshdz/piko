@@ -157,27 +157,42 @@ class _ServerLobbyPanelState extends ConsumerState<ServerLobbyPanel> {
           trailing: PikoSwitch(value: _enabled, onChanged: _toggle),
         ),
         const SizedBox(height: 18),
-        PikoSettingsField(
-          label: 'About',
-          description: '${_about.text.length}/2000 characters',
-          child: PikoInput(
-            controller: _about,
-            minLines: 3,
-            maxLines: 8,
-            maxLength: 2000,
-            hintText: 'Welcome people to your community…',
-            onChanged: (_) => setState(() {}),
-          ),
-        ),
-        const SizedBox(height: 16),
-        PikoSettingsField(
-          label: 'FAQ',
-          description: 'Up to 10 entries. Put each question and answer on one line as Question | Answer.',
-          child: PikoInput(
-            controller: _faq,
-            minLines: 3,
-            maxLines: 8,
-            hintText: 'Where do I start? | Read the welcome channel.',
+        PikoSettingsSection(
+          title: 'About your lobby',
+          description: 'Introduce your community. Markdown is supported; use up to 2,000 characters.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              PikoInput(
+                controller: _about,
+                minLines: 5,
+                maxLines: 10,
+                maxLength: 2000,
+                hintText: 'Welcome people to your community…',
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Frequently asked questions',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                'Add up to 10 question and answer pairs, one per line, separated by |.',
+                style: TextStyle(color: colors.textMuted, fontSize: 12),
+              ),
+              const SizedBox(height: 9),
+              PikoInput(
+                controller: _faq,
+                minLines: 5,
+                maxLines: 10,
+                hintText: 'Where do I start? | Read the welcome channel.',
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
@@ -220,6 +235,7 @@ class _ServerLobbyPanelState extends ConsumerState<ServerLobbyPanel> {
             onChanged: (value) => setState(() => _showStaff = value),
           ),
         ),
+        const SizedBox(height: 18),
         const SizedBox(height: 18),
         Align(
           alignment: Alignment.centerRight,

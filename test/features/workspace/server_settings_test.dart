@@ -207,7 +207,6 @@ void main() {
       expect(find.text('Members'), findsOneWidget);
       expect(find.text('Invites'), findsOneWidget);
       expect(find.text('Bans & Timeouts'), findsOneWidget);
-      expect(find.text('Audit Log'), findsOneWidget);
 
       await tester.tap(find.text('Roles'));
       await tester.pumpAndSettle();
@@ -219,6 +218,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Spammer'), findsOneWidget);
 
+      for (
+        var attempt = 0;
+        attempt < 4 && find.text('Audit Log').evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -420));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('Audit Log'));
       await tester.pumpAndSettle();
       expect(find.text('ROLE_UPDATE'), findsOneWidget);
@@ -725,4 +732,35 @@ void main() {
     expect(find.text('Member 199'), findsNothing);
     expect(find.textContaining('Member ').evaluate().length, lessThan(40));
   });
+
+  testWidgets(
+    'server assets page switches between emoji and sticker management',
+    (tester) async {
+      final stub = _StubWorkspaceController(makeState(ownerId: 'u-me'));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [workspaceControllerProvider.overrideWith(() => stub)],
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.oled),
+            home: const Scaffold(
+              body: ServerSettingsDialog(
+                server: ownerServer,
+                initialTab: ServerSettingsTab.assets,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add an emoji'), findsOneWidget);
+      await tester.tap(find.text('Stickers'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add a sticker'), findsOneWidget);
+      expect(
+        find.text('No stickers have been added to this server yet.'),
+        findsOneWidget,
+      );
+    },
+  );
 }

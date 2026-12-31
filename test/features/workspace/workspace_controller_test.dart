@@ -627,6 +627,44 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       const <YapinEmoji>[];
 
   @override
+  Future<List<YapinEmoji>> fetchServerEmojis(String serverId) async =>
+      const <YapinEmoji>[];
+  @override
+  Future<YapinEmoji> createServerEmoji(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  }) async => YapinEmoji(
+    id: 'e1',
+    name: name,
+    path: path,
+    serverId: serverId,
+    animated: animated,
+  );
+  @override
+  Future<void> renameServerEmoji(String emojiId, String name) async {}
+  @override
+  Future<void> deleteServerEmoji(String emojiId) async {}
+  @override
+  Future<YapinSticker> createServerSticker(
+    String serverId, {
+    required String name,
+    required String path,
+    required bool animated,
+  }) async => YapinSticker(
+    id: 'st1',
+    name: name,
+    path: path,
+    serverId: serverId,
+    animated: animated,
+  );
+  @override
+  Future<void> renameServerSticker(String stickerId, String name) async {}
+  @override
+  Future<void> deleteServerSticker(String stickerId) async {}
+
+  @override
   Future<List<YapinSticker>> fetchStickers({List<String>? stickerIds}) async =>
       const <YapinSticker>[];
 
