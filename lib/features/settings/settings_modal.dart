@@ -37,6 +37,7 @@ enum SettingsTab {
   profile('Profile', LucideIcons.userRound),
   account('Account', LucideIcons.shield),
   privacy('Privacy', LucideIcons.eye),
+  authorizedApps('Authorized Apps', LucideIcons.keyRound),
   appearance('Appearance', LucideIcons.brush),
   themes('Themes', LucideIcons.palette),
   chat('Chat', LucideIcons.messageCircle),
@@ -60,6 +61,55 @@ const List<String> _accentSwatches = <String>[
   '#14B8A6',
   '#EF4444',
 ];
+
+const List<String> _quietHourTimeZones = <String>[
+  'Africa/Cairo',
+  'Africa/Johannesburg',
+  'Africa/Lagos',
+  'America/Anchorage',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Mexico_City',
+  'America/New_York',
+  'America/Phoenix',
+  'America/Sao_Paulo',
+  'America/Toronto',
+  'America/Vancouver',
+  'Asia/Bangkok',
+  'Asia/Dubai',
+  'Asia/Hong_Kong',
+  'Asia/Jakarta',
+  'Asia/Kolkata',
+  'Asia/Seoul',
+  'Asia/Shanghai',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Australia/Brisbane',
+  'Australia/Melbourne',
+  'Australia/Perth',
+  'Australia/Sydney',
+  'Europe/Amsterdam',
+  'Europe/Berlin',
+  'Europe/London',
+  'Europe/Madrid',
+  'Europe/Moscow',
+  'Europe/Paris',
+  'Europe/Rome',
+  'Europe/Zurich',
+  'Pacific/Auckland',
+  'Pacific/Honolulu',
+  'UTC',
+];
+
+String _authorizedAppInitials(String name) {
+  final words = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty);
+  final initials = words.take(2).map((word) => word[0]).join();
+  return initials.isEmpty ? 'A' : initials.toUpperCase();
+}
 
 final List<String> _googleFontFamilies = GoogleFontsLite.fontsMap.keys.toList()
   ..sort(
@@ -470,9 +520,16 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     final profile = workspace.currentProfile;
     final query = _searchController.text.trim().toLowerCase();
 
-    final accountTabs = <SettingsTab>[SettingsTab.account, SettingsTab.privacy]
-        .where((t) => query.isEmpty || t.label.toLowerCase().contains(query))
-        .toList();
+    final accountTabs =
+        <SettingsTab>[
+              SettingsTab.account,
+              SettingsTab.privacy,
+              SettingsTab.authorizedApps,
+            ]
+            .where(
+              (t) => query.isEmpty || t.label.toLowerCase().contains(query),
+            )
+            .toList();
 
     final appTabs =
         <SettingsTab>[
@@ -755,6 +812,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.profile => _buildProfileTab(context, profile),
       SettingsTab.account => _buildAccountTab(context, profile),
       SettingsTab.privacy => _buildPrivacyTab(context),
+      SettingsTab.authorizedApps => _buildAuthorizedAppsTab(context),
       SettingsTab.themes => _buildThemesTab(context),
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
@@ -1084,10 +1142,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ],
         ),
         const SizedBox(height: 18),
-        const SizedBox(height: 20),
         _buildNotificationsTab(context),
-        const SizedBox(height: 18),
-        _buildAuthorizedAppsTab(context),
         const SizedBox(height: 20),
         PikoButton(
           label: 'Sign out',
@@ -1451,20 +1506,16 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     );
   }
 
-  String _notificationTimeLabel(int minute) {
-    final normalized = minute % (24 * 60);
-    final hour = normalized ~/ 60;
-    final rest = normalized % 60;
-    return '${hour.toString().padLeft(2, '0')}:${rest.toString().padLeft(2, '0')}';
-  }
-
   Widget _buildNotificationsTab(BuildContext context) {
     final state = ref.watch(notificationPreferencesControllerProvider);
     final controller = ref.read(
       notificationPreferencesControllerProvider.notifier,
     );
     final preferences = state.preferences;
-    final minuteChoices = List<int>.generate(48, (index) => index * 30);
+    final timeZones = <String>{
+      ..._quietHourTimeZones,
+      preferences.timeZone,
+    }.toList()..sort();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1490,44 +1541,50 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                     ),
                     PikoSettingTile(
                       title: 'From',
-                      trailing: PikoDropdown<int>(
-                        value: preferences.quietStartMinute,
-                        items: minuteChoices,
-                        labelBuilder: _notificationTimeLabel,
-                        onChanged: preferences.quietHoursEnabled
-                            ? (value) => controller.update(
-                                preferences.copyWith(quietStartMinute: value),
-                              )
-                            : null,
+                      trailing: PikoTimePicker(
+                        value: TimeOfDay(
+                          hour: preferences.quietStartMinute ~/ 60,
+                          minute: preferences.quietStartMinute % 60,
+                        ),
+                        onChanged: (time) => controller.update(
+                          preferences.copyWith(
+                            quietStartMinute: time.hour * 60 + time.minute,
+                          ),
+                        ),
                         enabled: preferences.quietHoursEnabled,
-                        width: 130,
                         semanticLabel: 'Quiet hours start time',
                       ),
                     ),
                     PikoSettingTile(
                       title: 'To',
-                      trailing: PikoDropdown<int>(
-                        value: preferences.quietEndMinute,
-                        items: minuteChoices,
-                        labelBuilder: _notificationTimeLabel,
-                        onChanged: preferences.quietHoursEnabled
-                            ? (value) => controller.update(
-                                preferences.copyWith(quietEndMinute: value),
-                              )
-                            : null,
+                      trailing: PikoTimePicker(
+                        value: TimeOfDay(
+                          hour: preferences.quietEndMinute ~/ 60,
+                          minute: preferences.quietEndMinute % 60,
+                        ),
+                        onChanged: (time) => controller.update(
+                          preferences.copyWith(
+                            quietEndMinute: time.hour * 60 + time.minute,
+                          ),
+                        ),
                         enabled: preferences.quietHoursEnabled,
-                        width: 130,
                         semanticLabel: 'Quiet hours end time',
                       ),
                     ),
                     PikoSettingTile(
                       title: 'Time zone',
                       description: 'Quiet hours use this time zone on your Yapin account.',
-                      trailing: Text(
-                        preferences.timeZone,
-                        style: TextStyle(
-                          color: context.pikoColors.textSecondary,
-                          fontSize: 12,
+                      trailing: PikoDropdown<String>(
+                        value: preferences.timeZone,
+                        items: timeZones,
+                        labelBuilder: (zone) => zone,
+                        searchable: true,
+                        searchLabel: 'Search time zones',
+                        searchHintText: 'City or region…',
+                        width: 250,
+                        semanticLabel: 'Quiet hours time zone',
+                        onChanged: (zone) => controller.update(
+                          preferences.copyWith(timeZone: zone),
                         ),
                       ),
                     ),
@@ -1624,6 +1681,14 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                           'Can access ${app.scopes.isEmpty ? 'nothing' : app.scopes.map((scope) => scope.replaceAll('_', ' ')).join(', ')}.',
                           'Added ${_authorizedAppDate(app.firstAt)} · last used ${_authorizedAppDate(app.lastAt)}.',
                         ].join('\n'),
+                        leading: PikoServerIcon(
+                          initials: _authorizedAppInitials(app.name),
+                          imageUrl: YapinMediaUrlBuilder.resolve(
+                            'icons',
+                            app.iconPath,
+                          ),
+                          size: 42,
+                        ),
                         trailing: PikoButton(
                           label: 'Remove',
                           size: PikoButtonSize.sm,

@@ -230,6 +230,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Profile preview'), findsOneWidget);
 
+      await tester.tap(find.text('Privacy').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Profile visibility'), findsWidgets);
+      expect(find.text('Hide me from leaderboards'), findsOneWidget);
+
+      await tester.tap(find.text('Account').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Quiet hours'), findsWidgets);
+      expect(find.text('Friends can reach me'), findsOneWidget);
+      expect(find.byType(PikoTimePicker), findsNWidgets(2));
+
+      await tester.tap(find.text('Authorized Apps').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Authorized apps'), findsWidgets);
+      expect(
+        find.text('No apps have access to your Yapin account.'),
+        findsOneWidget,
+      );
+
       // The settings tree is generated from the currently rendered sections.
       await tester.tap(find.text('Themes').first);
       await tester.pumpAndSettle();

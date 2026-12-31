@@ -35,6 +35,7 @@ export 'piko_styled_name.dart';
 export 'piko_switch.dart';
 export 'piko_toast.dart';
 export 'piko_tooltip.dart';
+export 'piko_time_picker.dart';
 export 'piko_unsaved_changes_bar.dart';
 export 'piko_window_chrome.dart';
 export 'tokens.dart';

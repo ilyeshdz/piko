@@ -18,6 +18,28 @@ Widget _wrap(Widget child, {PikoThemePreset preset = PikoThemePreset.oled}) {
 }
 
 void main() {
+  testWidgets('PikoTimePicker opens the themed 24-hour time dialog', (
+    tester,
+  ) async {
+    TimeOfDay? selected;
+    await tester.pumpWidget(
+      _wrap(
+        PikoTimePicker(
+          value: const TimeOfDay(hour: 22, minute: 30),
+          semanticLabel: 'Quiet hours start time',
+          onChanged: (value) => selected = value,
+        ),
+      ),
+    );
+
+    expect(find.text('22:30'), findsOneWidget);
+    await tester.tap(find.text('22:30'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    expect(find.text('Quiet hours start time'), findsOneWidget);
+    expect(selected, isNull);
+  });
+
   testWidgets('PikoRadioGroup matches the descriptive radio choice pattern', (
     tester,
   ) async {

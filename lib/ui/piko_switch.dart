@@ -108,6 +108,7 @@ class PikoSettingTile extends StatelessWidget {
     required this.title,
     this.description,
     required this.trailing,
+    this.leading,
     this.danger = false,
     this.compact = false,
   });
@@ -115,6 +116,7 @@ class PikoSettingTile extends StatelessWidget {
   final String title;
   final String? description;
   final Widget trailing;
+  final Widget? leading;
   final bool danger;
   final bool compact;
 
@@ -126,6 +128,7 @@ class PikoSettingTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
+          if (leading != null) ...<Widget>[leading!, const SizedBox(width: 12)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
