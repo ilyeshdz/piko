@@ -42,6 +42,12 @@ void main() {
         overrides: [workspaceRepositoryProvider.overrideWithValue(repository)],
       );
       addTearDown(container.dispose);
+      final subscription = container.listen(
+        privacySettingsControllerProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
 
       final controller = container.read(
         privacySettingsControllerProvider.notifier,
@@ -71,7 +77,7 @@ void main() {
   );
 
   test(
-    'saving never returns the privacy section to full-page loading',
+    'changes apply immediately and remain interactive while saves run',
     () async {
       final repository = _PrivacyRepository()
         ..saveCompleter = Completer<void>();
@@ -79,20 +85,55 @@ void main() {
         overrides: [workspaceRepositoryProvider.overrideWithValue(repository)],
       );
       addTearDown(container.dispose);
+      final subscription = container.listen(
+        privacySettingsControllerProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
 
       await Future<void>.delayed(Duration.zero);
-      final save = container
-          .read(privacySettingsControllerProvider.notifier)
-          .update(repository.settings.copyWith(readReceiptsEnabled: false));
-      final savingState = container.read(privacySettingsControllerProvider);
-      expect(savingState.loading, isFalse);
-      expect(savingState.saving, isTrue);
+      final controller = container.read(
+        privacySettingsControllerProvider.notifier,
+      );
+      final firstSave = controller.update(
+        repository.settings.copyWith(readReceiptsEnabled: false),
+      );
+      expect(
+        container
+            .read(privacySettingsControllerProvider)
+            .settings
+            .readReceiptsEnabled,
+        isFalse,
+      );
+      expect(
+        container.read(privacySettingsControllerProvider).loading,
+        isFalse,
+      );
+      final secondSave = controller.update(
+        container
+            .read(privacySettingsControllerProvider)
+            .settings
+            .copyWith(whoCanComment: YapinWhoCanComment.friends),
+      );
+      expect(
+        container
+            .read(privacySettingsControllerProvider)
+            .settings
+            .whoCanComment,
+        YapinWhoCanComment.friends,
+      );
+      expect(
+        container.read(privacySettingsControllerProvider).loading,
+        isFalse,
+      );
 
       repository.saveCompleter!.complete();
-      await save;
+      await Future.wait<void>(<Future<void>>[firstSave, secondSave]);
       final savedState = container.read(privacySettingsControllerProvider);
       expect(savedState.loading, isFalse);
-      expect(savedState.saving, isFalse);
+      expect(savedState.settings.readReceiptsEnabled, isFalse);
+      expect(savedState.settings.whoCanComment, YapinWhoCanComment.friends);
     },
   );
 
@@ -102,6 +143,12 @@ void main() {
       overrides: [workspaceRepositoryProvider.overrideWithValue(repository)],
     );
     addTearDown(container.dispose);
+    final subscription = container.listen(
+      privacySettingsControllerProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(subscription.close);
 
     final controller = container.read(
       privacySettingsControllerProvider.notifier,
@@ -115,6 +162,5 @@ void main() {
     expect(state.settings.readReceiptsEnabled, isTrue);
     expect(state.loading, isFalse);
     expect(state.error, contains('Could not save privacy settings'));
-    expect(state.saving, isFalse);
   });
 }

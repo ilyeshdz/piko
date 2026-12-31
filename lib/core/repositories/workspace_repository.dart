@@ -13,6 +13,8 @@ import '../models/message.dart';
 import '../models/media_picker.dart';
 import '../models/profile.dart';
 import '../models/yapin_privacy_settings.dart';
+import '../models/yapin_notification_preferences.dart';
+import '../models/yapin_authorized_app.dart';
 import '../models/server.dart';
 import '../models/server_event.dart';
 import '../models/server_onboarding.dart';
@@ -274,6 +276,12 @@ abstract class WorkspaceRepository {
     required YapinPrivacySettings previous,
     required YapinPrivacySettings settings,
   });
+  Future<YapinNotificationPreferences> fetchNotificationPreferences();
+  Future<void> updateNotificationPreferences({
+    required YapinNotificationPreferences preferences,
+  });
+  Future<List<YapinAuthorizedApp>> fetchAuthorizedApps();
+  Future<void> revokeAuthorizedApp(String appId);
   Future<String> uploadMediaAsset({
     required String bucket,
     required String localPath,
@@ -1993,6 +2001,17 @@ class LiveYapinRepository implements WorkspaceRepository {
           'limit': 1,
         },
       ),
+      httpClient.restGet(
+        'match_settings',
+        queryParameters: <String, dynamic>{
+          'select': 'suggest_me',
+          'user_id': 'eq.$currentUserId',
+          'limit': 1,
+        },
+      ),
+      httpClient.rpc('my_leaderboard_hidden'),
+      httpClient.rpc('my_owned_servers_hidden'),
+      httpClient.rpc('my_streak'),
     ]);
     final profileRaw = reads[0];
     final profile =
@@ -2005,6 +2024,19 @@ class LiveYapinRepository implements WorkspaceRepository {
         ? Map<String, dynamic>.from(commentRaw)
         : const <String, dynamic>{};
     final receiptRaw = reads[2];
+    final suggestionsRaw = reads[3];
+    final suggestions =
+        suggestionsRaw is List &&
+            suggestionsRaw.isNotEmpty &&
+            suggestionsRaw.first is Map
+        ? Map<String, dynamic>.from(suggestionsRaw.first as Map)
+        : const <String, dynamic>{};
+    final hiddenFromBoards = reads[4] == true;
+    final hiddenOwnedServers = reads[5] == true;
+    final streakRaw = reads[6];
+    final streak = streakRaw is Map
+        ? Map<String, dynamic>.from(streakRaw)
+        : const <String, dynamic>{};
     T enumValue<T extends Enum>(List<T> values, dynamic raw, T fallback) =>
         values.where((value) => value.name == raw).firstOrNull ?? fallback;
 
@@ -2040,6 +2072,10 @@ class LiveYapinRepository implements WorkspaceRepository {
       ),
       commentNotifications: comment['comment_notify'] != false,
       readReceiptsEnabled: !(receiptRaw is List && receiptRaw.isNotEmpty),
+      showInSuggestions: suggestions['suggest_me'] != false,
+      hideFromLeaderboards: hiddenFromBoards,
+      showOwnedServers: !hiddenOwnedServers,
+      showStreak: streak['hidden'] != true,
     );
   }
 
@@ -2073,6 +2109,12 @@ class LiveYapinRepository implements WorkspaceRepository {
     if (previous.commentNotifications != settings.commentNotifications) {
       profilePatch['comment_notify'] = settings.commentNotifications;
     }
+    if (previous.hideFromLeaderboards != settings.hideFromLeaderboards) {
+      profilePatch['leaderboard_hidden'] = settings.hideFromLeaderboards;
+    }
+    if (previous.showOwnedServers != settings.showOwnedServers) {
+      profilePatch['owned_servers_hidden'] = !settings.showOwnedServers;
+    }
     final writes = <Future<void>>[];
     if (profilePatch.isNotEmpty) {
       writes.add(
@@ -2105,7 +2147,90 @@ class LiveYapinRepository implements WorkspaceRepository {
               ),
       );
     }
+    if (previous.showInSuggestions != settings.showInSuggestions) {
+      writes.add(
+        httpClient.restPost(
+          'match_settings',
+          body: <String, dynamic>{
+            'user_id': currentUserId,
+            'suggest_me': settings.showInSuggestions,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          headers: const <String, String>{
+            'Prefer': 'resolution=merge-duplicates,return=minimal',
+          },
+        ),
+      );
+    }
+    if (previous.showStreak != settings.showStreak) {
+      writes.add(
+        httpClient.rpc(
+          'set_streak_hidden',
+          params: <String, dynamic>{'p_hidden': !settings.showStreak},
+        ),
+      );
+    }
     await Future.wait<void>(writes);
+  }
+
+  @override
+  Future<YapinNotificationPreferences> fetchNotificationPreferences() async {
+    final raw = await httpClient.restGet(
+      'notif_prefs',
+      queryParameters: <String, dynamic>{
+        'select': 'quiet_on,quiet_start,quiet_end,quiet_tz,friends_through',
+        'user_id': 'eq.$currentUserId',
+        'limit': 1,
+      },
+    );
+    final row = raw is List && raw.isNotEmpty && raw.first is Map
+        ? Map<String, dynamic>.from(raw.first as Map)
+        : const <String, dynamic>{};
+    return YapinNotificationPreferences(
+      quietHoursEnabled: row['quiet_on'] == true,
+      quietStartMinute: (row['quiet_start'] as num?)?.toInt() ?? 1320,
+      quietEndMinute: (row['quiet_end'] as num?)?.toInt() ?? 480,
+      timeZone: row['quiet_tz'] as String? ?? 'UTC',
+      friendsCanReach: row['friends_through'] == true,
+    );
+  }
+
+  @override
+  Future<void> updateNotificationPreferences({
+    required YapinNotificationPreferences preferences,
+  }) async {
+    await httpClient.rpc(
+      'set_quiet_hours',
+      params: <String, dynamic>{
+        'on_': preferences.quietHoursEnabled,
+        'start_min': preferences.quietStartMinute,
+        'end_min': preferences.quietEndMinute,
+        'tz': preferences.timeZone,
+        'friends': preferences.friendsCanReach,
+      },
+    );
+  }
+
+  @override
+  Future<List<YapinAuthorizedApp>> fetchAuthorizedApps() async {
+    final raw = await httpClient.rpc('oauth_my_grants');
+    if (raw is! List) return const <YapinAuthorizedApp>[];
+    return raw
+        .whereType<Map>()
+        .map(
+          (item) =>
+              YapinAuthorizedApp.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .where((app) => app.appId.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> revokeAuthorizedApp(String appId) async {
+    await httpClient.rpc(
+      'oauth_revoke',
+      params: <String, dynamic>{'p_app_id': appId},
+    );
   }
 
   @override
@@ -4703,6 +4828,27 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   }) async {
     _privacySettings = settings;
   }
+
+  YapinNotificationPreferences _notificationPreferences =
+      const YapinNotificationPreferences();
+
+  @override
+  Future<YapinNotificationPreferences> fetchNotificationPreferences() async =>
+      _notificationPreferences;
+
+  @override
+  Future<void> updateNotificationPreferences({
+    required YapinNotificationPreferences preferences,
+  }) async {
+    _notificationPreferences = preferences;
+  }
+
+  @override
+  Future<List<YapinAuthorizedApp>> fetchAuthorizedApps() async =>
+      const <YapinAuthorizedApp>[];
+
+  @override
+  Future<void> revokeAuthorizedApp(String appId) async {}
 
   @override
   Future<ServerMembersSnapshot> fetchServerMembers(String serverId) async {

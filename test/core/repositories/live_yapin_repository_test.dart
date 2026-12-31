@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/models/yapin_privacy_settings.dart';
+import 'package:piko/core/models/yapin_notification_preferences.dart';
 import 'package:piko/core/network/yapin_http_client.dart';
 import 'package:piko/core/realtime/yapin_realtime_client.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
@@ -63,6 +64,113 @@ ResponseBody _jsonBody(Object data, {int statusCode = 200}) {
 }
 
 void main() {
+  test(
+    'notification preferences and authorized apps use Yapin endpoints',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        if (options.path.endsWith('/notif_prefs')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{
+              'quiet_on': true,
+              'quiet_start': 1320,
+              'quiet_end': 480,
+              'quiet_tz': 'Europe/Paris',
+              'friends_through': true,
+            },
+          ]);
+        }
+        if (options.path.endsWith('/rpc/oauth_my_grants')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{
+              'app_id': 'app-1',
+              'name': 'Sample',
+              'owner_username': 'owner',
+              'scope': <String>['profile', 'avatar'],
+              'first_at': '2026-01-02T03:04:05Z',
+              'last_at': '2026-02-03T04:05:06Z',
+              'icon_path': 'icons/sample.png',
+            },
+          ]);
+        }
+        return _jsonBody(<String, dynamic>{});
+      });
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+
+      final prefs = await repo.fetchNotificationPreferences();
+      final apps = await repo.fetchAuthorizedApps();
+      await repo.revokeAuthorizedApp('app-1');
+
+      expect(prefs.quietHoursEnabled, isTrue);
+      expect(prefs.quietStartMinute, 1320);
+      expect(prefs.quietEndMinute, 480);
+      expect(prefs.timeZone, 'Europe/Paris');
+      expect(prefs.friendsCanReach, isTrue);
+      expect(apps, hasLength(1));
+      expect(apps.single.name, 'Sample');
+      expect(apps.single.scopes, <String>['profile', 'avatar']);
+      expect(
+        adapter.requests
+            .singleWhere(
+              (request) => request.uri.path.endsWith('/rpc/oauth_revoke'),
+            )
+            .body,
+        <String, dynamic>{'p_app_id': 'app-1'},
+      );
+    },
+  );
+
+  test('quiet hours call the confirmed Yapin RPC parameter contract', () async {
+    final adapter = _FakeAdapter(
+      (options) async => _jsonBody(<String, dynamic>{}),
+    );
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    await repo.updateNotificationPreferences(
+      preferences: const YapinNotificationPreferences(
+        quietHoursEnabled: true,
+        quietStartMinute: 1320,
+        quietEndMinute: 480,
+        timeZone: 'Europe/Paris',
+        friendsCanReach: true,
+      ),
+    );
+
+    final request = adapter.requests.single;
+    expect(request.method, 'POST');
+    expect(request.uri.path, endsWith('/rpc/set_quiet_hours'));
+    expect(request.body, <String, dynamic>{
+      'on_': true,
+      'start_min': 1320,
+      'end_min': 480,
+      'tz': 'Europe/Paris',
+      'friends': true,
+    });
+  });
+
   test(
     'privacy settings reuse Yapin profile and read receipt contracts',
     () async {

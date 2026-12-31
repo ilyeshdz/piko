@@ -14,6 +14,7 @@ import '../../core/models/emoji.dart';
 import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/yapin_privacy_settings.dart';
+import '../../core/models/yapin_authorized_app.dart';
 import '../../core/network/yapin_media_url.dart';
 import '../../core/platform/native_media_bridge.dart';
 import '../../ui/piko_ui.dart';
@@ -24,6 +25,8 @@ import '../workspace/widgets/composer_media_picker.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
 import 'privacy_settings_controller.dart';
+import 'notification_preferences_controller.dart';
+import 'authorized_apps_controller.dart';
 import 'custom_theme.dart';
 import 'custom_theme_library.dart';
 import 'custom_theme_editor.dart';
@@ -34,6 +37,8 @@ enum SettingsTab {
   profile('Profile', LucideIcons.userRound),
   account('Account', LucideIcons.shield),
   privacy('Privacy', LucideIcons.eye),
+  notifications('Notifications', LucideIcons.bell),
+  authorizedApps('Authorized Apps', LucideIcons.keyRound),
   appearance('Appearance', LucideIcons.brush),
   themes('Themes', LucideIcons.palette),
   chat('Chat', LucideIcons.messageCircle),
@@ -752,6 +757,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.profile => _buildProfileTab(context, profile),
       SettingsTab.account => _buildAccountTab(context, profile),
       SettingsTab.privacy => _buildPrivacyTab(context),
+      SettingsTab.notifications => _buildNotificationsTab(context),
+      SettingsTab.authorizedApps => _buildAuthorizedAppsTab(context),
       SettingsTab.themes => _buildThemesTab(context),
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
@@ -1164,11 +1171,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                               'Only your friends can start a direct message.',
                         ),
                       ],
-                      onChanged: privacyState.saving
-                          ? null
-                          : (value) => privacyController.update(
-                              privacy.copyWith(whoCanMessage: value),
-                            ),
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanMessage: value),
+                      ),
                     ),
                     _privacyRadio<YapinWhoCanFriendRequest>(
                       title: 'Who can send you friend requests',
@@ -1198,11 +1203,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                                   'You will not receive friend requests.',
                             ),
                           ],
-                      onChanged: privacyState.saving
-                          ? null
-                          : (value) => privacyController.update(
-                              privacy.copyWith(whoCanFriendRequest: value),
-                            ),
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanFriendRequest: value),
+                      ),
                     ),
                     _privacyRadio<YapinWhoCanAddToGroups>(
                       title: 'Who can add you to group chats',
@@ -1221,11 +1224,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                               'No one can add you to a group conversation.',
                         ),
                       ],
-                      onChanged: privacyState.saving
-                          ? null
-                          : (value) => privacyController.update(
-                              privacy.copyWith(whoCanAddToGroups: value),
-                            ),
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanAddToGroups: value),
+                      ),
                     ),
                     _privacyRadio<YapinWhoCanComment>(
                       title: 'Who can comment on your profile',
@@ -1249,11 +1250,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                               'Anyone who can view your profile can comment.',
                         ),
                       ],
-                      onChanged: privacyState.saving
-                          ? null
-                          : (value) => privacyController.update(
-                              privacy.copyWith(whoCanComment: value),
-                            ),
+                      onChanged: (value) => privacyController.update(
+                        privacy.copyWith(whoCanComment: value),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     PikoSettingTile(
@@ -1262,11 +1261,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                           'Notify you when someone comments on your profile.',
                       trailing: PikoSwitch(
                         value: privacy.commentNotifications,
-                        onChanged: privacyState.saving
-                            ? null
-                            : (value) => privacyController.update(
-                                privacy.copyWith(commentNotifications: value),
-                              ),
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(commentNotifications: value),
+                        ),
                       ),
                     ),
                     PikoSettingTile(
@@ -1275,11 +1272,9 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                           'Let people see when you have read their messages.',
                       trailing: PikoSwitch(
                         value: privacy.readReceiptsEnabled,
-                        onChanged: privacyState.saving
-                            ? null
-                            : (value) => privacyController.update(
-                                privacy.copyWith(readReceiptsEnabled: value),
-                              ),
+                        onChanged: (value) => privacyController.update(
+                          privacy.copyWith(readReceiptsEnabled: value),
+                        ),
                       ),
                     ),
                   ],
@@ -1397,6 +1392,194 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                           onPressed: () => ref
                               .read(settingsControllerProvider.notifier)
                               .untrustLinkDomain(domain),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  String _notificationTimeLabel(int minute) {
+    final normalized = minute % (24 * 60);
+    final hour = normalized ~/ 60;
+    final rest = normalized % 60;
+    return '${hour.toString().padLeft(2, '0')}:${rest.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildNotificationsTab(BuildContext context) {
+    final state = ref.watch(notificationPreferencesControllerProvider);
+    final controller = ref.read(
+      notificationPreferencesControllerProvider.notifier,
+    );
+    final preferences = state.preferences;
+    final minuteChoices = List<int>.generate(48, (index) => index * 30);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (state.error != null) ...<Widget>[
+          PikoBanner(message: state.error!, variant: PikoBannerVariant.danger),
+          const SizedBox(height: 12),
+        ],
+        PikoSettingsSection(
+          title: 'Quiet hours',
+          description: 'Pause Yapin pushes and notification sounds on your account during these hours.',
+          child: state.loading
+              ? const Center(child: PikoSpinner(size: 20))
+              : Column(
+                  children: <Widget>[
+                    PikoSettingTile(
+                      title: 'Enable quiet hours',
+                      trailing: PikoSwitch(
+                        value: preferences.quietHoursEnabled,
+                        onChanged: (value) => controller.update(
+                          preferences.copyWith(quietHoursEnabled: value),
+                        ),
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'From',
+                      trailing: PikoDropdown<int>(
+                        value: preferences.quietStartMinute,
+                        items: minuteChoices,
+                        labelBuilder: _notificationTimeLabel,
+                        onChanged: preferences.quietHoursEnabled
+                            ? (value) => controller.update(
+                                preferences.copyWith(quietStartMinute: value),
+                              )
+                            : null,
+                        enabled: preferences.quietHoursEnabled,
+                        width: 130,
+                        semanticLabel: 'Quiet hours start time',
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'To',
+                      trailing: PikoDropdown<int>(
+                        value: preferences.quietEndMinute,
+                        items: minuteChoices,
+                        labelBuilder: _notificationTimeLabel,
+                        onChanged: preferences.quietHoursEnabled
+                            ? (value) => controller.update(
+                                preferences.copyWith(quietEndMinute: value),
+                              )
+                            : null,
+                        enabled: preferences.quietHoursEnabled,
+                        width: 130,
+                        semanticLabel: 'Quiet hours end time',
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'Time zone',
+                      description: 'Quiet hours use this time zone on your Yapin account.',
+                      trailing: Text(
+                        preferences.timeZone,
+                        style: TextStyle(
+                          color: context.pikoColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    PikoSettingTile(
+                      title: 'Friends can reach me',
+                      description: 'Let direct messages and calls from friends through quiet hours.',
+                      trailing: PikoSwitch(
+                        value: preferences.friendsCanReach,
+                        onChanged: preferences.quietHoursEnabled
+                            ? (value) => controller.update(
+                                preferences.copyWith(friendsCanReach: value),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmRevokeAuthorizedApp(
+    BuildContext context,
+    YapinAuthorizedApp app,
+  ) async {
+    final confirmed = await showPikoDialog<bool>(
+      context: context,
+      barrierLabel: 'Confirm app access removal',
+      builder: (dialogContext) => PikoDialog(
+        title: 'Remove ${app.name}?',
+        content: Text(
+          'This app will lose access to your Yapin account right away. You can authorize it again later.',
+          style: TextStyle(
+            color: dialogContext.pikoColors.textSecondary,
+            fontSize: 13,
+            height: 1.4,
+          ),
+        ),
+        actions: <Widget>[
+          PikoButton(
+            label: 'Cancel',
+            variant: PikoButtonVariant.secondary,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          PikoButton(
+            label: 'Remove access',
+            variant: PikoButtonVariant.danger,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await ref.read(authorizedAppsControllerProvider.notifier).revoke(app);
+  }
+
+  String _authorizedAppDate(DateTime? date) {
+    if (date == null) return 'Unknown date';
+    final local = date.toLocal();
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildAuthorizedAppsTab(BuildContext context) {
+    final state = ref.watch(authorizedAppsControllerProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (state.error != null) ...<Widget>[
+          PikoBanner(message: state.error!, variant: PikoBannerVariant.danger),
+          const SizedBox(height: 12),
+        ],
+        PikoSettingsSection(
+          title: 'Authorized apps',
+          description: 'Apps you signed in to with Yapin can only access the profile details shown below. Removing one revokes its access on your account.',
+          child: state.loading
+              ? const Center(child: PikoSpinner(size: 20))
+              : state.apps.isEmpty
+              ? Text(
+                  'No apps have access to your Yapin account.',
+                  style: TextStyle(
+                    color: context.pikoColors.textMuted,
+                    fontSize: 13,
+                  ),
+                )
+              : Column(
+                  children: <Widget>[
+                    for (final app in state.apps)
+                      PikoSettingTile(
+                        title: app.name,
+                        description: <String>[
+                          if (app.ownerUsername?.isNotEmpty == true)
+                            'by @${app.ownerUsername}',
+                          'Can access ${app.scopes.isEmpty ? 'nothing' : app.scopes.map((scope) => scope.replaceAll('_', ' ')).join(', ')}.',
+                          'Added ${_authorizedAppDate(app.firstAt)} · last used ${_authorizedAppDate(app.lastAt)}.',
+                        ].join('\n'),
+                        trailing: PikoButton(
+                          label: 'Remove',
+                          size: PikoButtonSize.sm,
+                          variant: PikoButtonVariant.danger,
+                          onPressed: () =>
+                              _confirmRevokeAuthorizedApp(context, app),
                         ),
                       ),
                   ],

@@ -24,6 +24,8 @@ import 'package:piko/core/models/server_event.dart';
 import 'package:piko/core/models/server_onboarding.dart';
 import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/models/yapin_privacy_settings.dart';
+import 'package:piko/core/models/yapin_notification_preferences.dart';
+import 'package:piko/core/models/yapin_authorized_app.dart';
 import 'package:piko/core/platform/native_media_bridge.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
@@ -39,6 +41,18 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     required YapinPrivacySettings previous,
     required YapinPrivacySettings settings,
   }) async {}
+  @override
+  Future<YapinNotificationPreferences> fetchNotificationPreferences() async =>
+      const YapinNotificationPreferences();
+  @override
+  Future<void> updateNotificationPreferences({
+    required YapinNotificationPreferences preferences,
+  }) async {}
+  @override
+  Future<List<YapinAuthorizedApp>> fetchAuthorizedApps() async =>
+      const <YapinAuthorizedApp>[];
+  @override
+  Future<void> revokeAuthorizedApp(String appId) async {}
 
   @override
   Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async =>
