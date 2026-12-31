@@ -430,12 +430,22 @@ class _PikoRichTextState extends State<PikoRichText> {
         // Raw URL
         final url = match.group(14)!;
         final uri = Uri.tryParse(url);
-        final isGif =
+        final path = uri?.path.toLowerCase() ?? '';
+        final isDirectImage =
             uri != null &&
-            (uri.path.toLowerCase().endsWith('.gif') ||
+            uri.hasAuthority &&
+            const {'http', 'https'}.contains(uri.scheme) &&
+            (const [
+                  '.gif',
+                  '.webp',
+                  '.png',
+                  '.jpg',
+                  '.jpeg',
+                  '.avif',
+                ].any(path.endsWith) ||
                 uri.host.toLowerCase() == 'static.klipy.com' &&
-                    uri.path.contains('/i/'));
-        if (isGif) {
+                    path.contains('/i/'));
+        if (isDirectImage) {
           spans.add(
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
@@ -446,20 +456,28 @@ class _PikoRichTextState extends State<PikoRichText> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(9),
-                    child: Image(
-                      image: PikoImageCache.boundedNetworkProvider(
-                        url,
-                        maxWidth: 512,
-                        maxHeight: 384,
+                    borderRadius: BorderRadius.circular(PikoRadii.md),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 280,
+                        maxHeight: 210,
                       ),
-                      width: 280,
-                      height: 158,
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.low,
-                      errorBuilder: (_, _, _) => Text(
-                        url,
-                        style: effectiveBase.copyWith(color: colors.link),
+                      child: Image(
+                        image: PikoImageCache.boundedNetworkProvider(
+                          url,
+                          maxWidth: 560,
+                          maxHeight: 420,
+                        ),
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.low,
+                        errorBuilder: (_, _, _) => Text(
+                          url,
+                          style: effectiveBase.copyWith(
+                            color: colors.link,
+                            decoration: TextDecoration.underline,
+                            decorationColor: colors.link,
+                          ),
+                        ),
                       ),
                     ),
                   ),

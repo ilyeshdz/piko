@@ -14,6 +14,27 @@ import 'package:piko/features/workspace/widgets/rich_text_renderer.dart';
 import 'package:piko/ui/piko_ui.dart';
 
 void main() {
+  testWidgets('Klipy WebP URLs render inline and keep their query string', (
+    tester,
+  ) async {
+    const url =
+        'https://static.klipy.com/ii/da290b156d64898341638f3c299e7478/9a/fe/gN4Kpxql.webp?yd=498x374';
+    const normalLink = 'https://example.com/gallery';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PikoTheme.forPreset(PikoThemePreset.oled),
+        home: const Scaffold(body: PikoRichText(text: '$url\n$normalLink')),
+      ),
+    );
+
+    final image = tester.widget<Image>(find.byType(Image));
+    final provider = image.image as ResizeImage;
+    expect((provider.imageProvider as NetworkImage).url, url);
+    expect(image.fit, BoxFit.contain);
+    expect(find.text(normalLink, findRichText: true), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
   test('YapinMessage parses webhook, embeds, and component buttons', () {
     final msg = YapinMessage.fromJson(<String, dynamic>{
       'id': 'm-1',
