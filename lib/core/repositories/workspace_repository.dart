@@ -385,6 +385,14 @@ abstract class WorkspaceRepository {
   Future<Map<String, List<YapinChannelOverride>>> fetchChannelOverrides(
     List<String> serverIds,
   );
+  Future<YapinChannelOverride?> saveChannelOverride({
+    required String serverId,
+    required String channelId,
+    required String? roleId,
+    required Set<String> allow,
+    required Set<String> deny,
+    YapinChannelOverride? existing,
+  });
   Future<List<String>> searchServerMembers(String serverId, String query);
 
   Stream<RealtimeEvent> get liveEvents;
@@ -1533,41 +1541,56 @@ class LiveYapinRepository implements WorkspaceRepository {
     int? reactionSlowmode,
     bool? suggestions,
   }) async {
-    await httpClient.restPatch(
-      'channels',
-      body: <String, dynamic>{
-        if (name != null) 'name': name.trim(),
-        if (topic != null) 'topic': topic.trim().isEmpty ? null : topic.trim(),
-        if (categoryId != null)
-          'category_id': categoryId.isEmpty ? null : categoryId,
-        ...?(isPrivate == null
-            ? null
-            : <String, dynamic>{'private': isPrivate}),
-        ...?(allowedRoles == null
-            ? null
-            : <String, dynamic>{'allowed_roles': allowedRoles}),
-        ...?(readOnly == null
-            ? null
-            : <String, dynamic>{'read_only': readOnly}),
-        ...?(postRoles == null
-            ? null
-            : <String, dynamic>{'post_roles': postRoles}),
-        ...?(slowmode == null ? null : <String, dynamic>{'slowmode': slowmode}),
-        ...?(stage == null ? null : <String, dynamic>{'stage': stage}),
-        ...?(noImages == null
-            ? null
-            : <String, dynamic>{'no_images': noImages}),
-        ...?(noGifs == null ? null : <String, dynamic>{'no_gifs': noGifs}),
-        ...?(reactionSlowmode == null
-            ? null
-            : <String, dynamic>{'reaction_slowmode': reactionSlowmode}),
-        ...?(suggestions == null
-            ? null
-            : <String, dynamic>{'suggestions': suggestions}),
-      },
-      queryParameters: <String, dynamic>{'id': 'eq.$channelId'},
-      headers: const <String, String>{'Prefer': 'return=minimal'},
+    final channelPatch = <String, dynamic>{
+      if (name != null) 'name': name.trim(),
+      if (topic != null) 'topic': topic.trim().isEmpty ? null : topic.trim(),
+      if (categoryId != null)
+        'category_id': categoryId.isEmpty ? null : categoryId,
+      ...?(isPrivate == null ? null : <String, dynamic>{'private': isPrivate}),
+      ...?(readOnly == null ? null : <String, dynamic>{'read_only': readOnly}),
+      ...?(slowmode == null ? null : <String, dynamic>{'slowmode': slowmode}),
+      ...?(stage == null ? null : <String, dynamic>{'stage': stage}),
+      ...?(noImages == null ? null : <String, dynamic>{'no_images': noImages}),
+      ...?(noGifs == null ? null : <String, dynamic>{'no_gifs': noGifs}),
+      ...?(reactionSlowmode == null
+          ? null
+          : <String, dynamic>{'reaction_slowmode': reactionSlowmode}),
+      ...?(suggestions == null
+          ? null
+          : <String, dynamic>{'suggestions': suggestions}),
+    };
+    if (channelPatch.isNotEmpty) {
+      await httpClient.restPatch(
+        'channels',
+        body: channelPatch,
+        queryParameters: <String, dynamic>{'id': 'eq.$channelId'},
+        headers: const <String, String>{'Prefer': 'return=minimal'},
+      );
+    }
+    if (allowedRoles != null) {
+      await _replaceChannelRoleRows('channel_roles', channelId, allowedRoles);
+    }
+    if (postRoles != null) {
+      await _replaceChannelRoleRows('channel_post_roles', channelId, postRoles);
+    }
+  }
+
+  Future<void> _replaceChannelRoleRows(
+    String table,
+    String channelId,
+    List<String> roleIds,
+  ) async {
+    await httpClient.restDelete(
+      table,
+      queryParameters: <String, dynamic>{'channel_id': 'eq.$channelId'},
     );
+    for (final roleId in roleIds.toSet()) {
+      await httpClient.restPost(
+        table,
+        body: <String, dynamic>{'channel_id': channelId, 'role_id': roleId},
+        headers: const <String, String>{'Prefer': 'return=minimal'},
+      );
+    }
   }
 
   @override
@@ -2793,6 +2816,58 @@ class LiveYapinRepository implements WorkspaceRepository {
       }
     }
     return grouped;
+  }
+
+  @override
+  Future<YapinChannelOverride?> saveChannelOverride({
+    required String serverId,
+    required String channelId,
+    required String? roleId,
+    required Set<String> allow,
+    required Set<String> deny,
+    YapinChannelOverride? existing,
+  }) async {
+    if (allow.isEmpty && deny.isEmpty) {
+      if (existing != null) {
+        await httpClient.restDelete(
+          'channel_overrides',
+          queryParameters: <String, dynamic>{'id': 'eq.${existing.id}'},
+        );
+      }
+      return null;
+    }
+    final body = <String, dynamic>{
+      'allow': allow.toList()..sort(),
+      'deny': deny.toList()..sort(),
+    };
+    final raw = existing == null
+        ? await httpClient.restPost(
+            'channel_overrides',
+            body: <String, dynamic>{
+              ...body,
+              'server_id': serverId,
+              'channel_id': channelId,
+              'role_id': roleId,
+            },
+          )
+        : await httpClient.restPatch(
+            'channel_overrides',
+            body: body,
+            queryParameters: <String, dynamic>{'id': 'eq.${existing.id}'},
+          );
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      return YapinChannelOverride.fromJson(
+        Map<String, dynamic>.from(raw.first as Map),
+      );
+    }
+    return YapinChannelOverride(
+      id: existing?.id ?? '',
+      serverId: serverId,
+      channelId: channelId,
+      roleId: roleId,
+      allow: allow,
+      deny: deny,
+    );
   }
 
   @override
@@ -5677,6 +5752,26 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     List<String> serverIds,
   ) async {
     return const <String, List<YapinChannelOverride>>{};
+  }
+
+  @override
+  Future<YapinChannelOverride?> saveChannelOverride({
+    required String serverId,
+    required String channelId,
+    required String? roleId,
+    required Set<String> allow,
+    required Set<String> deny,
+    YapinChannelOverride? existing,
+  }) async {
+    if (allow.isEmpty && deny.isEmpty) return null;
+    return YapinChannelOverride(
+      id: existing?.id ?? 'demo-$channelId-${roleId ?? 'everyone'}',
+      serverId: serverId,
+      channelId: channelId,
+      roleId: roleId,
+      allow: allow,
+      deny: deny,
+    );
   }
 
   @override

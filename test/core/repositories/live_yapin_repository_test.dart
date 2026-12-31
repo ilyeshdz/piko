@@ -1079,4 +1079,46 @@ void main() {
     expect((layout['channels'] as List).length, 11);
     expect((layout['roles'] as List).length, 3);
   });
+
+  test(
+    'channel role grants use relation tables, not channels columns',
+    () async {
+      final adapter = _FakeAdapter(
+        (options) async => ResponseBody.fromString('', 204),
+      );
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+
+      await repo.updateServerChannel(
+        'channel-1',
+        isPrivate: true,
+        allowedRoles: <String>['role-1'],
+        readOnly: true,
+        postRoles: <String>['role-2'],
+      );
+
+      expect(adapter.requests, hasLength(5));
+      expect(adapter.requests[0].method, 'PATCH');
+      expect(adapter.requests[0].uri.path, '/rest/v1/channels');
+      expect(adapter.requests[0].body, <String, dynamic>{
+        'private': true,
+        'read_only': true,
+      });
+      expect(adapter.requests[1].uri.path, '/rest/v1/channel_roles');
+      expect(adapter.requests[2].uri.path, '/rest/v1/channel_roles');
+      expect(adapter.requests[3].uri.path, '/rest/v1/channel_post_roles');
+      expect(adapter.requests[4].uri.path, '/rest/v1/channel_post_roles');
+    },
+  );
 }

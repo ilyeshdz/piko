@@ -804,6 +804,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
   ) async {
     final name = TextEditingController(text: channel.name ?? '');
     final topic = TextEditingController(text: channel.topic ?? '');
+    final permissionSearch = TextEditingController();
     var submitting = false;
     var selectedCategory = 'Overview';
     var isPrivate = channel.isPrivate;
@@ -817,6 +818,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     var categoryId = channel.categoryId ?? '';
     var allowedRoles = List<String>.of(channel.allowedRoles);
     var postRoles = List<String>.of(channel.postRoles);
+    var selectedPermissionRoleId = 'everyone';
     final workspace = widget.state;
     final serverId = channel.serverId ?? '';
     bool flag(String key) =>
@@ -831,6 +833,24 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         builder: (dialogContext) => StatefulBuilder(
           builder: (dialogContext, setDialogState) {
             final colors = dialogContext.pikoColors;
+            final permissionRoles = <({String id, String label})>[
+              (id: 'everyone', label: '@everyone'),
+              ...channelRoles.map((role) => (id: role.id, label: role.name)),
+            ];
+            final selectedRoleId = selectedPermissionRoleId == 'everyone'
+                ? null
+                : selectedPermissionRoleId;
+            final permissionOverride =
+                (ref
+                            .read(workspaceControllerProvider)
+                            .channelOverridesByServer[serverId] ??
+                        const <YapinChannelOverride>[])
+                    .where(
+                      (override) =>
+                          override.channelId == channel.id &&
+                          override.roleId == selectedRoleId,
+                    )
+                    .firstOrNull;
             return PikoModalFrame(
               maxWidth: 920,
               maxHeight: 640,
@@ -1001,54 +1021,292 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                   ],
                                 ],
                                 if (selectedCategory == 'Permissions')
-                                  PikoSettingsSection(
-                                    title: 'Access',
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: <Widget>[
-                                        PikoSettingTile(
-                                          title: 'Private channel',
-                                          description: 'Only selected roles and members can view this channel.',
-                                          trailing: PikoSwitch(
-                                            value: isPrivate,
-                                            onChanged: (value) =>
-                                                setDialogState(
-                                                  () => isPrivate = value,
-                                                ),
-                                          ),
-                                        ),
-                                        if (isPrivate)
-                                          ...channelRoles.map(
-                                            (role) => PikoSettingTile(
-                                              title: role.name,
-                                              compact: true,
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: <Widget>[
+                                      PikoSettingsSection(
+                                        title: 'Channel Permissions',
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: <Widget>[
+                                            if (channel.categoryId
+                                                case final categoryId?)
+                                              PikoBanner(
+                                                message:
+                                                    permissionOverride == null
+                                                    ? 'Permissions synced with category: ${categories.where((item) => item.id == categoryId).firstOrNull?.name ?? 'Category'}'
+                                                    : 'This channel has custom permission overrides.',
+                                                variant: PikoBannerVariant.info,
+                                              ),
+                                            const SizedBox(height: 10),
+                                            PikoSettingTile(
+                                              title: 'Private Channel',
+                                              description: 'Only selected roles and members can view this channel.',
                                               trailing: PikoSwitch(
-                                                value: allowedRoles.contains(
-                                                  role.id,
-                                                ),
+                                                value: isPrivate,
                                                 onChanged: (value) =>
-                                                    setDialogState(() {
-                                                      if (value) {
-                                                        if (!allowedRoles
-                                                            .contains(
-                                                              role.id,
-                                                            )) {
-                                                          allowedRoles.add(
-                                                            role.id,
-                                                          );
-                                                        }
-                                                      } else {
-                                                        allowedRoles.remove(
-                                                          role.id,
-                                                        );
-                                                      }
-                                                    }),
+                                                    setDialogState(
+                                                      () => isPrivate = value,
+                                                    ),
                                               ),
                                             ),
+                                            if (isPrivate)
+                                              ...channelRoles.map(
+                                                (role) => PikoSettingTile(
+                                                  title: role.name,
+                                                  compact: true,
+                                                  trailing: PikoSwitch(
+                                                    value: allowedRoles
+                                                        .contains(role.id),
+                                                    onChanged: (value) =>
+                                                        setDialogState(() {
+                                                          if (value) {
+                                                            if (!allowedRoles
+                                                                .contains(
+                                                                  role.id,
+                                                                )) {
+                                                              allowedRoles.add(
+                                                                role.id,
+                                                              );
+                                                            }
+                                                          } else {
+                                                            allowedRoles.remove(
+                                                              role.id,
+                                                            );
+                                                          }
+                                                        }),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 20),
+                                      Row(
+                                        children: <Widget>[
+                                          Text(
+                                            'Advanced permissions',
+                                            style: TextStyle(
+                                              color: colors.textPrimary,
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
-                                      ],
-                                    ),
+                                          const Spacer(),
+                                          PikoIconButton(
+                                            icon: LucideIcons.plus,
+                                            tooltip: 'Add a role',
+                                            onPressed: () => setDialogState(() {
+                                              if (channelRoles.isNotEmpty) {
+                                                selectedPermissionRoleId =
+                                                    channelRoles.first.id;
+                                              }
+                                            }),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Choose a role, then set its channel-specific permissions.',
+                                        style: TextStyle(
+                                          color: colors.textSecondary,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          SizedBox(
+                                            width: 170,
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: permissionRoles
+                                                  .map(
+                                                    (
+                                                      role,
+                                                    ) => PikoSettingsNavItem(
+                                                      label: role.label,
+                                                      icon:
+                                                          role.id == 'everyone'
+                                                          ? LucideIcons.users
+                                                          : LucideIcons.shield,
+                                                      selected:
+                                                          selectedPermissionRoleId ==
+                                                          role.id,
+                                                      onTap: () => setDialogState(
+                                                        () =>
+                                                            selectedPermissionRoleId =
+                                                                role.id,
+                                                      ),
+                                                    ),
+                                                  )
+                                                  .toList(),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 14),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: <Widget>[
+                                                PikoInput(
+                                                  controller: permissionSearch,
+                                                  hintText:
+                                                      'Search permissions',
+                                                  prefixIcon:
+                                                      LucideIcons.search,
+                                                  onChanged: (_) =>
+                                                      setDialogState(() {}),
+                                                ),
+                                                const SizedBox(height: 12),
+                                                for (final permission
+                                                    in const <
+                                                      (String, String, String)
+                                                    >[
+                                                      (
+                                                        'view_channel',
+                                                        'View Channel',
+                                                        'Allows this role to view this channel.',
+                                                      ),
+                                                      (
+                                                        'manage_channels',
+                                                        'Manage Channel',
+                                                        'Allows this role to change this channel’s settings.',
+                                                      ),
+                                                      (
+                                                        'send_messages',
+                                                        'Send Messages',
+                                                        'Allows this role to send messages here.',
+                                                      ),
+                                                      (
+                                                        'read_history',
+                                                        'Read Message History',
+                                                        'Allows this role to view earlier messages.',
+                                                      ),
+                                                      (
+                                                        'attach_files',
+                                                        'Attach Files',
+                                                        'Allows this role to upload files and images.',
+                                                      ),
+                                                      (
+                                                        'add_reactions',
+                                                        'Add Reactions',
+                                                        'Allows this role to add reactions.',
+                                                      ),
+                                                    ])
+                                                  if (permission.$2
+                                                      .toLowerCase()
+                                                      .contains(
+                                                        permissionSearch.text
+                                                            .trim()
+                                                            .toLowerCase(),
+                                                      ))
+                                                    _ChannelPermissionEditorRow(
+                                                      title: permission.$2,
+                                                      description:
+                                                          permission.$3,
+                                                      value:
+                                                          permissionOverride
+                                                                  ?.allow
+                                                                  .contains(
+                                                                    permission
+                                                                        .$1,
+                                                                  ) ==
+                                                              true
+                                                          ? true
+                                                          : permissionOverride
+                                                                    ?.deny
+                                                                    .contains(
+                                                                      permission
+                                                                          .$1,
+                                                                    ) ==
+                                                                true
+                                                          ? false
+                                                          : null,
+                                                      onChanged: (value) async {
+                                                        final allow =
+                                                            Set<String>.of(
+                                                              permissionOverride
+                                                                      ?.allow ??
+                                                                  const <
+                                                                    String
+                                                                  >{},
+                                                            );
+                                                        final deny =
+                                                            Set<String>.of(
+                                                              permissionOverride
+                                                                      ?.deny ??
+                                                                  const <
+                                                                    String
+                                                                  >{},
+                                                            );
+                                                        allow.remove(
+                                                          permission.$1,
+                                                        );
+                                                        deny.remove(
+                                                          permission.$1,
+                                                        );
+                                                        if (value == true) {
+                                                          allow.add(
+                                                            permission.$1,
+                                                          );
+                                                        } else if (value ==
+                                                            false) {
+                                                          deny.add(
+                                                            permission.$1,
+                                                          );
+                                                        }
+                                                        try {
+                                                          await ref
+                                                              .read(
+                                                                workspaceControllerProvider
+                                                                    .notifier,
+                                                              )
+                                                              .saveChannelPermissionOverride(
+                                                                serverId:
+                                                                    serverId,
+                                                                channelId:
+                                                                    channel.id,
+                                                                roleId:
+                                                                    selectedRoleId,
+                                                                allow: allow,
+                                                                deny: deny,
+                                                              );
+                                                          if (!dialogContext
+                                                              .mounted) {
+                                                            return;
+                                                          }
+                                                          setDialogState(() {});
+                                                        } on Object catch (
+                                                          error
+                                                        ) {
+                                                          if (!dialogContext
+                                                              .mounted) {
+                                                            return;
+                                                          }
+                                                          showPikoToast(
+                                                            context:
+                                                                dialogContext,
+                                                            message: error
+                                                                .toString(),
+                                                            variant:
+                                                                PikoToastVariant
+                                                                    .danger,
+                                                          );
+                                                        }
+                                                      },
+                                                    ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 const SizedBox(height: 16),
                                 if (selectedCategory == 'Overview' &&
@@ -1297,6 +1555,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
       await Future<void>.delayed(const Duration(milliseconds: 160));
       name.dispose();
       topic.dispose();
+      permissionSearch.dispose();
     }
   }
 
@@ -2258,6 +2517,78 @@ class _ServerBannerHeader extends StatelessWidget {
             ),
           ),
           Align(alignment: Alignment.topCenter, child: headerRow),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChannelPermissionEditorRow extends StatelessWidget {
+  const _ChannelPermissionEditorRow({
+    required this.title,
+    required this.description,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String description;
+  final bool? value;
+  final ValueChanged<bool?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  description,
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          PikoButton(
+            label: 'Deny',
+            size: PikoButtonSize.sm,
+            variant: value == false
+                ? PikoButtonVariant.danger
+                : PikoButtonVariant.ghost,
+            onPressed: value == false ? null : () => onChanged(false),
+          ),
+          PikoButton(
+            label: 'Inherit',
+            size: PikoButtonSize.sm,
+            variant: value == null
+                ? PikoButtonVariant.secondary
+                : PikoButtonVariant.ghost,
+            onPressed: value == null ? null : () => onChanged(null),
+          ),
+          PikoButton(
+            label: 'Allow',
+            size: PikoButtonSize.sm,
+            variant: value == true
+                ? PikoButtonVariant.primary
+                : PikoButtonVariant.ghost,
+            onPressed: value == true ? null : () => onChanged(true),
+          ),
         ],
       ),
     );

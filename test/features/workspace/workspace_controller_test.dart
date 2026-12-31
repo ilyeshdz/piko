@@ -98,6 +98,24 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     bool? suggestions,
   }) async {}
   @override
+  Future<YapinChannelOverride?> saveChannelOverride({
+    required String serverId,
+    required String channelId,
+    required String? roleId,
+    required Set<String> allow,
+    required Set<String> deny,
+    YapinChannelOverride? existing,
+  }) async => allow.isEmpty && deny.isEmpty
+      ? null
+      : YapinChannelOverride(
+          id: existing?.id ?? 'override-id',
+          serverId: serverId,
+          channelId: channelId,
+          roleId: roleId,
+          allow: allow,
+          deny: deny,
+        );
+  @override
   Future<void> deleteServerChannel(String channelId) async {}
   @override
   Future<void> deleteServerCategory(String categoryId) async {}

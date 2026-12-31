@@ -1839,6 +1839,46 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
   }
 
+  Future<void> saveChannelPermissionOverride({
+    required String serverId,
+    required String channelId,
+    required String? roleId,
+    required Set<String> allow,
+    required Set<String> deny,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final existing =
+        (state.channelOverridesByServer[serverId] ??
+                const <YapinChannelOverride>[])
+            .where(
+              (override) =>
+                  override.channelId == channelId && override.roleId == roleId,
+            )
+            .firstOrNull;
+    final saved = await repo.saveChannelOverride(
+      serverId: serverId,
+      channelId: channelId,
+      roleId: roleId,
+      allow: allow,
+      deny: deny,
+      existing: existing,
+    );
+    if (!ref.mounted) return;
+    final next = Map<String, List<YapinChannelOverride>>.from(
+      state.channelOverridesByServer,
+    );
+    final overrides = List<YapinChannelOverride>.from(
+      next[serverId] ?? const <YapinChannelOverride>[],
+    );
+    if (existing != null) {
+      overrides.removeWhere((override) => override.id == existing.id);
+    }
+    if (saved != null) overrides.add(saved);
+    next[serverId] = overrides;
+    state = state.copyWith(channelOverridesByServer: next);
+  }
+
   Future<void> deleteServerChannel(String channelId) async {
     final repo = _repo;
     if (repo == null) return;
