@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:piko/core/models/channel.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server_template.dart';
 import 'package:piko/core/models/yapin_privacy_settings.dart';
@@ -1080,45 +1081,130 @@ void main() {
     expect((layout['roles'] as List).length, 3);
   });
 
-  test(
-    'channel role grants use relation tables, not channels columns',
-    () async {
-      final adapter = _FakeAdapter(
-        (options) async => ResponseBody.fromString('', 204),
-      );
-      final dio = Dio(BaseOptions(validateStatus: (_) => true))
-        ..httpClientAdapter = adapter;
-      final repo = LiveYapinRepository(
-        httpClient: YapinHttpClient(
-          dio: dio,
-          getAccessToken: () => 'tok',
-          refreshAccessToken: () async => null,
-          useHetznerProxy: false,
+  test('channel access and posting use Yapin channel RPCs', () async {
+    final adapter = _FakeAdapter(
+      (options) async => ResponseBody.fromString('', 204),
+    );
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    await repo.updateServerChannel(
+      'channel-1',
+      isPrivate: true,
+      allowedRoles: <String>['role-1'],
+      readOnly: true,
+      postRoles: <String>['role-2'],
+    );
+
+    expect(adapter.requests, hasLength(2));
+    expect(adapter.requests[0].uri.path, '/rest/v1/rpc/set_channel_access');
+    expect(adapter.requests[0].body, <String, dynamic>{
+      'cid': 'channel-1',
+      'make_private': true,
+      'role_ids': <String>['role-1'],
+    });
+    expect(adapter.requests[1].uri.path, '/rest/v1/rpc/set_channel_posting');
+    expect(adapter.requests[1].body, <String, dynamic>{
+      'cid': 'channel-1',
+      'make_read_only': true,
+      'post_role_ids': <String>['role-2'],
+      'slow': null,
+    });
+  });
+
+  test('channel permission overrides use the Yapin bulk save RPC', () async {
+    final adapter = _FakeAdapter(
+      (options) async => ResponseBody.fromString('', 204),
+    );
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    await repo.saveChannelOverrides(
+      serverId: 'server-1',
+      channelId: 'channel-1',
+      overrides: <YapinChannelOverride>[
+        YapinChannelOverride(
+          id: '',
+          serverId: 'server-1',
+          channelId: 'channel-1',
+          roleId: null,
+          allow: <String>{'view_channel'},
+          deny: <String>{'send_messages'},
         ),
-        realtimeClient: YapinRealtimeClient(),
-        currentUserId: 'u-1',
-      );
-      addTearDown(repo.dispose);
+      ],
+    );
 
-      await repo.updateServerChannel(
-        'channel-1',
-        isPrivate: true,
-        allowedRoles: <String>['role-1'],
-        readOnly: true,
-        postRoles: <String>['role-2'],
-      );
+    expect(adapter.requests, hasLength(1));
+    expect(
+      adapter.requests.single.uri.path,
+      '/rest/v1/rpc/save_channel_overrides',
+    );
+    expect(adapter.requests.single.body, <String, dynamic>{
+      'p_channel': 'channel-1',
+      'p_category': null,
+      'p_rows': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'role_id': null,
+          'allow': <String>['view_channel'],
+          'deny': <String>['send_messages'],
+        },
+      ],
+    });
+  });
 
-      expect(adapter.requests, hasLength(5));
-      expect(adapter.requests[0].method, 'PATCH');
-      expect(adapter.requests[0].uri.path, '/rest/v1/channels');
-      expect(adapter.requests[0].body, <String, dynamic>{
-        'private': true,
-        'read_only': true,
-      });
-      expect(adapter.requests[1].uri.path, '/rest/v1/channel_roles');
-      expect(adapter.requests[2].uri.path, '/rest/v1/channel_roles');
-      expect(adapter.requests[3].uri.path, '/rest/v1/channel_post_roles');
-      expect(adapter.requests[4].uri.path, '/rest/v1/channel_post_roles');
-    },
-  );
+  test('thread creation sends Yapin create_thread arguments', () async {
+    final adapter = _FakeAdapter((options) async => _jsonBody('thread-1'));
+    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+    final repo = LiveYapinRepository(
+      httpClient: YapinHttpClient(
+        dio: dio,
+        getAccessToken: () => 'tok',
+        refreshAccessToken: () async => null,
+        useHetznerProxy: false,
+      ),
+      realtimeClient: YapinRealtimeClient(),
+      currentUserId: 'u-1',
+    );
+    addTearDown(repo.dispose);
+
+    final id = await repo.createThread(
+      parentChannelId: 'channel-1',
+      title: '  Help with Flutter  ',
+      content: '  Here is the context.  ',
+    );
+
+    expect(id, 'thread-1');
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.single.uri.path, '/rest/v1/rpc/create_thread');
+    expect(adapter.requests.single.body, <String, dynamic>{
+      'p_parent': 'channel-1',
+      'p_title': 'Help with Flutter',
+      'p_tags': <String>[],
+      'p_message': null,
+      'p_content': 'Here is the context.',
+    });
+  });
 }

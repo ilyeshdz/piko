@@ -7,11 +7,13 @@ class PikoRadioOption<T> {
     required this.value,
     required this.title,
     this.description,
+    this.icon,
   });
 
   final T value;
   final String title;
   final String? description;
+  final IconData? icon;
 }
 
 /// A theme-aware, accessible set of mutually exclusive descriptive choices.
@@ -146,6 +148,18 @@ class _PikoRadioOptionTile<T> extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
+                if (option.icon case final icon?) ...[
+                  Container(
+                    width: 32,
+                    height: 32,
+                    margin: const EdgeInsets.only(right: 10),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(PikoRadii.sm),
+                    ),
+                    child: Icon(icon, size: 17, color: colors.textMuted),
+                  ),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

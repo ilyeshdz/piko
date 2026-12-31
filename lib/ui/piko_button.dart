@@ -16,6 +16,7 @@ class PikoButton extends StatefulWidget {
     this.variant = PikoButtonVariant.primary,
     this.size = PikoButtonSize.md,
     this.icon,
+    this.iconOnly = false,
     this.loading = false,
     this.expand = false,
     this.pill = false,
@@ -27,6 +28,7 @@ class PikoButton extends StatefulWidget {
   final PikoButtonVariant variant;
   final PikoButtonSize size;
   final IconData? icon;
+  final bool iconOnly;
   final bool loading;
   final bool expand;
   final bool pill;
@@ -83,23 +85,23 @@ class _PikoButtonState extends State<PikoButton> {
       children: <Widget>[
         if (widget.loading) ...<Widget>[
           PikoSpinner(size: 14, strokeWidth: 2, color: fg),
-          const SizedBox(width: 6),
         ] else if (widget.icon != null) ...<Widget>[
           Icon(widget.icon, size: fontSize + 1, color: fg),
-          const SizedBox(width: 6),
+          if (!widget.iconOnly) const SizedBox(width: 6),
         ],
-        Flexible(
-          child: Text(
-            widget.label,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: fg,
-              fontSize: fontSize,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.1,
+        if (!widget.iconOnly)
+          Flexible(
+            child: Text(
+              widget.label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
+              ),
             ),
           ),
-        ),
       ],
     );
 

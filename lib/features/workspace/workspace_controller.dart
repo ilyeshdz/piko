@@ -1791,6 +1791,54 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
   }
 
+  Future<String?> createThread({
+    required String channelId,
+    required String title,
+    required String content,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    final parent = state.channels
+        .where((item) => item.id == channelId)
+        .firstOrNull;
+    if (parent == null ||
+        parent.kind != 'text' ||
+        parent.serverId == null ||
+        !state.canViewChannel(parent) ||
+        !state.hasChannelPermission(parent, 'create_threads')) {
+      return 'You do not have permission to create threads in this channel.';
+    }
+
+    try {
+      final threadId = await repo.createThread(
+        parentChannelId: channelId,
+        title: title.trim(),
+        content: content.trim(),
+      );
+      if (!ref.mounted) return null;
+      if (threadId.isEmpty) return 'Yapin did not return a thread ID.';
+      final current = state;
+      final thread = YapinChannel(
+        id: threadId,
+        kind: 'thread',
+        name: title.trim(),
+        serverId: parent.serverId,
+        categoryId: parent.categoryId,
+        parentId: parent.id,
+      );
+      state = current.copyWith(
+        channels: <YapinChannel>[
+          ...current.channels.where((item) => item.id != threadId),
+          thread,
+        ],
+      );
+      await selectChannel(threadId);
+      return null;
+    } on Object catch (error) {
+      return error.toString();
+    }
+  }
+
   Future<String> createServerCategory(String serverId, String name) async {
     final repo = _repo;
     if (repo == null) return '';
@@ -1839,43 +1887,34 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
   }
 
-  Future<void> saveChannelPermissionOverride({
+  Future<void> saveChannelPermissionOverrides({
     required String serverId,
     required String channelId,
-    required String? roleId,
-    required Set<String> allow,
-    required Set<String> deny,
+    required List<YapinChannelOverride> overrides,
   }) async {
     final repo = _repo;
     if (repo == null) return;
-    final existing =
-        (state.channelOverridesByServer[serverId] ??
-                const <YapinChannelOverride>[])
-            .where(
-              (override) =>
-                  override.channelId == channelId && override.roleId == roleId,
-            )
-            .firstOrNull;
-    final saved = await repo.saveChannelOverride(
+    final normalized = overrides
+        .where(
+          (override) =>
+              override.channelId == channelId &&
+              (override.allow.isNotEmpty || override.deny.isNotEmpty),
+        )
+        .toList();
+    await repo.saveChannelOverrides(
       serverId: serverId,
       channelId: channelId,
-      roleId: roleId,
-      allow: allow,
-      deny: deny,
-      existing: existing,
+      overrides: normalized,
     );
     if (!ref.mounted) return;
     final next = Map<String, List<YapinChannelOverride>>.from(
       state.channelOverridesByServer,
     );
-    final overrides = List<YapinChannelOverride>.from(
+    final channelOverrides = List<YapinChannelOverride>.from(
       next[serverId] ?? const <YapinChannelOverride>[],
-    );
-    if (existing != null) {
-      overrides.removeWhere((override) => override.id == existing.id);
-    }
-    if (saved != null) overrides.add(saved);
-    next[serverId] = overrides;
+    )..removeWhere((override) => override.channelId == channelId);
+    channelOverrides.addAll(normalized);
+    next[serverId] = channelOverrides;
     state = state.copyWith(channelOverridesByServer: next);
   }
 

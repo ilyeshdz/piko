@@ -15,6 +15,7 @@ class PikoSettingsNavItem extends StatefulWidget {
     required this.onTap,
     this.expanded = false,
     this.danger = false,
+    this.iconColor,
   });
 
   final String label;
@@ -22,6 +23,7 @@ class PikoSettingsNavItem extends StatefulWidget {
   final bool selected;
   final bool expanded;
   final bool danger;
+  final Color? iconColor;
   final VoidCallback onTap;
 
   @override
@@ -61,7 +63,11 @@ class _PikoSettingsNavItemState extends State<PikoSettingsNavItem> {
             ),
             child: Row(
               children: <Widget>[
-                Icon(widget.icon, size: 16, color: foreground),
+                Icon(
+                  widget.icon,
+                  size: 16,
+                  color: widget.iconColor ?? foreground,
+                ),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(

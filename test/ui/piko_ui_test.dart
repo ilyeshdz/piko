@@ -319,6 +319,30 @@ void main() {
     expect(tapped, 1);
   });
 
+  testWidgets('PikoButton can render as an accessible icon-only button', (
+    tester,
+  ) async {
+    var tapped = 0;
+    await tester.pumpWidget(
+      _wrap(
+        PikoButton(
+          label: 'Allow permission',
+          icon: LucideIcons.check,
+          iconOnly: true,
+          onPressed: () => tapped++,
+        ),
+      ),
+    );
+
+    expect(find.text('Allow permission'), findsNothing);
+    expect(
+      tester.getSemantics(find.byType(PikoButton)).label,
+      'Allow permission',
+    );
+    await tester.tap(find.byType(PikoButton));
+    expect(tapped, 1);
+  });
+
   testWidgets('PikoSettingsNavItem supports destructive settings actions', (
     tester,
   ) async {

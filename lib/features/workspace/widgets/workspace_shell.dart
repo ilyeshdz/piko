@@ -1009,6 +1009,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       onPressButton: controller.pressMessageButton,
                       onVotePoll: controller.votePoll,
                       onCreatePoll: controller.createPoll,
+                      onCreateThread: controller.createThread,
                       onResolveServerTag: controller.resolveServerTag,
                       onJoinPublicServerTag: controller.joinPublicServerFromTag,
                       onDismissEphemeral: controller.dismissEphemeralReplies,

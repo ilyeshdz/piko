@@ -244,6 +244,11 @@ abstract class WorkspaceRepository {
     bool? suggestions,
   });
   Future<void> deleteServerChannel(String channelId);
+  Future<String> createThread({
+    required String parentChannelId,
+    required String title,
+    required String content,
+  });
   Future<void> deleteServerCategory(String categoryId);
   Future<void> setServerChannelLayout(
     String serverId, {
@@ -385,13 +390,10 @@ abstract class WorkspaceRepository {
   Future<Map<String, List<YapinChannelOverride>>> fetchChannelOverrides(
     List<String> serverIds,
   );
-  Future<YapinChannelOverride?> saveChannelOverride({
+  Future<void> saveChannelOverrides({
     required String serverId,
     required String channelId,
-    required String? roleId,
-    required Set<String> allow,
-    required Set<String> deny,
-    YapinChannelOverride? existing,
+    required List<YapinChannelOverride> overrides,
   });
   Future<List<String>> searchServerMembers(String serverId, String query);
 
@@ -1546,9 +1548,6 @@ class LiveYapinRepository implements WorkspaceRepository {
       if (topic != null) 'topic': topic.trim().isEmpty ? null : topic.trim(),
       if (categoryId != null)
         'category_id': categoryId.isEmpty ? null : categoryId,
-      ...?(isPrivate == null ? null : <String, dynamic>{'private': isPrivate}),
-      ...?(readOnly == null ? null : <String, dynamic>{'read_only': readOnly}),
-      ...?(slowmode == null ? null : <String, dynamic>{'slowmode': slowmode}),
       ...?(stage == null ? null : <String, dynamic>{'stage': stage}),
       ...?(noImages == null ? null : <String, dynamic>{'no_images': noImages}),
       ...?(noGifs == null ? null : <String, dynamic>{'no_gifs': noGifs}),
@@ -1567,28 +1566,29 @@ class LiveYapinRepository implements WorkspaceRepository {
         headers: const <String, String>{'Prefer': 'return=minimal'},
       );
     }
-    if (allowedRoles != null) {
-      await _replaceChannelRoleRows('channel_roles', channelId, allowedRoles);
+    if (isPrivate != null || allowedRoles != null) {
+      await httpClient.rpc(
+        'set_channel_access',
+        params: <String, dynamic>{
+          'cid': channelId,
+          'make_private': isPrivate,
+          'role_ids': isPrivate == true
+              ? allowedRoles ?? const <String>[]
+              : const <String>[],
+        },
+      );
     }
-    if (postRoles != null) {
-      await _replaceChannelRoleRows('channel_post_roles', channelId, postRoles);
-    }
-  }
-
-  Future<void> _replaceChannelRoleRows(
-    String table,
-    String channelId,
-    List<String> roleIds,
-  ) async {
-    await httpClient.restDelete(
-      table,
-      queryParameters: <String, dynamic>{'channel_id': 'eq.$channelId'},
-    );
-    for (final roleId in roleIds.toSet()) {
-      await httpClient.restPost(
-        table,
-        body: <String, dynamic>{'channel_id': channelId, 'role_id': roleId},
-        headers: const <String, String>{'Prefer': 'return=minimal'},
+    if (readOnly != null || postRoles != null || slowmode != null) {
+      await httpClient.rpc(
+        'set_channel_posting',
+        params: <String, dynamic>{
+          'cid': channelId,
+          'make_read_only': readOnly,
+          'post_role_ids': readOnly == true
+              ? postRoles ?? const <String>[]
+              : const <String>[],
+          'slow': slowmode,
+        },
       );
     }
   }
@@ -1599,6 +1599,25 @@ class LiveYapinRepository implements WorkspaceRepository {
       'channels',
       queryParameters: <String, dynamic>{'id': 'eq.$channelId'},
     );
+  }
+
+  @override
+  Future<String> createThread({
+    required String parentChannelId,
+    required String title,
+    required String content,
+  }) async {
+    final raw = await httpClient.rpc(
+      'create_thread',
+      params: <String, dynamic>{
+        'p_parent': parentChannelId,
+        'p_title': title.trim(),
+        'p_tags': const <String>[],
+        'p_message': null,
+        'p_content': content.trim(),
+      },
+    );
+    return raw?.toString() ?? '';
   }
 
   @override
@@ -2819,54 +2838,30 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
-  Future<YapinChannelOverride?> saveChannelOverride({
+  Future<void> saveChannelOverrides({
     required String serverId,
     required String channelId,
-    required String? roleId,
-    required Set<String> allow,
-    required Set<String> deny,
-    YapinChannelOverride? existing,
+    required List<YapinChannelOverride> overrides,
   }) async {
-    if (allow.isEmpty && deny.isEmpty) {
-      if (existing != null) {
-        await httpClient.restDelete(
-          'channel_overrides',
-          queryParameters: <String, dynamic>{'id': 'eq.${existing.id}'},
-        );
-      }
-      return null;
-    }
-    final body = <String, dynamic>{
-      'allow': allow.toList()..sort(),
-      'deny': deny.toList()..sort(),
-    };
-    final raw = existing == null
-        ? await httpClient.restPost(
-            'channel_overrides',
-            body: <String, dynamic>{
-              ...body,
-              'server_id': serverId,
-              'channel_id': channelId,
-              'role_id': roleId,
-            },
-          )
-        : await httpClient.restPatch(
-            'channel_overrides',
-            body: body,
-            queryParameters: <String, dynamic>{'id': 'eq.${existing.id}'},
-          );
-    if (raw is List && raw.isNotEmpty && raw.first is Map) {
-      return YapinChannelOverride.fromJson(
-        Map<String, dynamic>.from(raw.first as Map),
-      );
-    }
-    return YapinChannelOverride(
-      id: existing?.id ?? '',
-      serverId: serverId,
-      channelId: channelId,
-      roleId: roleId,
-      allow: allow,
-      deny: deny,
+    await httpClient.rpc(
+      'save_channel_overrides',
+      params: <String, dynamic>{
+        'p_channel': channelId,
+        'p_category': null,
+        'p_rows': overrides
+            .where(
+              (override) =>
+                  override.allow.isNotEmpty || override.deny.isNotEmpty,
+            )
+            .map(
+              (override) => <String, dynamic>{
+                'role_id': override.roleId,
+                'allow': override.allow.toList()..sort(),
+                'deny': override.deny.toList()..sort(),
+              },
+            )
+            .toList(),
+      },
     );
   }
 
@@ -5014,6 +5009,13 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   }
 
   @override
+  Future<String> createThread({
+    required String parentChannelId,
+    required String title,
+    required String content,
+  }) async => 'demo-thread-${_uuid.v4()}';
+
+  @override
   Future<void> deleteServerCategory(String categoryId) async {
     _replaceDemoLayout(
       categories: _bootstrap.categories
@@ -5755,23 +5757,12 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   }
 
   @override
-  Future<YapinChannelOverride?> saveChannelOverride({
+  Future<void> saveChannelOverrides({
     required String serverId,
     required String channelId,
-    required String? roleId,
-    required Set<String> allow,
-    required Set<String> deny,
-    YapinChannelOverride? existing,
+    required List<YapinChannelOverride> overrides,
   }) async {
-    if (allow.isEmpty && deny.isEmpty) return null;
-    return YapinChannelOverride(
-      id: existing?.id ?? 'demo-$channelId-${roleId ?? 'everyone'}',
-      serverId: serverId,
-      channelId: channelId,
-      roleId: roleId,
-      allow: allow,
-      deny: deny,
-    );
+    return;
   }
 
   @override

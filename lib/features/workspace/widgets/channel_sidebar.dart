@@ -269,532 +269,154 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     String? categoryId,
   }) async {
     final name = TextEditingController();
-    final topic = TextEditingController();
     var kind = 'text';
-    var targetCategoryId = categoryId ?? '';
-    var selectedCategory = 'Overview';
     var isPrivate = false;
-    var readOnly = false;
-    var slowmode = 0;
-    var noImages = false;
-    var noGifs = false;
-    var reactionSlowmode = 0;
-    var stage = false;
-    var suggestions = false;
     var submitting = false;
-    final workspace = widget.state;
-    bool flag(String key) =>
-        workspace.isFeatureFlagEnabled(key, serverId: serverId);
-    final roles = workspace.rolesByServer[serverId] ?? const <YapinRole>[];
-    final categories = workspace.categoriesForServer(serverId);
-    final allowedRoles = <String>[];
-    final postRoles = <String>[];
+
+    Future<void> submit(
+      BuildContext dialogContext,
+      StateSetter setDialogState,
+    ) async {
+      if (name.text.trim().isEmpty || submitting) return;
+      setDialogState(() => submitting = true);
+      try {
+        final controller = ref.read(workspaceControllerProvider.notifier);
+        final channelId = await controller.createServerChannel(
+          serverId,
+          name: name.text.trim(),
+          kind: kind,
+          categoryId: categoryId,
+        );
+        if (isPrivate && channelId.isNotEmpty) {
+          await controller.updateServerChannel(
+            channelId,
+            isPrivate: true,
+            allowedRoles: const <String>[],
+          );
+        }
+        await controller.refreshServerChannels(serverId);
+        if (!dialogContext.mounted) return;
+        Navigator.of(dialogContext).pop();
+      } on Object catch (error) {
+        if (!dialogContext.mounted) return;
+        setDialogState(() => submitting = false);
+        showPikoToast(
+          context: dialogContext,
+          message: error.toString(),
+          variant: PikoToastVariant.danger,
+        );
+      }
+    }
+
     try {
       await showPikoDialog<void>(
         context: context,
         barrierLabel: 'Create channel',
         builder: (dialogContext) => StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            final colors = dialogContext.pikoColors;
-            return PikoModalFrame(
-              maxWidth: 920,
-              maxHeight: 640,
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 220,
-                    decoration: BoxDecoration(
-                      color: colors.sidebarBg,
-                      border: Border(right: BorderSide(color: colors.border)),
+          builder: (dialogContext, setDialogState) => PikoDialog(
+            title: 'Create channel',
+            maxWidth: 560,
+            maxHeight: 820,
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                PikoRadioGroup<String>(
+                  heading: 'Channel type',
+                  value: kind,
+                  options: const <PikoRadioOption<String>>[
+                    PikoRadioOption<String>(
+                      value: 'text',
+                      title: 'Text',
+                      description: 'Send messages, images, GIFs and emoji',
+                      icon: LucideIcons.hash,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
-                          child: Text(
-                            'CHANNEL SETTINGS',
-                            style: TextStyle(
-                              color: colors.textMuted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: .5,
-                            ),
-                          ),
-                        ),
-                        for (final group
-                            in <(String, List<(String, IconData)>)>[
-                              (
-                                'CHANNEL',
-                                <(String, IconData)>[
-                                  ('Overview', LucideIcons.slidersHorizontal),
-                                ],
-                              ),
-                              (
-                                'ACCESS',
-                                <(String, IconData)>[
-                                  ('Access', LucideIcons.lockKeyhole),
-                                ],
-                              ),
-                              if (kind == 'text' || kind == 'forum')
-                                (
-                                  'POSTING',
-                                  <(String, IconData)>[
-                                    ('Posting', LucideIcons.messageSquare),
-                                  ],
-                                ),
-                              if (kind == 'voice')
-                                (
-                                  'VOICE',
-                                  <(String, IconData)>[
-                                    ('Voice', LucideIcons.volume2),
-                                  ],
-                                ),
-                            ]) ...<Widget>[
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(9, 14, 8, 6),
-                            child: Text(
-                              group.$1,
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: .6,
-                              ),
-                            ),
-                          ),
-                          for (final item in group.$2)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: PikoSettingsNavItem(
-                                label: item.$1,
-                                icon: item.$2,
-                                selected: selectedCategory == item.$1,
-                                onTap: () => setDialogState(
-                                  () => selectedCategory = item.$1,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ],
+                    PikoRadioOption<String>(
+                      value: 'voice',
+                      title: 'Voice',
+                      description: 'Hang out together with voice, video and screen share',
+                      icon: LucideIcons.audioLines,
                     ),
+                    PikoRadioOption<String>(
+                      value: 'stage',
+                      title: 'Stage',
+                      description: 'Host talks and events for a large audience',
+                      icon: LucideIcons.radio,
+                    ),
+                    PikoRadioOption<String>(
+                      value: 'announcement',
+                      title: 'Announcement',
+                      description: 'Post updates other communities can follow',
+                      icon: LucideIcons.megaphone,
+                    ),
+                    PikoRadioOption<String>(
+                      value: 'link',
+                      title: 'Link',
+                      description: 'Shortcut to an external website',
+                      icon: LucideIcons.link,
+                    ),
+                    PikoRadioOption<String>(
+                      value: 'forum',
+                      title: 'Forum',
+                      description: 'Posts organized by topic and tags',
+                      icon: LucideIcons.messagesSquare,
+                    ),
+                    PikoRadioOption<String>(
+                      value: 'media',
+                      title: 'Media',
+                      description: 'Posts built around images and videos',
+                      icon: LucideIcons.images,
+                    ),
+                  ],
+                  onChanged: submitting
+                      ? null
+                      : (value) => setDialogState(() => kind = value),
+                ),
+                const SizedBox(height: 16),
+                PikoInput(
+                  controller: name,
+                  label: 'Channel name',
+                  hintText: 'new-channel',
+                  prefixIcon: LucideIcons.hash,
+                  onChanged: (_) => setDialogState(() {}),
+                  onSubmitted: (_) => submit(dialogContext, setDialogState),
+                ),
+                const SizedBox(height: 12),
+                PikoSettingTile(
+                  title: 'Private channel',
+                  description:
+                      'Only selected members and roles can view this channel.',
+                  leading: const Icon(LucideIcons.lockKeyhole, size: 16),
+                  trailing: PikoSwitch(
+                    value: isPrivate,
+                    onChanged: submitting
+                        ? null
+                        : (value) => setDialogState(() => isPrivate = value),
                   ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Container(
-                          height: 52,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(color: colors.border),
-                            ),
-                          ),
-                          child: Row(
-                            children: <Widget>[
-                              Text(
-                                selectedCategory,
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const Spacer(),
-                              PikoIconButton(
-                                icon: LucideIcons.x,
-                                tooltip: 'Close',
-                                shortcuts: const <String>['Esc'],
-                                tooltipDirection: PikoTooltipDirection.bottom,
-                                onPressed: () =>
-                                    Navigator.of(dialogContext).pop(),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                if (selectedCategory == 'Overview') ...<Widget>[
-                                  PikoRadioGroup<String>(
-                                    heading: 'Channel Type',
-                                    value: kind,
-                                    options: const <PikoRadioOption<String>>[
-                                      PikoRadioOption<String>(
-                                        value: 'text',
-                                        title: 'Text',
-                                        description: 'Send messages, images, GIFs, emoji, opinions, and puns',
-                                      ),
-                                      PikoRadioOption<String>(
-                                        value: 'voice',
-                                        title: 'Voice',
-                                        description: 'Hang out together with voice, video, and screen share',
-                                      ),
-                                      PikoRadioOption<String>(
-                                        value: 'forum',
-                                        title: 'Forum',
-                                        description: 'Create a space for organized discussions',
-                                      ),
-                                    ],
-                                    onChanged: (value) => setDialogState(() {
-                                      kind = value;
-                                      if (kind == 'voice') {
-                                        selectedCategory = 'Voice';
-                                      } else if (selectedCategory == 'Voice') {
-                                        selectedCategory = 'Overview';
-                                      }
-                                    }),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  PikoInput(
-                                    controller: name,
-                                    label: 'Channel Name',
-                                    hintText: 'new-channel',
-                                    prefixIcon: LucideIcons.hash,
-                                    onChanged: (_) => setDialogState(() {}),
-                                  ),
-                                  if (flag('channel_topics') &&
-                                      kind == 'text') ...<Widget>[
-                                    const SizedBox(height: 16),
-                                    PikoInput(
-                                      controller: topic,
-                                      label: 'Channel topic',
-                                      minLines: 3,
-                                      maxLines: 4,
-                                      maxLength: 500,
-                                      hintText: 'Let everyone know what this channel is about',
-                                    ),
-                                  ],
-                                  if (flag('categories') &&
-                                      categories.isNotEmpty) ...<Widget>[
-                                    const SizedBox(height: 16),
-                                    PikoSettingsField(
-                                      label: 'Category',
-                                      stackControl: true,
-                                      child: PikoDropdown<String>(
-                                        value: targetCategoryId,
-                                        items: <String>[
-                                          '',
-                                          ...categories.map((c) => c.id),
-                                        ],
-                                        labelBuilder: (id) => id.isEmpty
-                                            ? 'No category'
-                                            : categories
-                                                  .firstWhere((c) => c.id == id)
-                                                  .name,
-                                        onChanged: (value) => setDialogState(
-                                          () => targetCategoryId = value,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                                if (selectedCategory == 'Access') ...<Widget>[
-                                  PikoSettingsSection(
-                                    title: 'Access',
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: <Widget>[
-                                        PikoSettingTile(
-                                          title: 'Private channel',
-                                          description: 'Only selected roles and members can view this channel.',
-                                          trailing: PikoSwitch(
-                                            value: isPrivate,
-                                            onChanged: (value) =>
-                                                setDialogState(
-                                                  () => isPrivate = value,
-                                                ),
-                                          ),
-                                        ),
-                                        if (isPrivate)
-                                          ...roles.map(
-                                            (role) => PikoSettingTile(
-                                              title: role.name,
-                                              compact: true,
-                                              trailing: PikoSwitch(
-                                                value: allowedRoles.contains(
-                                                  role.id,
-                                                ),
-                                                onChanged: (value) =>
-                                                    setDialogState(() {
-                                                      if (value) {
-                                                        if (!allowedRoles
-                                                            .contains(
-                                                              role.id,
-                                                            )) {
-                                                          allowedRoles.add(
-                                                            role.id,
-                                                          );
-                                                        }
-                                                      } else {
-                                                        allowedRoles.remove(
-                                                          role.id,
-                                                        );
-                                                      }
-                                                    }),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                                if (selectedCategory == 'Posting' &&
-                                    (kind == 'text' ||
-                                        kind == 'forum')) ...<Widget>[
-                                  PikoSettingsSection(
-                                    title: 'Posting',
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: <Widget>[
-                                        PikoSettingTile(
-                                          title: 'Read-only',
-                                          description: 'Only selected roles can post. Moderators are not affected.',
-                                          trailing: PikoSwitch(
-                                            value: readOnly,
-                                            onChanged: (value) =>
-                                                setDialogState(
-                                                  () => readOnly = value,
-                                                ),
-                                          ),
-                                        ),
-                                        if (readOnly)
-                                          ...roles.map(
-                                            (role) => PikoSettingTile(
-                                              title: role.name,
-                                              compact: true,
-                                              trailing: PikoSwitch(
-                                                value: postRoles.contains(
-                                                  role.id,
-                                                ),
-                                                onChanged: (value) =>
-                                                    setDialogState(() {
-                                                      if (value) {
-                                                        if (!postRoles.contains(
-                                                          role.id,
-                                                        )) {
-                                                          postRoles.add(
-                                                            role.id,
-                                                          );
-                                                        }
-                                                      } else {
-                                                        postRoles.remove(
-                                                          role.id,
-                                                        );
-                                                      }
-                                                    }),
-                                              ),
-                                            ),
-                                          ),
-                                        PikoSettingsField(
-                                          label: 'Slowmode',
-                                          stackControl: true,
-                                          child: PikoDropdown<int>(
-                                            value: slowmode,
-                                            items: const <int>[
-                                              0,
-                                              5,
-                                              10,
-                                              15,
-                                              30,
-                                              60,
-                                              120,
-                                              300,
-                                            ],
-                                            labelBuilder: (value) => value == 0
-                                                ? 'Off'
-                                                : '$value seconds',
-                                            onChanged: (value) =>
-                                                setDialogState(
-                                                  () => slowmode = value,
-                                                ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        PikoSettingTile(
-                                          title: 'Block images',
-                                          trailing: PikoSwitch(
-                                            value: noImages,
-                                            onChanged: (value) =>
-                                                setDialogState(
-                                                  () => noImages = value,
-                                                ),
-                                          ),
-                                        ),
-                                        if (flag('no_gifs'))
-                                          PikoSettingTile(
-                                            title: 'Block GIFs',
-                                            trailing: PikoSwitch(
-                                              value: noGifs,
-                                              onChanged: (value) =>
-                                                  setDialogState(
-                                                    () => noGifs = value,
-                                                  ),
-                                            ),
-                                          ),
-                                        if (flag('reaction_slowmode'))
-                                          PikoSettingsField(
-                                            label: 'Reaction slowmode',
-                                            stackControl: true,
-                                            child: PikoDropdown<int>(
-                                              value: reactionSlowmode,
-                                              items: const <int>[
-                                                0,
-                                                5,
-                                                10,
-                                                15,
-                                                30,
-                                                60,
-                                                120,
-                                                300,
-                                              ],
-                                              labelBuilder: (value) =>
-                                                  value == 0
-                                                  ? 'Off'
-                                                  : '$value seconds',
-                                              onChanged: (value) =>
-                                                  setDialogState(
-                                                    () => reactionSlowmode =
-                                                        value,
-                                                  ),
-                                            ),
-                                          ),
-                                        if (flag('server_suggestions'))
-                                          PikoSettingTile(
-                                            title: 'Suggestions channel',
-                                            description: 'Turn the message box into a suggestion form with voting.',
-                                            trailing: PikoSwitch(
-                                              value: suggestions,
-                                              onChanged: (value) =>
-                                                  setDialogState(
-                                                    () => suggestions = value,
-                                                  ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                                if (selectedCategory == 'Voice' &&
-                                    kind == 'voice')
-                                  PikoSettingsSection(
-                                    title: 'Voice',
-                                    child: PikoSettingTile(
-                                      title: 'Stage channel',
-                                      description: 'Members join as listeners until invited to speak.',
-                                      trailing: PikoSwitch(
-                                        value: stage,
-                                        onChanged: (value) =>
-                                            setDialogState(() => stage = value),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              top: BorderSide(color: colors.border),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: <Widget>[
-                              PikoButton(
-                                label: 'Cancel',
-                                variant: PikoButtonVariant.secondary,
-                                onPressed: submitting
-                                    ? null
-                                    : () => Navigator.of(dialogContext).pop(),
-                              ),
-                              const SizedBox(width: 8),
-                              PikoButton(
-                                label: 'Create channel',
-                                loading: submitting,
-                                onPressed:
-                                    name.text.trim().isEmpty || submitting
-                                    ? null
-                                    : () async {
-                                        setDialogState(() => submitting = true);
-                                        try {
-                                          final controller = ref.read(
-                                            workspaceControllerProvider
-                                                .notifier,
-                                          );
-                                          final id = await controller
-                                              .createServerChannel(
-                                                serverId,
-                                                name: name.text.trim(),
-                                                kind: kind,
-                                                categoryId:
-                                                    targetCategoryId.isEmpty
-                                                    ? null
-                                                    : targetCategoryId,
-                                              );
-                                          if (id.isNotEmpty) {
-                                            await controller
-                                                .updateServerChannel(
-                                                  id,
-                                                  name: name.text.trim(),
-                                                  topic: topic.text,
-                                                  categoryId: targetCategoryId,
-                                                  isPrivate: isPrivate,
-                                                  allowedRoles: allowedRoles,
-                                                  readOnly: readOnly,
-                                                  postRoles: postRoles,
-                                                  slowmode: slowmode,
-                                                  stage: stage,
-                                                  noImages: noImages,
-                                                  noGifs: noGifs,
-                                                  reactionSlowmode:
-                                                      reactionSlowmode,
-                                                  suggestions: suggestions,
-                                                );
-                                          }
-                                          await controller
-                                              .refreshServerChannels(serverId);
-                                          if (!dialogContext.mounted) return;
-                                          Navigator.of(dialogContext).pop();
-                                        } on Object catch (error) {
-                                          if (!dialogContext.mounted) return;
-                                          setDialogState(
-                                            () => submitting = false,
-                                          );
-                                          showPikoToast(
-                                            context: dialogContext,
-                                            message: error.toString(),
-                                            variant: PikoToastVariant.danger,
-                                          );
-                                        }
-                                      },
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              PikoButton(
+                label: 'Cancel',
+                variant: PikoButtonVariant.secondary,
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(),
               ),
-            );
-          },
+              PikoButton(
+                label: 'Create channel',
+                loading: submitting,
+                onPressed: name.text.trim().isEmpty
+                    ? null
+                    : () => submit(dialogContext, setDialogState),
+              ),
+            ],
+          ),
         ),
       );
     } finally {
       await Future<void>.delayed(const Duration(milliseconds: 160));
       name.dispose();
-      topic.dispose();
     }
   }
 
@@ -815,7 +437,6 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     var noGifs = channel.noGifs ?? false;
     var reactionSlowmode = channel.reactionSlowmode ?? 0;
     var suggestions = channel.suggestions ?? false;
-    var categoryId = channel.categoryId ?? '';
     var allowedRoles = List<String>.of(channel.allowedRoles);
     var postRoles = List<String>.of(channel.postRoles);
     var selectedPermissionRoleId = 'everyone';
@@ -825,7 +446,16 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         workspace.isFeatureFlagEnabled(key, serverId: serverId);
     final channelRoles =
         workspace.rolesByServer[serverId] ?? const <YapinRole>[];
-    final categories = workspace.categoriesForServer(serverId);
+    final permissionDrafts = <String, YapinChannelOverride>{
+      for (final override
+          in workspace.channelOverridesByServer[serverId] ??
+              const <YapinChannelOverride>[])
+        if (override.channelId == channel.id)
+          (override.roleId ?? 'everyone'): override,
+    };
+    final originalPermissionDrafts = Map<String, YapinChannelOverride>.of(
+      permissionDrafts,
+    );
     try {
       await showPikoDialog<void>(
         context: context,
@@ -833,24 +463,64 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         builder: (dialogContext) => StatefulBuilder(
           builder: (dialogContext, setDialogState) {
             final colors = dialogContext.pikoColors;
-            final permissionRoles = <({String id, String label})>[
-              (id: 'everyone', label: '@everyone'),
-              ...channelRoles.map((role) => (id: role.id, label: role.name)),
+            final permissionRoles = <({String id, String label, Color? color})>[
+              (id: 'everyone', label: '@everyone', color: null),
+              ...channelRoles.map(
+                (role) => (
+                  id: role.id,
+                  label: role.name,
+                  color: parseHexColor(role.color),
+                ),
+              ),
             ];
             final selectedRoleId = selectedPermissionRoleId == 'everyone'
                 ? null
                 : selectedPermissionRoleId;
             final permissionOverride =
-                (ref
-                            .read(workspaceControllerProvider)
-                            .channelOverridesByServer[serverId] ??
-                        const <YapinChannelOverride>[])
-                    .where(
-                      (override) =>
-                          override.channelId == channel.id &&
-                          override.roleId == selectedRoleId,
-                    )
-                    .firstOrNull;
+                permissionDrafts[selectedRoleId ?? 'everyone'];
+            final permissionChanges =
+                <String>{
+                  ...permissionDrafts.keys,
+                  ...originalPermissionDrafts.keys,
+                }.any((key) {
+                  final current = permissionDrafts[key];
+                  final original = originalPermissionDrafts[key];
+                  if (current == null || original == null) {
+                    return current != original;
+                  }
+                  return current.allow.length != original.allow.length ||
+                      current.deny.length != original.deny.length ||
+                      !current.allow.containsAll(original.allow) ||
+                      !current.deny.containsAll(original.deny);
+                });
+            final hasUnsavedChanges =
+                name.text.trim() != (channel.name ?? '') ||
+                topic.text != (channel.topic ?? '') ||
+                isPrivate != channel.isPrivate ||
+                allowedRoles
+                    .toSet()
+                    .difference(channel.allowedRoles.toSet())
+                    .isNotEmpty ||
+                channel.allowedRoles
+                    .toSet()
+                    .difference(allowedRoles.toSet())
+                    .isNotEmpty ||
+                readOnly != channel.readOnly ||
+                postRoles
+                    .toSet()
+                    .difference(channel.postRoles.toSet())
+                    .isNotEmpty ||
+                channel.postRoles
+                    .toSet()
+                    .difference(postRoles.toSet())
+                    .isNotEmpty ||
+                slowmode != channel.slowmode ||
+                stage != channel.stage ||
+                noImages != (channel.noImages ?? false) ||
+                noGifs != (channel.noGifs ?? false) ||
+                reactionSlowmode != (channel.reactionSlowmode ?? 0) ||
+                suggestions != (channel.suggestions ?? false) ||
+                permissionChanges;
             return PikoModalFrame(
               maxWidth: 920,
               maxHeight: 640,
@@ -868,7 +538,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
                           child: Text(
-                            '# ${channel.name ?? 'channel'}  ${categories.where((c) => c.id == categoryId).firstOrNull?.name.toUpperCase() ?? ''}',
+                            '# ${channel.name ?? 'channel'}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -893,7 +563,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           child: PikoSettingsNavItem(
                             label: 'Permissions',
-                            icon: LucideIcons.hash,
+                            icon: LucideIcons.lockKeyhole,
                             selected: selectedCategory == 'Permissions',
                             onTap: () => setDialogState(
                               () => selectedCategory = 'Permissions',
@@ -996,29 +666,6 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                     ),
                                     const SizedBox(height: 16),
                                   ],
-                                  if (categories.isNotEmpty &&
-                                      flag('categories')) ...<Widget>[
-                                    PikoSettingsField(
-                                      label: 'Category',
-                                      stackControl: true,
-                                      child: PikoDropdown<String>(
-                                        value: categoryId,
-                                        items: <String>[
-                                          '',
-                                          ...categories.map((c) => c.id),
-                                        ],
-                                        labelBuilder: (id) => id.isEmpty
-                                            ? 'No category'
-                                            : categories
-                                                  .firstWhere((c) => c.id == id)
-                                                  .name,
-                                        onChanged: (value) => setDialogState(
-                                          () => categoryId = value,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
-                                  ],
                                 ],
                                 if (selectedCategory == 'Permissions')
                                   Column(
@@ -1031,13 +678,9 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,
                                           children: <Widget>[
-                                            if (channel.categoryId
-                                                case final categoryId?)
+                                            if (permissionOverride != null)
                                               PikoBanner(
-                                                message:
-                                                    permissionOverride == null
-                                                    ? 'Permissions synced with category: ${categories.where((item) => item.id == categoryId).firstOrNull?.name ?? 'Category'}'
-                                                    : 'This channel has custom permission overrides.',
+                                                message: 'This channel has custom permission overrides.',
                                                 variant: PikoBannerVariant.info,
                                               ),
                                             const SizedBox(height: 10),
@@ -1135,6 +778,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                                           role.id == 'everyone'
                                                           ? LucideIcons.users
                                                           : LucideIcons.shield,
+                                                      iconColor: role.color,
                                                       selected:
                                                           selectedPermissionRoleId ==
                                                           role.id,
@@ -1228,7 +872,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                                                 true
                                                           ? false
                                                           : null,
-                                                      onChanged: (value) async {
+                                                      onChanged: (value) {
                                                         final allow =
                                                             Set<String>.of(
                                                               permissionOverride
@@ -1261,13 +905,13 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                                             permission.$1,
                                                           );
                                                         }
-                                                        try {
-                                                          await ref
-                                                              .read(
-                                                                workspaceControllerProvider
-                                                                    .notifier,
-                                                              )
-                                                              .saveChannelPermissionOverride(
+                                                        setDialogState(() {
+                                                          permissionDrafts[selectedPermissionRoleId] =
+                                                              YapinChannelOverride(
+                                                                id:
+                                                                    permissionOverride
+                                                                        ?.id ??
+                                                                    '',
                                                                 serverId:
                                                                     serverId,
                                                                 channelId:
@@ -1277,28 +921,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                                                 allow: allow,
                                                                 deny: deny,
                                                               );
-                                                          if (!dialogContext
-                                                              .mounted) {
-                                                            return;
-                                                          }
-                                                          setDialogState(() {});
-                                                        } on Object catch (
-                                                          error
-                                                        ) {
-                                                          if (!dialogContext
-                                                              .mounted) {
-                                                            return;
-                                                          }
-                                                          showPikoToast(
-                                                            context:
-                                                                dialogContext,
-                                                            message: error
-                                                                .toString(),
-                                                            variant:
-                                                                PikoToastVariant
-                                                                    .danger,
-                                                          );
-                                                        }
+                                                        });
                                                       },
                                                     ),
                                               ],
@@ -1473,75 +1096,104 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                             ),
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              top: BorderSide(color: colors.border),
-                            ),
+                        if (hasUnsavedChanges)
+                          PikoUnsavedChangesBar(
+                            loading: submitting,
+                            canSave: name.text.trim().isNotEmpty,
+                            onReset: () => setDialogState(() {
+                              name.text = channel.name ?? '';
+                              topic.text = channel.topic ?? '';
+                              isPrivate = channel.isPrivate;
+                              allowedRoles = List<String>.of(
+                                channel.allowedRoles,
+                              );
+                              readOnly = channel.readOnly;
+                              postRoles = List<String>.of(channel.postRoles);
+                              slowmode = channel.slowmode;
+                              stage = channel.stage;
+                              noImages = channel.noImages ?? false;
+                              noGifs = channel.noGifs ?? false;
+                              reactionSlowmode = channel.reactionSlowmode ?? 0;
+                              suggestions = channel.suggestions ?? false;
+                              permissionDrafts
+                                ..clear()
+                                ..addAll(originalPermissionDrafts);
+                            }),
+                            onSave: () async {
+                              setDialogState(() => submitting = true);
+                              try {
+                                final controller = ref.read(
+                                  workspaceControllerProvider.notifier,
+                                );
+                                await controller.updateServerChannel(
+                                  channel.id,
+                                  name: name.text.trim(),
+                                  topic:
+                                      flag('channel_topics') &&
+                                          channel.kind == 'text'
+                                      ? topic.text
+                                      : null,
+                                  isPrivate: isPrivate,
+                                  allowedRoles: allowedRoles,
+                                  readOnly:
+                                      channel.kind == 'text' ||
+                                          channel.kind == 'forum'
+                                      ? readOnly
+                                      : null,
+                                  postRoles:
+                                      channel.kind == 'text' ||
+                                          channel.kind == 'forum'
+                                      ? postRoles
+                                      : null,
+                                  slowmode:
+                                      channel.kind == 'text' ||
+                                          channel.kind == 'forum'
+                                      ? slowmode
+                                      : null,
+                                  stage:
+                                      channel.kind == 'voice' &&
+                                          flag('stage_channels')
+                                      ? stage
+                                      : null,
+                                  noImages: noImages,
+                                  noGifs: flag('no_gifs') ? noGifs : null,
+                                  reactionSlowmode:
+                                      flag('reaction_slowmode') &&
+                                          reactionSlowmode !=
+                                              (channel.reactionSlowmode ?? 0)
+                                      ? reactionSlowmode
+                                      : null,
+                                  suggestions:
+                                      flag('server_suggestions') &&
+                                          channel.kind == 'text'
+                                      ? suggestions
+                                      : null,
+                                );
+                                if (permissionChanges) {
+                                  await controller
+                                      .saveChannelPermissionOverrides(
+                                        serverId: serverId,
+                                        channelId: channel.id,
+                                        overrides: permissionDrafts.values
+                                            .toList(),
+                                      );
+                                }
+                                await controller.refreshServerChannels(
+                                  channel.serverId!,
+                                );
+                                if (!dialogContext.mounted) return;
+                                Navigator.of(dialogContext).pop();
+                              } on Object catch (error) {
+                                if (!dialogContext.mounted) return;
+                                setDialogState(() => submitting = false);
+                                showPikoToast(
+                                  context: dialogContext,
+                                  message: error.toString(),
+                                  variant: PikoToastVariant.danger,
+                                );
+                              }
+                            },
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: <Widget>[
-                              PikoButton(
-                                label: 'Cancel',
-                                variant: PikoButtonVariant.secondary,
-                                onPressed: submitting
-                                    ? null
-                                    : () => Navigator.of(dialogContext).pop(),
-                              ),
-                              const SizedBox(width: 8),
-                              PikoButton(
-                                label: 'Save changes',
-                                loading: submitting,
-                                onPressed:
-                                    name.text.trim().isEmpty || submitting
-                                    ? null
-                                    : () async {
-                                        setDialogState(() => submitting = true);
-                                        try {
-                                          final controller = ref.read(
-                                            workspaceControllerProvider
-                                                .notifier,
-                                          );
-                                          await controller.updateServerChannel(
-                                            channel.id,
-                                            name: name.text.trim(),
-                                            topic: topic.text,
-                                            categoryId: categoryId,
-                                            isPrivate: isPrivate,
-                                            allowedRoles: allowedRoles,
-                                            readOnly: readOnly,
-                                            postRoles: postRoles,
-                                            slowmode: slowmode,
-                                            stage: stage,
-                                            noImages: noImages,
-                                            noGifs: noGifs,
-                                            reactionSlowmode: reactionSlowmode,
-                                            suggestions: suggestions,
-                                          );
-                                          await controller
-                                              .refreshServerChannels(
-                                                channel.serverId!,
-                                              );
-                                          if (!dialogContext.mounted) return;
-                                          Navigator.of(dialogContext).pop();
-                                        } on Object catch (error) {
-                                          if (!dialogContext.mounted) return;
-                                          setDialogState(
-                                            () => submitting = false,
-                                          );
-                                          showPikoToast(
-                                            context: dialogContext,
-                                            message: error.toString(),
-                                            variant: PikoToastVariant.danger,
-                                          );
-                                        }
-                                      },
-                              ),
-                            ],
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -2566,7 +2218,9 @@ class _ChannelPermissionEditorRow extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           PikoButton(
-            label: 'Deny',
+            label: 'Deny permission',
+            icon: LucideIcons.x,
+            iconOnly: true,
             size: PikoButtonSize.sm,
             variant: value == false
                 ? PikoButtonVariant.danger
@@ -2574,7 +2228,9 @@ class _ChannelPermissionEditorRow extends StatelessWidget {
             onPressed: value == false ? null : () => onChanged(false),
           ),
           PikoButton(
-            label: 'Inherit',
+            label: 'Inherit permission',
+            icon: LucideIcons.minus,
+            iconOnly: true,
             size: PikoButtonSize.sm,
             variant: value == null
                 ? PikoButtonVariant.secondary
@@ -2582,7 +2238,9 @@ class _ChannelPermissionEditorRow extends StatelessWidget {
             onPressed: value == null ? null : () => onChanged(null),
           ),
           PikoButton(
-            label: 'Allow',
+            label: 'Allow permission',
+            icon: LucideIcons.check,
+            iconOnly: true,
             size: PikoButtonSize.sm,
             variant: value == true
                 ? PikoButtonVariant.primary

@@ -74,6 +74,7 @@ class ChatPane extends StatefulWidget {
     required this.onPressButton,
     this.onVotePoll,
     this.onCreatePoll,
+    this.onCreateThread,
     this.onResolveServerTag,
     this.onJoinPublicServerTag,
     this.onDismissEphemeral,
@@ -173,6 +174,12 @@ class ChatPane extends StatefulWidget {
     int? hours,
   })?
   onCreatePoll;
+  final Future<String?> Function({
+    required String channelId,
+    required String title,
+    required String content,
+  })?
+  onCreateThread;
   final Future<YapinServer?> Function(String serverId)? onResolveServerTag;
   final Future<void> Function(String serverId)? onJoinPublicServerTag;
   final ValueChanged<String>? onDismissEphemeral;
@@ -246,6 +253,15 @@ class _ChatPaneState extends State<ChatPane> {
   bool get _canAttachInActiveChannel {
     final channel = widget.state.activeChannel;
     return channel != null && widget.state.canAttachFilesInChannel(channel);
+  }
+
+  bool get _canStartThreadInActiveChannel {
+    final channel = widget.state.activeChannel;
+    return channel != null &&
+        channel.kind == 'text' &&
+        channel.serverId != null &&
+        widget.state.canViewChannel(channel) &&
+        widget.state.hasChannelPermission(channel, 'create_threads');
   }
 
   /// Composer focus can be stolen by a closing popover or lost while the
@@ -1195,11 +1211,12 @@ class _ChatPaneState extends State<ChatPane> {
             icon: LucideIcons.paperclip,
             onTap: _pickAttachment,
           ),
-        PikoMenuEntry(
-          label: 'Create thread',
-          icon: LucideIcons.messagesSquare,
-          onTap: () => _showSoon('Threads creation is planned for Phase 2.'),
-        ),
+        if (_canStartThreadInActiveChannel && widget.onCreateThread != null)
+          PikoMenuEntry(
+            label: 'Create thread',
+            icon: LucideIcons.messagesSquare,
+            onTap: _openCreateThreadDialog,
+          ),
         if (_canCreatePollInActiveChannel && widget.onCreatePoll != null)
           PikoMenuEntry(
             label: 'Create poll',
@@ -1214,6 +1231,90 @@ class _ChatPaneState extends State<ChatPane> {
         ),
       ],
     );
+  }
+
+  Future<void> _openCreateThreadDialog() async {
+    final channel = widget.state.activeChannel;
+    final onCreate = widget.onCreateThread;
+    if (channel == null ||
+        onCreate == null ||
+        !_canStartThreadInActiveChannel) {
+      return;
+    }
+
+    final title = TextEditingController();
+    final content = TextEditingController();
+    var submitting = false;
+    try {
+      await showPikoDialog<void>(
+        context: context,
+        barrierLabel: 'Create thread',
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => PikoDialog(
+            title: 'Create thread',
+            subtitle: 'Start a discussion in #${channel.name ?? 'channel'}.',
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                PikoInput(
+                  controller: title,
+                  label: 'Thread title',
+                  hintText: 'What do you want to discuss?',
+                  maxLength: 100,
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+                const SizedBox(height: 12),
+                PikoInput(
+                  controller: content,
+                  label: 'Message',
+                  hintText: 'Add a message to start the thread',
+                  minLines: 4,
+                  maxLines: 8,
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              PikoButton(
+                label: 'Cancel',
+                variant: PikoButtonVariant.secondary,
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(),
+              ),
+              PikoButton(
+                label: 'Create thread',
+                loading: submitting,
+                onPressed: title.text.trim().isEmpty || submitting
+                    ? null
+                    : () async {
+                        setDialogState(() => submitting = true);
+                        final error = await onCreate(
+                          channelId: channel.id,
+                          title: title.text.trim(),
+                          content: content.text.trim(),
+                        );
+                        if (!dialogContext.mounted) return;
+                        if (error == null) {
+                          Navigator.of(dialogContext).pop();
+                        } else {
+                          setDialogState(() => submitting = false);
+                          showPikoToast(
+                            context: dialogContext,
+                            message: error,
+                            variant: PikoToastVariant.danger,
+                          );
+                        }
+                      },
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      await Future<void>.delayed(const Duration(milliseconds: 160));
+      title.dispose();
+      content.dispose();
+    }
   }
 
   Future<void> _openCreatePollDialog() async {

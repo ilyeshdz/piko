@@ -91,7 +91,6 @@ class PikoUnsavedChangesBar extends StatelessWidget {
                     const SizedBox(width: 8),
                     PikoButton(
                       label: saveLabel,
-                      icon: LucideIcons.save,
                       size: PikoButtonSize.sm,
                       loading: loading,
                       onPressed: loading || !canSave ? null : onSave,
