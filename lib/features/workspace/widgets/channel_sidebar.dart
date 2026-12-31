@@ -846,74 +846,65 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
                           child: Text(
-                            'CHANNEL SETTINGS',
+                            '# ${channel.name ?? 'channel'}  ${categories.where((c) => c.id == categoryId).firstOrNull?.name.toUpperCase() ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: colors.textMuted,
                               fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: .5,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                        for (final group
-                            in <(String, List<(String, IconData)>)>[
-                              (
-                                'CHANNEL',
-                                <(String, IconData)>[
-                                  ('Overview', LucideIcons.slidersHorizontal),
-                                ],
-                              ),
-                              (
-                                'ACCESS',
-                                <(String, IconData)>[
-                                  ('Access', LucideIcons.lockKeyhole),
-                                ],
-                              ),
-                              if (channel.kind == 'text' ||
-                                  channel.kind == 'forum')
-                                (
-                                  'POSTING',
-                                  <(String, IconData)>[
-                                    ('Posting', LucideIcons.messageSquare),
-                                  ],
-                                ),
-                              if (channel.kind == 'voice')
-                                (
-                                  'VOICE',
-                                  <(String, IconData)>[
-                                    ('Voice', LucideIcons.volume2),
-                                  ],
-                                ),
-                            ]) ...<Widget>[
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(9, 14, 8, 6),
-                            child: Text(
-                              group.$1,
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: .6,
-                              ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                          child: PikoSettingsNavItem(
+                            label: 'Overview',
+                            icon: LucideIcons.info,
+                            selected: selectedCategory == 'Overview',
+                            onTap: () => setDialogState(
+                              () => selectedCategory = 'Overview',
                             ),
                           ),
-                          for (final item in group.$2)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: PikoSettingsNavItem(
-                                label: item.$1,
-                                icon: item.$2,
-                                selected: selectedCategory == item.$1,
-                                onTap: () => setDialogState(
-                                  () => selectedCategory = item.$1,
-                                ),
-                              ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: PikoSettingsNavItem(
+                            label: 'Permissions',
+                            icon: LucideIcons.hash,
+                            selected: selectedCategory == 'Permissions',
+                            onTap: () => setDialogState(
+                              () => selectedCategory = 'Permissions',
                             ),
-                        ],
+                          ),
+                        ),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: Container(height: 1, color: colors.border),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                          child: PikoSettingsNavItem(
+                            label: 'Delete Channel',
+                            icon: LucideIcons.trash2,
+                            selected: false,
+                            danger: true,
+                            onTap: submitting
+                                ? () {}
+                                : () async {
+                                    final deleted = await _confirmDeleteChannel(
+                                      dialogContext,
+                                      channel,
+                                    );
+                                    if (deleted && dialogContext.mounted) {
+                                      Navigator.of(dialogContext).pop();
+                                    }
+                                  },
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1009,7 +1000,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                     const SizedBox(height: 16),
                                   ],
                                 ],
-                                if (selectedCategory == 'Access')
+                                if (selectedCategory == 'Permissions')
                                   PikoSettingsSection(
                                     title: 'Access',
                                     child: Column(
@@ -1060,7 +1051,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                     ),
                                   ),
                                 const SizedBox(height: 16),
-                                if (selectedCategory == 'Posting' &&
+                                if (selectedCategory == 'Overview' &&
                                     (channel.kind == 'text' ||
                                         channel.kind == 'forum'))
                                   PikoSettingsSection(
@@ -1203,7 +1194,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                       ],
                                     ),
                                   ),
-                                if (selectedCategory == 'Voice' &&
+                                if (selectedCategory == 'Overview' &&
                                     channel.kind == 'voice' &&
                                     flag('stage_channels')) ...<Widget>[
                                   const SizedBox(height: 16),
@@ -1370,7 +1361,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     }
   }
 
-  Future<void> _confirmDeleteChannel(
+  Future<bool> _confirmDeleteChannel(
     BuildContext context,
     YapinChannel channel,
   ) async {
@@ -1396,18 +1387,20 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         ],
       ),
     );
-    if (confirmed != true || channel.serverId == null) return;
+    if (confirmed != true || channel.serverId == null) return false;
     try {
       final controller = ref.read(workspaceControllerProvider.notifier);
       await controller.deleteServerChannel(channel.id);
       await controller.refreshServerChannels(channel.serverId!);
+      return true;
     } on Object catch (error) {
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       showPikoToast(
         context: context,
         message: error.toString(),
         variant: PikoToastVariant.danger,
       );
+      return false;
     }
   }
 

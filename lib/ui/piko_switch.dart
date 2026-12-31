@@ -14,12 +14,14 @@ class PikoSettingsNavItem extends StatefulWidget {
     required this.selected,
     required this.onTap,
     this.expanded = false,
+    this.danger = false,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
   final bool expanded;
+  final bool danger;
   final VoidCallback onTap;
 
   @override
@@ -32,7 +34,9 @@ class _PikoSettingsNavItemState extends State<PikoSettingsNavItem> {
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    final foreground = widget.selected || _hovered
+    final foreground = widget.danger
+        ? colors.danger
+        : widget.selected || _hovered
         ? colors.textPrimary
         : colors.textSecondary;
     return Padding(
@@ -50,7 +54,9 @@ class _PikoSettingsNavItemState extends State<PikoSettingsNavItem> {
             decoration: BoxDecoration(
               color: widget.selected
                   ? colors.activeItemBg
-                  : (_hovered ? colors.hoverBg : Colors.transparent),
+                  : (_hovered && !widget.danger
+                        ? colors.hoverBg
+                        : Colors.transparent),
               borderRadius: BorderRadius.circular(PikoRadii.sm),
             ),
             child: Row(

@@ -319,6 +319,29 @@ void main() {
     expect(tapped, 1);
   });
 
+  testWidgets('PikoSettingsNavItem supports destructive settings actions', (
+    tester,
+  ) async {
+    var tapped = 0;
+    await tester.pumpWidget(
+      _wrap(
+        SizedBox(
+          width: 240,
+          child: PikoSettingsNavItem(
+            label: 'Delete Channel',
+            icon: LucideIcons.trash2,
+            selected: false,
+            danger: true,
+            onTap: () => tapped++,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Delete Channel'), findsOneWidget);
+    await tester.tap(find.text('Delete Channel'));
+    expect(tapped, 1);
+  });
+
   testWidgets('Name preview can switch between animations and close', (
     tester,
   ) async {
