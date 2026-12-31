@@ -15,9 +15,12 @@ import 'message_formatters.dart';
 import 'server_onboarding_panel.dart';
 import 'server_discovery_settings_panel.dart';
 import 'server_profile_panel.dart';
+import 'server_automod_panel.dart';
+import 'server_channels_panel.dart';
 
 enum ServerSettingsTab {
   overview('Overview', LucideIcons.slidersHorizontal),
+  channels('Channels', LucideIcons.hash),
   discovery('Discovery', LucideIcons.compass),
   onboarding('Onboarding', LucideIcons.listChecks),
   roles('Roles', LucideIcons.shield),
@@ -25,6 +28,8 @@ enum ServerSettingsTab {
   invites('Invites', LucideIcons.link),
   bans('Bans & Timeouts', LucideIcons.gavel),
   auditLog('Audit Log', LucideIcons.history),
+  automod('AutoMod', LucideIcons.shieldAlert),
+  trash('Trash', LucideIcons.trash2),
   bots('Server tools', LucideIcons.bot);
 
   const ServerSettingsTab(this.label, this.icon);
@@ -103,6 +108,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   List<YapinServerBan> _bans = const <YapinServerBan>[];
   List<YapinServerTimeout> _timeouts = const <YapinServerTimeout>[];
   List<YapinAuditEntry> _auditEntries = const <YapinAuditEntry>[];
+  List<Map<String, dynamic>> _trashItems = const <Map<String, dynamic>>[];
+  bool _loadingTrash = false;
   List<YapinServerBot> _serverBots = const <YapinServerBot>[];
   bool _loadingBots = false;
   String? _botError;
@@ -154,6 +161,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
 
     return <ServerSettingsTab>[
       if (canManageServer) ServerSettingsTab.overview,
+      if (canManageServer) ServerSettingsTab.channels,
+      if (canManageServer) ServerSettingsTab.automod,
+      if (canManageServer) ServerSettingsTab.trash,
       if (canManageServer) ServerSettingsTab.discovery,
       if (canManageServer &&
           canManageRoles &&
@@ -225,11 +235,31 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
           _serverBots = bots;
           _loadingBots = false;
         });
+      case ServerSettingsTab.trash:
+        setState(() => _loadingTrash = true);
+        try {
+          final items = await controller.fetchServerTrash(sid);
+          if (!mounted) return;
+          setState(() {
+            _trashItems = items;
+            _loadingTrash = false;
+          });
+        } on Object catch (error) {
+          if (!mounted) return;
+          setState(() => _loadingTrash = false);
+          showPikoToast(
+            context: context,
+            message: error.toString(),
+            variant: PikoToastVariant.danger,
+          );
+        }
       case ServerSettingsTab.overview:
+      case ServerSettingsTab.channels:
       case ServerSettingsTab.discovery:
       case ServerSettingsTab.onboarding:
       case ServerSettingsTab.roles:
       case ServerSettingsTab.members:
+      case ServerSettingsTab.automod:
         break;
     }
   }
@@ -685,6 +715,8 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                 child: switch (currentTab) {
                                   ServerSettingsTab.overview =>
                                     ServerProfilePanel(serverId: server.id),
+                                  ServerSettingsTab.channels =>
+                                    ServerChannelsPanel(serverId: server.id),
                                   ServerSettingsTab.discovery =>
                                     ServerDiscoverySettingsPanel(
                                       serverId: server.id,
@@ -710,6 +742,11 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                   ServerSettingsTab.auditLog => _buildAuditLog(
                                     colors,
                                     state,
+                                  ),
+                                  ServerSettingsTab.automod =>
+                                    ServerAutoModPanel(serverId: server.id),
+                                  ServerSettingsTab.trash => _buildTrash(
+                                    colors,
                                   ),
                                   ServerSettingsTab.bots => _buildBots(state),
                                 },
@@ -1843,6 +1880,119 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                       formatMessageTimestamp(entry.createdAt!),
                       style: TextStyle(color: colors.textMuted, fontSize: 11),
                     ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildTrash(PikoColors colors) {
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Deleted channels, categories, threads, and roles can be restored during Yapin’s recovery window.',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+              ),
+            ),
+            PikoIconButton(
+              icon: LucideIcons.rotateCw,
+              tooltip: 'Refresh trash',
+              size: 28,
+              iconSize: 16,
+              onPressed: () => _loadTabData(ServerSettingsTab.trash),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (_loadingTrash)
+          const Center(child: PikoSpinner())
+        else if (_trashItems.isEmpty)
+          PikoBanner(
+            message: 'Nothing in the trash for this server.',
+            variant: PikoBannerVariant.info,
+          )
+        else
+          for (final item in _trashItems)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors.surfaceElevated,
+                border: Border.all(color: colors.border),
+                borderRadius: BorderRadius.circular(PikoRadii.md),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    item['kind']?.toString() == 'role'
+                        ? LucideIcons.shield
+                        : LucideIcons.archiveRestore,
+                    size: 16,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          item['name']?.toString() ??
+                              item['label']?.toString() ??
+                              'Deleted ${item['kind'] ?? 'item'}',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '${item['kind'] ?? 'Item'}${item['deleted_at'] == null ? '' : ' · ${item['deleted_at']}'}',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PikoButton(
+                    label: 'Restore',
+                    size: PikoButtonSize.sm,
+                    variant: PikoButtonVariant.secondary,
+                    onPressed: item['id'] == null
+                        ? null
+                        : () async {
+                            try {
+                              await controller.restoreServerTrashItem(
+                                item['id'].toString(),
+                              );
+                              if (!mounted) return;
+                              setState(
+                                () => _trashItems = _trashItems
+                                    .where((row) => row['id'] != item['id'])
+                                    .toList(),
+                              );
+                              showPikoToast(
+                                context: context,
+                                message: 'Item restored',
+                                variant: PikoToastVariant.success,
+                              );
+                            } on Object catch (error) {
+                              if (!mounted) return;
+                              showPikoToast(
+                                context: context,
+                                message: error.toString(),
+                                variant: PikoToastVariant.danger,
+                              );
+                            }
+                          },
+                  ),
                 ],
               ),
             ),

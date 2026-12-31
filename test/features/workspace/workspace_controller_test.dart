@@ -55,6 +55,32 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Future<void> revokeAuthorizedApp(String appId) async {}
 
   @override
+  Future<Map<String, dynamic>> fetchServerAutoMod(String serverId) async => {};
+  @override
+  Future<Map<String, dynamic>> saveServerAutoMod(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async => config;
+  @override
+  Future<dynamic> testServerAutoMod(String serverId, String text) async => null;
+  @override
+  Future<List<Map<String, dynamic>>> fetchServerTrash(String serverId) async =>
+      [];
+  @override
+  Future<void> restoreServerTrashItem(String id) async {}
+  @override
+  Future<String> createServerChannel(
+    String serverId, {
+    required String name,
+    required String kind,
+  }) async => 'channel-id';
+  @override
+  Future<String> createServerCategory(String serverId, String name) async =>
+      'category-id';
+  @override
+  Future<void> renameServerCategory(String categoryId, String name) async {}
+
+  @override
   Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async =>
       const YapinOnboardingConfig();
   @override

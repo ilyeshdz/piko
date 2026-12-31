@@ -1742,6 +1742,88 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     }
   }
 
+  Future<Map<String, dynamic>> fetchServerAutoMod(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return const <String, dynamic>{};
+    return repo.fetchServerAutoMod(serverId);
+  }
+
+  Future<Map<String, dynamic>> saveServerAutoMod(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return config;
+    return repo.saveServerAutoMod(serverId, config);
+  }
+
+  Future<dynamic> testServerAutoMod(String serverId, String text) async {
+    final repo = _repo;
+    if (repo == null) return null;
+    return repo.testServerAutoMod(serverId, text);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchServerTrash(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return const <Map<String, dynamic>>[];
+    return repo.fetchServerTrash(serverId);
+  }
+
+  Future<void> restoreServerTrashItem(String id) async {
+    final repo = _repo;
+    if (repo == null) return;
+    await repo.restoreServerTrashItem(id);
+  }
+
+  Future<String> createServerChannel(
+    String serverId, {
+    required String name,
+    required String kind,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return '';
+    return repo.createServerChannel(serverId, name: name, kind: kind);
+  }
+
+  Future<String> createServerCategory(String serverId, String name) async {
+    final repo = _repo;
+    if (repo == null) return '';
+    return repo.createServerCategory(serverId, name);
+  }
+
+  Future<void> renameServerCategory(String categoryId, String name) async {
+    final repo = _repo;
+    if (repo == null) return;
+    await repo.renameServerCategory(categoryId, name);
+  }
+
+  Future<void> refreshServerChannels(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final payload = await repo.bootstrap(openServerId: serverId);
+    if (!ref.mounted) return;
+    final current = state;
+    state = current.copyWith(
+      servers: <YapinServer>[
+        for (final server in current.servers)
+          if (!payload.servers.any((fresh) => fresh.id == server.id)) server,
+        ...payload.servers,
+      ],
+      categories: <ChannelCategory>[
+        ...current.categories.where(
+          (category) => category.serverId != serverId,
+        ),
+        ...payload.categories.where(
+          (category) => category.serverId == serverId,
+        ),
+      ],
+      channels: <YapinChannel>[
+        ...current.channels.where((channel) => channel.serverId != serverId),
+        ...payload.channels.where((channel) => channel.serverId == serverId),
+      ],
+    );
+  }
+
   Future<List<YapinServerInvite>> fetchServerInvites(String serverId) async {
     final repo = _repo;
     if (repo == null) return const <YapinServerInvite>[];

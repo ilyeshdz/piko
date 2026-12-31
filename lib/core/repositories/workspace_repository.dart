@@ -211,6 +211,21 @@ abstract class WorkspaceRepository {
   Future<List<YapinServerBan>> fetchServerBans(String serverId);
   Future<List<YapinServerTimeout>> fetchServerTimeouts(String serverId);
   Future<List<YapinAuditEntry>> fetchAuditLog(String serverId);
+  Future<Map<String, dynamic>> fetchServerAutoMod(String serverId);
+  Future<Map<String, dynamic>> saveServerAutoMod(
+    String serverId,
+    Map<String, dynamic> config,
+  );
+  Future<dynamic> testServerAutoMod(String serverId, String text);
+  Future<List<Map<String, dynamic>>> fetchServerTrash(String serverId);
+  Future<void> restoreServerTrashItem(String id);
+  Future<String> createServerChannel(
+    String serverId, {
+    required String name,
+    required String kind,
+  });
+  Future<String> createServerCategory(String serverId, String name);
+  Future<void> renameServerCategory(String categoryId, String name);
   Future<List<YapinServerInvite>> fetchServerInvites(String serverId);
   Future<YapinServerInvite> createServerInviteLink(String serverId);
   Future<YapinServerInvite> createSkipApplyInvite(String serverId);
@@ -1358,6 +1373,91 @@ class LiveYapinRepository implements WorkspaceRepository {
         .whereType<Map>()
         .map((e) => YapinAuditEntry.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchServerAutoMod(String serverId) async {
+    final raw = await httpClient.rpc(
+      'server_automod_get',
+      params: <String, dynamic>{'sid': serverId},
+    );
+    return raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+  }
+
+  @override
+  Future<Map<String, dynamic>> saveServerAutoMod(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async {
+    final raw = await httpClient.rpc(
+      'server_automod_set',
+      params: <String, dynamic>{'sid': serverId, 'cfg': config},
+    );
+    return raw is Map ? Map<String, dynamic>.from(raw) : config;
+  }
+
+  @override
+  Future<dynamic> testServerAutoMod(String serverId, String text) async =>
+      httpClient.rpc(
+        'server_automod_test',
+        params: <String, dynamic>{'sid': serverId, 'txt': text},
+      );
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchServerTrash(String serverId) async {
+    final raw = await httpClient.rpc(
+      'trash_list',
+      params: <String, dynamic>{'sid': serverId},
+    );
+    if (raw is! Map || raw['items'] is! List) {
+      return const <Map<String, dynamic>>[];
+    }
+    return (raw['items'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> restoreServerTrashItem(String id) async {
+    await httpClient.rpc(
+      'trash_restore',
+      params: <String, dynamic>{'p_id': id},
+    );
+  }
+
+  @override
+  Future<String> createServerChannel(
+    String serverId, {
+    required String name,
+    required String kind,
+  }) async {
+    final raw = await httpClient.rpc(
+      'create_channel',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'channel_name': name.trim(),
+        'channel_kind': kind,
+      },
+    );
+    return raw?.toString() ?? '';
+  }
+
+  @override
+  Future<String> createServerCategory(String serverId, String name) async {
+    final raw = await httpClient.rpc(
+      'create_category',
+      params: <String, dynamic>{'sid': serverId, 'p_name': name.trim()},
+    );
+    return raw?.toString() ?? '';
+  }
+
+  @override
+  Future<void> renameServerCategory(String categoryId, String name) async {
+    await httpClient.rpc(
+      'rename_category',
+      params: <String, dynamic>{'cid': categoryId, 'p_name': name.trim()},
+    );
   }
 
   @override
@@ -2805,6 +2905,10 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       <String, List<YapinServerTimeout>>{};
   final Map<String, List<YapinAuditEntry>> _auditLog =
       <String, List<YapinAuditEntry>>{};
+  final Map<String, Map<String, dynamic>> _demoAutoMod =
+      <String, Map<String, dynamic>>{};
+  final Map<String, List<Map<String, dynamic>>> _demoTrash =
+      <String, List<Map<String, dynamic>>>{};
   YapinPrivacySettings _privacySettings = const YapinPrivacySettings();
   final Map<String, List<YapinServerInvite>> _invites =
       <String, List<YapinServerInvite>>{};
@@ -4309,6 +4413,173 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   Future<List<YapinAuditEntry>> fetchAuditLog(String serverId) async {
     return List<YapinAuditEntry>.from(
       _auditLog[serverId] ?? const <YapinAuditEntry>[],
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchServerAutoMod(String serverId) async =>
+      Map<String, dynamic>.from(
+        _demoAutoMod.putIfAbsent(
+          serverId,
+          () => <String, dynamic>{
+            'enabled': false,
+            'words': <String>[],
+            'swears': false,
+            'links': 'off',
+            'link_sites': <String>[],
+            'allow_sites': <String>[],
+            'invites': false,
+            'max_mentions': null,
+            'exempt_roles': <String>[],
+            'exempt_channels': <String>[],
+            'alert_channel': null,
+            'timeout_minutes': 0,
+            'block_message': null,
+            'names': false,
+            'evasion': false,
+          },
+        ),
+      );
+
+  @override
+  Future<Map<String, dynamic>> saveServerAutoMod(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async {
+    _demoAutoMod[serverId] = Map<String, dynamic>.from(config);
+    return Map<String, dynamic>.from(config);
+  }
+
+  @override
+  Future<dynamic> testServerAutoMod(String serverId, String text) async =>
+      <String, dynamic>{'matched': false, 'reason': null};
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchServerTrash(String serverId) async =>
+      List<Map<String, dynamic>>.from(
+        _demoTrash[serverId] ?? const <Map<String, dynamic>>[],
+      );
+
+  @override
+  Future<void> restoreServerTrashItem(String id) async {
+    for (final items in _demoTrash.values) {
+      items.removeWhere((item) => item['id']?.toString() == id);
+    }
+  }
+
+  @override
+  Future<String> createServerChannel(
+    String serverId, {
+    required String name,
+    required String kind,
+  }) async {
+    final id = 'demo-${_uuid.v4()}';
+    _bootstrap = BootstrapPayload(
+      profiles: _bootstrap.profiles,
+      servers: _bootstrap.servers,
+      categories: _bootstrap.categories,
+      channels: <YapinChannel>[
+        ..._bootstrap.channels,
+        YapinChannel(
+          id: id,
+          kind: kind,
+          name: name.trim(),
+          serverId: serverId,
+          position:
+              _bootstrap.channels
+                  .where((channel) => channel.serverId == serverId)
+                  .length +
+              1,
+        ),
+      ],
+      dmChannels: _bootstrap.dmChannels,
+      membersByServer: _bootstrap.membersByServer,
+      memberNicknames: _bootstrap.memberNicknames,
+      rolesByServer: _bootstrap.rolesByServer,
+      memberRolesByServer: _bootstrap.memberRolesByServer,
+      featureFlagsByKey: _bootstrap.featureFlagsByKey,
+      unreadByChannel: _bootstrap.unreadByChannel,
+      mentionsByChannel: _bootstrap.mentionsByChannel,
+      mutedChannelIds: _bootstrap.mutedChannelIds,
+      mutedServerIds: _bootstrap.mutedServerIds,
+      blockedIds: _bootstrap.blockedIds,
+      friends: _bootstrap.friends,
+      emojis: _bootstrap.emojis,
+      featureFlags: _bootstrap.featureFlags,
+    );
+    return id;
+  }
+
+  @override
+  Future<String> createServerCategory(String serverId, String name) async {
+    final id = 'demo-category-${_uuid.v4()}';
+    _bootstrap = BootstrapPayload(
+      profiles: _bootstrap.profiles,
+      servers: _bootstrap.servers,
+      categories: <ChannelCategory>[
+        ..._bootstrap.categories,
+        ChannelCategory(
+          id: id,
+          serverId: serverId,
+          name: name.trim(),
+          position:
+              _bootstrap.categories
+                  .where((category) => category.serverId == serverId)
+                  .length +
+              1,
+        ),
+      ],
+      channels: _bootstrap.channels,
+      dmChannels: _bootstrap.dmChannels,
+      membersByServer: _bootstrap.membersByServer,
+      memberNicknames: _bootstrap.memberNicknames,
+      rolesByServer: _bootstrap.rolesByServer,
+      memberRolesByServer: _bootstrap.memberRolesByServer,
+      featureFlagsByKey: _bootstrap.featureFlagsByKey,
+      unreadByChannel: _bootstrap.unreadByChannel,
+      mentionsByChannel: _bootstrap.mentionsByChannel,
+      mutedChannelIds: _bootstrap.mutedChannelIds,
+      mutedServerIds: _bootstrap.mutedServerIds,
+      blockedIds: _bootstrap.blockedIds,
+      friends: _bootstrap.friends,
+      emojis: _bootstrap.emojis,
+      featureFlags: _bootstrap.featureFlags,
+    );
+    return id;
+  }
+
+  @override
+  Future<void> renameServerCategory(String categoryId, String name) async {
+    _bootstrap = BootstrapPayload(
+      profiles: _bootstrap.profiles,
+      servers: _bootstrap.servers,
+      categories: _bootstrap.categories
+          .map(
+            (category) => category.id == categoryId
+                ? ChannelCategory(
+                    id: category.id,
+                    serverId: category.serverId,
+                    name: name.trim(),
+                    position: category.position,
+                  )
+                : category,
+          )
+          .toList(),
+      channels: _bootstrap.channels,
+      dmChannels: _bootstrap.dmChannels,
+      membersByServer: _bootstrap.membersByServer,
+      memberNicknames: _bootstrap.memberNicknames,
+      rolesByServer: _bootstrap.rolesByServer,
+      memberRolesByServer: _bootstrap.memberRolesByServer,
+      featureFlagsByKey: _bootstrap.featureFlagsByKey,
+      unreadByChannel: _bootstrap.unreadByChannel,
+      mentionsByChannel: _bootstrap.mentionsByChannel,
+      mutedChannelIds: _bootstrap.mutedChannelIds,
+      mutedServerIds: _bootstrap.mutedServerIds,
+      blockedIds: _bootstrap.blockedIds,
+      friends: _bootstrap.friends,
+      emojis: _bootstrap.emojis,
+      featureFlags: _bootstrap.featureFlags,
     );
   }
 
