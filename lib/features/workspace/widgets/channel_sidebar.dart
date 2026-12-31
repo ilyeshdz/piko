@@ -372,142 +372,181 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     try {
       await showPikoDialog<void>(
         context: context,
-        barrierLabel: 'Edit channel',
+        barrierLabel: 'Channel settings',
         builder: (dialogContext) => StatefulBuilder(
-          builder: (dialogContext, setDialogState) => PikoDialog(
-            title: 'Channel settings',
-            content: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Container(
-                  width: 124,
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: context.pikoColors.sidebarBg,
-                    borderRadius: BorderRadius.circular(PikoRadii.md),
+          builder: (dialogContext, setDialogState) {
+            final colors = dialogContext.pikoColors;
+            return PikoModalFrame(
+              maxWidth: 920,
+              maxHeight: 640,
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 220,
+                    decoration: BoxDecoration(
+                      color: colors.sidebarBg,
+                      border: Border(right: BorderSide(color: colors.border)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+                          child: Text(
+                            'CHANNEL SETTINGS',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: .5,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: PikoButton(
+                            label: 'Overview',
+                            icon: LucideIcons.settings2,
+                            expand: true,
+                            variant: PikoButtonVariant.secondary,
+                            onPressed: () {},
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'CHANNEL',
-                        style: TextStyle(
-                          color: context.pikoColors.textMuted,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: .5,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: context.pikoColors.hoverBg,
-                          borderRadius: BorderRadius.circular(PikoRadii.sm),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 8,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Container(
+                          height: 52,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(color: colors.border),
+                            ),
                           ),
                           child: Row(
                             children: <Widget>[
-                              Icon(
-                                LucideIcons.settings2,
-                                size: 14,
-                                color: context.pikoColors.textPrimary,
-                              ),
-                              const SizedBox(width: 7),
                               Text(
                                 'Overview',
                                 style: TextStyle(
-                                  color: context.pikoColors.textPrimary,
-                                  fontSize: 12,
+                                  color: colors.textPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
                                 ),
+                              ),
+                              const Spacer(),
+                              PikoIconButton(
+                                icon: LucideIcons.x,
+                                tooltip: 'Close',
+                                shortcuts: const <String>['Esc'],
+                                tooltipDirection: PikoTooltipDirection.bottom,
+                                onPressed: () =>
+                                    Navigator.of(dialogContext).pop(),
                               ),
                             ],
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Text(
-                        'Channel details',
-                        style: TextStyle(
-                          color: context.pikoColors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                Text(
+                                  'Channel details',
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 18),
+                                PikoInput(
+                                  controller: name,
+                                  label: 'Name',
+                                  onChanged: (_) => setDialogState(() {}),
+                                ),
+                                const SizedBox(height: 16),
+                                PikoInput(
+                                  controller: topic,
+                                  label: 'Topic',
+                                  minLines: 3,
+                                  maxLines: 4,
+                                  maxLength: 1024,
+                                  hintText: 'What is this channel for?',
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      PikoInput(
-                        controller: name,
-                        label: 'Name',
-                        onChanged: (_) => setDialogState(() {}),
-                      ),
-                      const SizedBox(height: 12),
-                      PikoInput(
-                        controller: topic,
-                        label: 'Topic',
-                        minLines: 3,
-                        maxLines: 4,
-                        maxLength: 1024,
-                        hintText: 'What is this channel for?',
-                      ),
-                    ],
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(color: colors.border),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: <Widget>[
+                              PikoButton(
+                                label: 'Cancel',
+                                variant: PikoButtonVariant.secondary,
+                                onPressed: submitting
+                                    ? null
+                                    : () => Navigator.of(dialogContext).pop(),
+                              ),
+                              const SizedBox(width: 8),
+                              PikoButton(
+                                label: 'Save changes',
+                                loading: submitting,
+                                onPressed:
+                                    name.text.trim().isEmpty || submitting
+                                    ? null
+                                    : () async {
+                                        setDialogState(() => submitting = true);
+                                        try {
+                                          final controller = ref.read(
+                                            workspaceControllerProvider
+                                                .notifier,
+                                          );
+                                          await controller.updateServerChannel(
+                                            channel.id,
+                                            name: name.text.trim(),
+                                            topic: topic.text,
+                                          );
+                                          await controller
+                                              .refreshServerChannels(
+                                                channel.serverId!,
+                                              );
+                                          if (!dialogContext.mounted) return;
+                                          Navigator.of(dialogContext).pop();
+                                        } on Object catch (error) {
+                                          if (!dialogContext.mounted) return;
+                                          setDialogState(
+                                            () => submitting = false,
+                                          );
+                                          showPikoToast(
+                                            context: dialogContext,
+                                            message: error.toString(),
+                                            variant: PikoToastVariant.danger,
+                                          );
+                                        }
+                                      },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            actions: <Widget>[
-              PikoButton(
-                label: 'Cancel',
-                variant: PikoButtonVariant.secondary,
-                onPressed: submitting
-                    ? null
-                    : () => Navigator.of(dialogContext).pop(),
+                ],
               ),
-              PikoButton(
-                label: 'Save changes',
-                loading: submitting,
-                onPressed: name.text.trim().isEmpty || submitting
-                    ? null
-                    : () async {
-                        setDialogState(() => submitting = true);
-                        try {
-                          final controller = ref.read(
-                            workspaceControllerProvider.notifier,
-                          );
-                          await controller.updateServerChannel(
-                            channel.id,
-                            name: name.text.trim(),
-                            topic: topic.text,
-                          );
-                          await controller.refreshServerChannels(
-                            channel.serverId!,
-                          );
-                          if (!dialogContext.mounted) return;
-                          Navigator.of(dialogContext).pop();
-                        } on Object catch (error) {
-                          if (!dialogContext.mounted) return;
-                          setDialogState(() => submitting = false);
-                          showPikoToast(
-                            context: dialogContext,
-                            message: error.toString(),
-                            variant: PikoToastVariant.danger,
-                          );
-                        }
-                      },
-              ),
-            ],
-          ),
+            );
+          },
         ),
       );
     } finally {
