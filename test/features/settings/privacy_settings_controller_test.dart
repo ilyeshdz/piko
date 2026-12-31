@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/core/models/yapin_privacy_settings.dart';
@@ -10,6 +12,7 @@ class _PrivacyRepository implements WorkspaceRepository {
   YapinPrivacySettings? previousSave;
   YapinPrivacySettings? nextSave;
   bool failSave = false;
+  Completer<void>? saveCompleter;
 
   @override
   Future<YapinPrivacySettings> fetchPrivacySettings() async => settings;
@@ -21,6 +24,7 @@ class _PrivacyRepository implements WorkspaceRepository {
   }) async {
     previousSave = previous;
     nextSave = settings;
+    await saveCompleter?.future;
     if (failSave) throw StateError('save failed');
     this.settings = settings;
   }
@@ -59,6 +63,36 @@ void main() {
             .readReceiptsEnabled,
         isFalse,
       );
+      expect(
+        container.read(privacySettingsControllerProvider).loading,
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'saving never returns the privacy section to full-page loading',
+    () async {
+      final repository = _PrivacyRepository()
+        ..saveCompleter = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [workspaceRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      await Future<void>.delayed(Duration.zero);
+      final save = container
+          .read(privacySettingsControllerProvider.notifier)
+          .update(repository.settings.copyWith(readReceiptsEnabled: false));
+      final savingState = container.read(privacySettingsControllerProvider);
+      expect(savingState.loading, isFalse);
+      expect(savingState.saving, isTrue);
+
+      repository.saveCompleter!.complete();
+      await save;
+      final savedState = container.read(privacySettingsControllerProvider);
+      expect(savedState.loading, isFalse);
+      expect(savedState.saving, isFalse);
     },
   );
 
@@ -79,6 +113,7 @@ void main() {
 
     final state = container.read(privacySettingsControllerProvider);
     expect(state.settings.readReceiptsEnabled, isTrue);
+    expect(state.loading, isFalse);
     expect(state.error, contains('Could not save privacy settings'));
     expect(state.saving, isFalse);
   });

@@ -55,17 +55,18 @@ class PrivacySettingsController extends Notifier<PrivacySettingsState> {
     final previous = state.settings;
     final repository = ref.read(workspaceRepositoryProvider);
     if (repository == null || state.saving) return;
-    state = PrivacySettingsState(settings: next, saving: true);
+    state = PrivacySettingsState(settings: next, loading: false, saving: true);
     try {
       await repository
           .updatePrivacySettings(previous: previous, settings: next)
           .timeout(const Duration(seconds: 30));
       if (!ref.mounted) return;
-      state = PrivacySettingsState(settings: next);
+      state = PrivacySettingsState(settings: next, loading: false);
     } catch (error) {
       if (!ref.mounted) return;
       state = PrivacySettingsState(
         settings: previous,
+        loading: false,
         error: 'Could not save privacy settings: $error',
       );
     }
