@@ -14,8 +14,8 @@ Future<T?> showPikoDialog<T>({
   String barrierLabel = 'Dismiss dialog',
   Color? barrierColor,
   Duration transitionDuration = const Duration(milliseconds: 140),
-}) {
-  return showGeneralDialog<T>(
+}) async {
+  final result = await showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: barrierLabel,
@@ -33,6 +33,10 @@ Future<T?> showPikoDialog<T>({
     },
     pageBuilder: (dialogContext, _, _) => builder(dialogContext),
   );
+  // Keep caller-owned controllers alive until the reverse transition has
+  // removed the dialog subtree. Navigator pop futures can resolve earlier.
+  await Future<void>.delayed(transitionDuration);
+  return result;
 }
 
 /// Centered elevated modal chrome that works both inside [showPikoDialog] and
