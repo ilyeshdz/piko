@@ -2646,60 +2646,14 @@ class _SettingsNavRow extends StatefulWidget {
 }
 
 class _SettingsNavRowState extends State<_SettingsNavRow> {
-  bool _hovered = false;
-
   @override
-  Widget build(BuildContext context) {
-    final colors = context.pikoColors;
-    final bg = widget.selected
-        ? colors.activeItemBg
-        : (_hovered ? colors.hoverBg : Colors.transparent);
-    final fg = widget.selected || _hovered
-        ? colors.textPrimary
-        : colors.textSecondary;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.5),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Container(
-            height: 34,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(PikoRadii.sm),
-            ),
-            child: Row(
-              children: <Widget>[
-                Icon(widget.tab.icon, size: 16, color: fg),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    widget.tab.label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 13.5,
-                      fontWeight: widget.selected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                    ),
-                  ),
-                ),
-                if (widget.expanded)
-                  Icon(LucideIcons.chevronDown, size: 15, color: fg),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PikoSettingsNavItem(
+    label: widget.tab.label,
+    icon: widget.tab.icon,
+    selected: widget.selected,
+    expanded: widget.expanded,
+    onTap: widget.onTap,
+  );
 }
 
 class _SettingsSectionTree extends StatelessWidget {

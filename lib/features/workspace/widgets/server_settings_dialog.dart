@@ -2097,58 +2097,13 @@ class _SidebarTabTile extends StatefulWidget {
 }
 
 class _SidebarTabTileState extends State<_SidebarTabTile> {
-  bool _hovered = false;
-
   @override
-  Widget build(BuildContext context) {
-    final colors = context.pikoColors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: widget.selected
-                ? colors.activeItemBg
-                : (_hovered ? colors.hoverBg : Colors.transparent),
-            borderRadius: BorderRadius.circular(PikoRadii.sm),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                widget.tab.icon,
-                size: 16,
-                color: widget.selected
-                    ? colors.textPrimary
-                    : colors.textSecondary,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  widget.tab.label,
-                  style: TextStyle(
-                    color: widget.selected
-                        ? colors.textPrimary
-                        : colors.textSecondary,
-                    fontSize: 13,
-                    fontWeight: widget.selected
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PikoSettingsNavItem(
+    label: widget.tab.label,
+    icon: widget.tab.icon,
+    selected: widget.selected,
+    onTap: widget.onTap,
+  );
 }
 
 class _RoleListTile extends StatelessWidget {

@@ -1,8 +1,85 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'tokens.dart';
+
+/// Shared navigation row used by user, server, and resource settings sidebars.
+class PikoSettingsNavItem extends StatefulWidget {
+  const PikoSettingsNavItem({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+    this.expanded = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  State<PikoSettingsNavItem> createState() => _PikoSettingsNavItemState();
+}
+
+class _PikoSettingsNavItemState extends State<PikoSettingsNavItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final foreground = widget.selected || _hovered
+        ? colors.textPrimary
+        : colors.textSecondary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: widget.selected
+                  ? colors.activeItemBg
+                  : (_hovered ? colors.hoverBg : Colors.transparent),
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(widget.icon, size: 16, color: foreground),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 13.5,
+                      fontWeight: widget.selected
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (widget.expanded)
+                  Icon(LucideIcons.chevronDown, size: 15, color: foreground),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Compact binary toggle switch.
 class PikoSwitch extends StatefulWidget {
