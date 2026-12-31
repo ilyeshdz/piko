@@ -280,27 +280,97 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
             title: categoryId == null
                 ? 'Create channel'
                 : 'Create channel in category',
-            subtitle: 'This channel will be created on your Yapin server.',
+            subtitle:
+                'in ${widget.state.servers.where((s) => s.id == serverId).firstOrNull?.name ?? 'server'}',
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                Text(
+                  'Channel Type',
+                  style: TextStyle(
+                    color: context.pikoColors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final option in <(String, String, String, IconData)>[
+                  (
+                    'text',
+                    'Text',
+                    'Send messages, images, GIFs, emoji, opinions, and puns',
+                    LucideIcons.hash,
+                  ),
+                  (
+                    'voice',
+                    'Voice',
+                    'Hang out together with voice, video, and screen share',
+                    LucideIcons.volume2,
+                  ),
+                  (
+                    'forum',
+                    'Forum',
+                    'Create a space for organized discussions',
+                    LucideIcons.messagesSquare,
+                  ),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(PikoRadii.md),
+                      onTap: () => setDialogState(() => kind = option.$1),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: <Widget>[
+                            Icon(
+                              kind == option.$1
+                                  ? LucideIcons.circleDot
+                                  : LucideIcons.circle,
+                              size: 19,
+                              color: kind == option.$1
+                                  ? context.pikoColors.accent
+                                  : context.pikoColors.textMuted,
+                            ),
+                            const SizedBox(width: 10),
+                            Icon(
+                              option.$4,
+                              size: 17,
+                              color: context.pikoColors.textSecondary,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              option.$2,
+                              style: TextStyle(
+                                color: context.pikoColors.textPrimary,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                option.$3,
+                                style: TextStyle(
+                                  color: context.pikoColors.textMuted,
+                                  fontSize: 11.5,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
                 PikoInput(
                   controller: name,
-                  label: 'Channel name',
+                  label: 'Channel Name',
                   hintText: 'new-channel',
+                  prefixIcon: LucideIcons.hash,
                   onChanged: (_) => setDialogState(() {}),
-                ),
-                const SizedBox(height: 12),
-                PikoDropdown<String>(
-                  value: kind,
-                  items: const <String>['text', 'voice', 'forum'],
-                  labelBuilder: (value) => switch (value) {
-                    'voice' => 'Voice channel',
-                    'forum' => 'Forum channel',
-                    _ => 'Text channel',
-                  },
-                  onChanged: (value) => setDialogState(() => kind = value),
                 ),
               ],
             ),
@@ -364,21 +434,93 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         builder: (dialogContext) => StatefulBuilder(
           builder: (dialogContext, setDialogState) => PikoDialog(
             title: 'Channel settings',
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            content: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                PikoInput(
-                  controller: name,
-                  label: 'Name',
-                  onChanged: (_) => setDialogState(() {}),
+                Container(
+                  width: 124,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: context.pikoColors.sidebarBg,
+                    borderRadius: BorderRadius.circular(PikoRadii.md),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'CHANNEL',
+                        style: TextStyle(
+                          color: context.pikoColors.textMuted,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .5,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.pikoColors.hoverBg,
+                          borderRadius: BorderRadius.circular(PikoRadii.sm),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Icon(
+                                LucideIcons.settings2,
+                                size: 14,
+                                color: context.pikoColors.textPrimary,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                'Overview',
+                                style: TextStyle(
+                                  color: context.pikoColors.textPrimary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-                PikoInput(
-                  controller: topic,
-                  label: 'Topic',
-                  maxLength: 1024,
-                  hintText: 'What is this channel for?',
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Text(
+                        'Channel details',
+                        style: TextStyle(
+                          color: context.pikoColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      PikoInput(
+                        controller: name,
+                        label: 'Name',
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+                      const SizedBox(height: 12),
+                      PikoInput(
+                        controller: topic,
+                        label: 'Topic',
+                        minLines: 3,
+                        maxLines: 4,
+                        maxLength: 1024,
+                        hintText: 'What is this channel for?',
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -1008,7 +1150,7 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                         if (canManageChannels)
                           PikoIconButton(
                             icon: LucideIcons.plus,
-                            tooltip: 'Create channel in ${category.name}',
+                            tooltip: 'Create channel',
                             size: 25,
                             iconSize: 14,
                             onPressed: () => _createChannel(
