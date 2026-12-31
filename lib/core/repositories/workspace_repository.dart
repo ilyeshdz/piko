@@ -226,6 +226,12 @@ abstract class WorkspaceRepository {
   });
   Future<String> createServerCategory(String serverId, String name);
   Future<void> renameServerCategory(String categoryId, String name);
+  Future<Map<String, dynamic>> fetchServerLobby(String serverId);
+  Future<void> setServerLobbyEnabled(String serverId, bool enabled);
+  Future<Map<String, dynamic>> saveServerLobby(
+    String serverId,
+    Map<String, dynamic> config,
+  );
   Future<List<YapinServerInvite>> fetchServerInvites(String serverId);
   Future<YapinServerInvite> createServerInviteLink(String serverId);
   Future<YapinServerInvite> createSkipApplyInvite(String serverId);
@@ -1458,6 +1464,65 @@ class LiveYapinRepository implements WorkspaceRepository {
       'rename_category',
       params: <String, dynamic>{'cid': categoryId, 'p_name': name.trim()},
     );
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchServerLobby(String serverId) async {
+    final results = await Future.wait<dynamic>(<Future<dynamic>>[
+      httpClient.restGet(
+        'server_lobby',
+        queryParameters: <String, dynamic>{
+          'server_id': 'eq.$serverId',
+          'limit': '1',
+        },
+      ),
+      httpClient.restGet(
+        'servers',
+        queryParameters: <String, dynamic>{
+          'select': 'lobby_on',
+          'id': 'eq.$serverId',
+          'limit': '1',
+        },
+      ),
+    ]);
+    final rawConfig = results[0] is List && (results[0] as List).isNotEmpty
+        ? (results[0] as List).first
+        : null;
+    final rawServer = results[1] is List && (results[1] as List).isNotEmpty
+        ? (results[1] as List).first
+        : null;
+    return <String, dynamic>{
+      'enabled': rawServer is Map && rawServer['lobby_on'] == true,
+      if (rawConfig is Map) ...Map<String, dynamic>.from(rawConfig),
+    };
+  }
+
+  @override
+  Future<void> setServerLobbyEnabled(String serverId, bool enabled) async {
+    await httpClient.rpc(
+      'set_server_lobby_on',
+      params: <String, dynamic>{'sid': serverId, 'p_on': enabled},
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> saveServerLobby(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async {
+    await httpClient.rpc(
+      'set_server_lobby_v2',
+      params: <String, dynamic>{
+        'sid': serverId,
+        'p_about': config['about'] ?? '',
+        'p_faq': config['faq'] ?? <dynamic>[],
+        'p_featured': config['featured'] ?? <String>[],
+        'p_show_staff': config['show_staff'] ?? true,
+        'p_style': config['style'] ?? <String, dynamic>{},
+        'p_sections': config['sections'] ?? <dynamic>[],
+      },
+    );
+    return config;
   }
 
   @override
@@ -2906,6 +2971,8 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
   final Map<String, List<YapinAuditEntry>> _auditLog =
       <String, List<YapinAuditEntry>>{};
   final Map<String, Map<String, dynamic>> _demoAutoMod =
+      <String, Map<String, dynamic>>{};
+  final Map<String, Map<String, dynamic>> _demoLobby =
       <String, Map<String, dynamic>>{};
   final Map<String, List<Map<String, dynamic>>> _demoTrash =
       <String, List<Map<String, dynamic>>>{};
@@ -4581,6 +4648,41 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
       emojis: _bootstrap.emojis,
       featureFlags: _bootstrap.featureFlags,
     );
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchServerLobby(String serverId) async =>
+      Map<String, dynamic>.from(
+        _demoLobby.putIfAbsent(
+          serverId,
+          () => <String, dynamic>{
+            'enabled': false,
+            'about': '',
+            'faq': <Map<String, dynamic>>[],
+            'featured': <String>[],
+            'show_staff': true,
+            'style': <String, dynamic>{},
+            'sections': <Map<String, dynamic>>[],
+          },
+        ),
+      );
+
+  @override
+  Future<void> setServerLobbyEnabled(String serverId, bool enabled) async {
+    final config = _demoLobby.putIfAbsent(
+      serverId,
+      () => <String, dynamic>{'about': '', 'faq': <dynamic>[]},
+    );
+    config['enabled'] = enabled;
+  }
+
+  @override
+  Future<Map<String, dynamic>> saveServerLobby(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async {
+    _demoLobby[serverId] = Map<String, dynamic>.from(config);
+    return Map<String, dynamic>.from(config);
   }
 
   @override

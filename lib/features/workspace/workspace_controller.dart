@@ -1797,6 +1797,27 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     await repo.renameServerCategory(categoryId, name);
   }
 
+  Future<Map<String, dynamic>> fetchServerLobby(String serverId) async {
+    final repo = _repo;
+    if (repo == null) return const <String, dynamic>{};
+    return repo.fetchServerLobby(serverId);
+  }
+
+  Future<void> setServerLobbyEnabled(String serverId, bool enabled) async {
+    final repo = _repo;
+    if (repo == null) return;
+    await repo.setServerLobbyEnabled(serverId, enabled);
+  }
+
+  Future<Map<String, dynamic>> saveServerLobby(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return config;
+    return repo.saveServerLobby(serverId, config);
+  }
+
   Future<void> refreshServerChannels(String serverId) async {
     final repo = _repo;
     if (repo == null) return;

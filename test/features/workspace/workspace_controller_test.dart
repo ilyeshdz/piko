@@ -79,6 +79,15 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       'category-id';
   @override
   Future<void> renameServerCategory(String categoryId, String name) async {}
+  @override
+  Future<Map<String, dynamic>> fetchServerLobby(String serverId) async => {};
+  @override
+  Future<void> setServerLobbyEnabled(String serverId, bool enabled) async {}
+  @override
+  Future<Map<String, dynamic>> saveServerLobby(
+    String serverId,
+    Map<String, dynamic> config,
+  ) async => config;
 
   @override
   Future<YapinOnboardingConfig> fetchServerOnboarding(String serverId) async =>

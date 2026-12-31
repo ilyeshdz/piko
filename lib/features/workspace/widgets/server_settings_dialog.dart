@@ -17,10 +17,12 @@ import 'server_discovery_settings_panel.dart';
 import 'server_profile_panel.dart';
 import 'server_automod_panel.dart';
 import 'server_channels_panel.dart';
+import 'server_lobby_panel.dart';
 
 enum ServerSettingsTab {
   overview('Overview', LucideIcons.slidersHorizontal),
   channels('Channels', LucideIcons.hash),
+  lobby('Lobby', LucideIcons.panelTop),
   discovery('Discovery', LucideIcons.compass),
   onboarding('Onboarding', LucideIcons.listChecks),
   roles('Roles', LucideIcons.shield),
@@ -162,6 +164,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
     return <ServerSettingsTab>[
       if (canManageServer) ServerSettingsTab.overview,
       if (canManageServer) ServerSettingsTab.channels,
+      if (canManageServer) ServerSettingsTab.lobby,
       if (canManageServer) ServerSettingsTab.automod,
       if (canManageServer) ServerSettingsTab.trash,
       if (canManageServer) ServerSettingsTab.discovery,
@@ -255,6 +258,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
         }
       case ServerSettingsTab.overview:
       case ServerSettingsTab.channels:
+      case ServerSettingsTab.lobby:
       case ServerSettingsTab.discovery:
       case ServerSettingsTab.onboarding:
       case ServerSettingsTab.roles:
@@ -717,6 +721,9 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
                                     ServerProfilePanel(serverId: server.id),
                                   ServerSettingsTab.channels =>
                                     ServerChannelsPanel(serverId: server.id),
+                                  ServerSettingsTab.lobby => ServerLobbyPanel(
+                                    serverId: server.id,
+                                  ),
                                   ServerSettingsTab.discovery =>
                                     ServerDiscoverySettingsPanel(
                                       serverId: server.id,
