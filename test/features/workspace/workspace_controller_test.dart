@@ -85,6 +85,17 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
     String channelId, {
     String? name,
     String? topic,
+    String? categoryId,
+    bool? isPrivate,
+    List<String>? allowedRoles,
+    bool? readOnly,
+    List<String>? postRoles,
+    int? slowmode,
+    bool? stage,
+    bool? noImages,
+    bool? noGifs,
+    int? reactionSlowmode,
+    bool? suggestions,
   }) async {}
   @override
   Future<void> deleteServerChannel(String channelId) async {}

@@ -361,6 +361,7 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         ),
       );
     } finally {
+      await Future<void>.delayed(const Duration(milliseconds: 160));
       name.dispose();
     }
   }
@@ -369,6 +370,24 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     final name = TextEditingController(text: channel.name ?? '');
     final topic = TextEditingController(text: channel.topic ?? '');
     var submitting = false;
+    var isPrivate = channel.isPrivate;
+    var readOnly = channel.readOnly;
+    var slowmode = channel.slowmode;
+    var stage = channel.stage;
+    var noImages = channel.noImages;
+    var noGifs = channel.noGifs;
+    var reactionSlowmode = channel.reactionSlowmode;
+    var suggestions = channel.suggestions;
+    var categoryId = channel.categoryId ?? '';
+    var allowedRoles = List<String>.of(channel.allowedRoles);
+    var postRoles = List<String>.of(channel.postRoles);
+    final workspace = widget.state;
+    final serverId = channel.serverId ?? '';
+    bool flag(String key) =>
+        workspace.isFeatureFlagEnabled(key, serverId: serverId);
+    final channelRoles =
+        workspace.rolesByServer[serverId] ?? const <YapinRole>[];
+    final categories = workspace.categoriesForServer(serverId);
     try {
       await showPikoDialog<void>(
         context: context,
@@ -470,14 +489,246 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                   onChanged: (_) => setDialogState(() {}),
                                 ),
                                 const SizedBox(height: 16),
-                                PikoInput(
-                                  controller: topic,
-                                  label: 'Topic',
-                                  minLines: 3,
-                                  maxLines: 4,
-                                  maxLength: 1024,
-                                  hintText: 'What is this channel for?',
+                                if (flag('channel_topics') &&
+                                    channel.kind == 'text') ...<Widget>[
+                                  PikoInput(
+                                    controller: topic,
+                                    label: 'Channel topic',
+                                    minLines: 3,
+                                    maxLines: 4,
+                                    maxLength: 500,
+                                    hintText: 'Let everyone know what this channel is about',
+                                  ),
+                                  const SizedBox(height: 16),
+                                ],
+                                if (categories.isNotEmpty &&
+                                    flag('categories')) ...<Widget>[
+                                  PikoSettingsField(
+                                    label: 'Category',
+                                    stackControl: true,
+                                    child: PikoDropdown<String>(
+                                      value: categoryId,
+                                      items: <String>[
+                                        '',
+                                        ...categories.map((c) => c.id),
+                                      ],
+                                      labelBuilder: (id) => id.isEmpty
+                                          ? 'No category'
+                                          : categories
+                                                .firstWhere((c) => c.id == id)
+                                                .name,
+                                      onChanged: (value) => setDialogState(
+                                        () => categoryId = value,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                ],
+                                PikoSettingsSection(
+                                  title: 'Access',
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: <Widget>[
+                                      PikoSettingTile(
+                                        title: 'Private channel',
+                                        description: 'Only selected roles and members can view this channel.',
+                                        trailing: PikoSwitch(
+                                          value: isPrivate,
+                                          onChanged: (value) => setDialogState(
+                                            () => isPrivate = value,
+                                          ),
+                                        ),
+                                      ),
+                                      if (isPrivate)
+                                        ...channelRoles.map(
+                                          (role) => PikoSettingTile(
+                                            title: role.name,
+                                            compact: true,
+                                            trailing: PikoSwitch(
+                                              value: allowedRoles.contains(
+                                                role.id,
+                                              ),
+                                              onChanged: (value) =>
+                                                  setDialogState(() {
+                                                    if (value) {
+                                                      if (!allowedRoles
+                                                          .contains(role.id)) {
+                                                        allowedRoles.add(
+                                                          role.id,
+                                                        );
+                                                      }
+                                                    } else {
+                                                      allowedRoles.remove(
+                                                        role.id,
+                                                      );
+                                                    }
+                                                  }),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(height: 16),
+                                if (channel.kind == 'text' ||
+                                    channel.kind == 'forum')
+                                  PikoSettingsSection(
+                                    title: 'Posting',
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: <Widget>[
+                                        PikoSettingTile(
+                                          title: 'Read-only',
+                                          description: 'Only the roles selected below can post. Managers can always post.',
+                                          trailing: PikoSwitch(
+                                            value: readOnly,
+                                            onChanged: (value) =>
+                                                setDialogState(
+                                                  () => readOnly = value,
+                                                ),
+                                          ),
+                                        ),
+                                        if (readOnly)
+                                          ...channelRoles.map(
+                                            (role) => PikoSettingTile(
+                                              title: role.name,
+                                              compact: true,
+                                              trailing: PikoSwitch(
+                                                value: postRoles.contains(
+                                                  role.id,
+                                                ),
+                                                onChanged: (value) =>
+                                                    setDialogState(() {
+                                                      if (value) {
+                                                        if (!postRoles.contains(
+                                                          role.id,
+                                                        )) {
+                                                          postRoles.add(
+                                                            role.id,
+                                                          );
+                                                        }
+                                                      } else {
+                                                        postRoles.remove(
+                                                          role.id,
+                                                        );
+                                                      }
+                                                    }),
+                                              ),
+                                            ),
+                                          ),
+                                        PikoSettingsField(
+                                          label: 'Slowmode',
+                                          description: 'How long people wait between messages. Moderators are not affected.',
+                                          stackControl: true,
+                                          child: PikoDropdown<int>(
+                                            value: slowmode,
+                                            items: const <int>[
+                                              0,
+                                              5,
+                                              10,
+                                              15,
+                                              30,
+                                              60,
+                                              120,
+                                              300,
+                                            ],
+                                            labelBuilder: (seconds) =>
+                                                seconds == 0
+                                                ? 'Off'
+                                                : '$seconds seconds',
+                                            onChanged: (value) =>
+                                                setDialogState(
+                                                  () => slowmode = value,
+                                                ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        PikoSettingTile(
+                                          title: 'Block images',
+                                          description: 'Prevent image attachments in this channel.',
+                                          trailing: PikoSwitch(
+                                            value: noImages,
+                                            onChanged: (value) =>
+                                                setDialogState(
+                                                  () => noImages = value,
+                                                ),
+                                          ),
+                                        ),
+                                        if (flag('no_gifs'))
+                                          PikoSettingTile(
+                                            title: 'Block GIFs',
+                                            description:
+                                                'Prevent GIFs in this channel.',
+                                            trailing: PikoSwitch(
+                                              value: noGifs,
+                                              onChanged: (value) =>
+                                                  setDialogState(
+                                                    () => noGifs = value,
+                                                  ),
+                                            ),
+                                          ),
+                                        if (flag('reaction_slowmode'))
+                                          PikoSettingsField(
+                                            label: 'Reaction slowmode',
+                                            description: 'Wait time between adding reactions.',
+                                            stackControl: true,
+                                            child: PikoDropdown<int>(
+                                              value: reactionSlowmode,
+                                              items: const <int>[
+                                                0,
+                                                5,
+                                                10,
+                                                15,
+                                                30,
+                                                60,
+                                                120,
+                                                300,
+                                              ],
+                                              labelBuilder: (seconds) =>
+                                                  seconds == 0
+                                                  ? 'Off'
+                                                  : '$seconds seconds',
+                                              onChanged: (value) =>
+                                                  setDialogState(
+                                                    () => reactionSlowmode =
+                                                        value,
+                                                  ),
+                                            ),
+                                          ),
+                                        if (channel.kind == 'text' &&
+                                            flag('server_suggestions'))
+                                          PikoSettingTile(
+                                            title: 'Suggestions channel',
+                                            description: 'Turn the message box into a suggestion form with voting.',
+                                            trailing: PikoSwitch(
+                                              value: suggestions,
+                                              onChanged: (value) =>
+                                                  setDialogState(
+                                                    () => suggestions = value,
+                                                  ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                if (channel.kind == 'voice' &&
+                                    flag('stage_channels')) ...<Widget>[
+                                  const SizedBox(height: 16),
+                                  PikoSettingsSection(
+                                    title: 'Voice',
+                                    child: PikoSettingTile(
+                                      title: 'Stage channel',
+                                      description: 'Members join as listeners until a moderator invites them to speak.',
+                                      trailing: PikoSwitch(
+                                        value: stage,
+                                        onChanged: (value) =>
+                                            setDialogState(() => stage = value),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -517,6 +768,17 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                                             channel.id,
                                             name: name.text.trim(),
                                             topic: topic.text,
+                                            categoryId: categoryId,
+                                            isPrivate: isPrivate,
+                                            allowedRoles: allowedRoles,
+                                            readOnly: readOnly,
+                                            postRoles: postRoles,
+                                            slowmode: slowmode,
+                                            stage: stage,
+                                            noImages: noImages,
+                                            noGifs: noGifs,
+                                            reactionSlowmode: reactionSlowmode,
+                                            suggestions: suggestions,
                                           );
                                           await controller
                                               .refreshServerChannels(
@@ -550,6 +812,7 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         ),
       );
     } finally {
+      await Future<void>.delayed(const Duration(milliseconds: 160));
       name.dispose();
       topic.dispose();
     }
@@ -611,6 +874,7 @@ class _ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         ),
       );
     } finally {
+      await Future<void>.delayed(const Duration(milliseconds: 160));
       name.dispose();
     }
   }

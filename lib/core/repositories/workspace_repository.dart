@@ -231,6 +231,17 @@ abstract class WorkspaceRepository {
     String channelId, {
     String? name,
     String? topic,
+    String? categoryId,
+    bool? isPrivate,
+    List<String>? allowedRoles,
+    bool? readOnly,
+    List<String>? postRoles,
+    int? slowmode,
+    bool? stage,
+    bool? noImages,
+    bool? noGifs,
+    int? reactionSlowmode,
+    bool? suggestions,
   });
   Future<void> deleteServerChannel(String channelId);
   Future<void> deleteServerCategory(String categoryId);
@@ -1510,12 +1521,49 @@ class LiveYapinRepository implements WorkspaceRepository {
     String channelId, {
     String? name,
     String? topic,
+    String? categoryId,
+    bool? isPrivate,
+    List<String>? allowedRoles,
+    bool? readOnly,
+    List<String>? postRoles,
+    int? slowmode,
+    bool? stage,
+    bool? noImages,
+    bool? noGifs,
+    int? reactionSlowmode,
+    bool? suggestions,
   }) async {
     await httpClient.restPatch(
       'channels',
       body: <String, dynamic>{
         if (name != null) 'name': name.trim(),
         if (topic != null) 'topic': topic.trim().isEmpty ? null : topic.trim(),
+        if (categoryId != null)
+          'category_id': categoryId.isEmpty ? null : categoryId,
+        ...?(isPrivate == null
+            ? null
+            : <String, dynamic>{'private': isPrivate}),
+        ...?(allowedRoles == null
+            ? null
+            : <String, dynamic>{'allowed_roles': allowedRoles}),
+        ...?(readOnly == null
+            ? null
+            : <String, dynamic>{'read_only': readOnly}),
+        ...?(postRoles == null
+            ? null
+            : <String, dynamic>{'post_roles': postRoles}),
+        ...?(slowmode == null ? null : <String, dynamic>{'slowmode': slowmode}),
+        ...?(stage == null ? null : <String, dynamic>{'stage': stage}),
+        ...?(noImages == null
+            ? null
+            : <String, dynamic>{'no_images': noImages}),
+        ...?(noGifs == null ? null : <String, dynamic>{'no_gifs': noGifs}),
+        ...?(reactionSlowmode == null
+            ? null
+            : <String, dynamic>{'reaction_slowmode': reactionSlowmode}),
+        ...?(suggestions == null
+            ? null
+            : <String, dynamic>{'suggestions': suggestions}),
       },
       queryParameters: <String, dynamic>{'id': 'eq.$channelId'},
       headers: const <String, String>{'Prefer': 'return=minimal'},
@@ -4844,22 +4892,36 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     String channelId, {
     String? name,
     String? topic,
+    String? categoryId,
+    bool? isPrivate,
+    List<String>? allowedRoles,
+    bool? readOnly,
+    List<String>? postRoles,
+    int? slowmode,
+    bool? stage,
+    bool? noImages,
+    bool? noGifs,
+    int? reactionSlowmode,
+    bool? suggestions,
   }) async {
     _replaceDemoLayout(
       channels: _bootstrap.channels
           .map(
             (channel) => channel.id == channelId
-                ? YapinChannel(
-                    id: channel.id,
-                    kind: channel.kind,
-                    name: name?.trim() ?? channel.name,
-                    serverId: channel.serverId,
-                    categoryId: channel.categoryId,
-                    position: channel.position,
-                    isPrivate: channel.isPrivate,
-                    readOnly: channel.readOnly,
-                    slowmode: channel.slowmode,
-                    topic: topic ?? channel.topic,
+                ? channel.copyWith(
+                    name: name?.trim(),
+                    topic: topic?.trim(),
+                    categoryId: categoryId,
+                    isPrivate: isPrivate,
+                    allowedRoles: allowedRoles,
+                    readOnly: readOnly,
+                    postRoles: postRoles,
+                    slowmode: slowmode,
+                    stage: stage,
+                    noImages: noImages,
+                    noGifs: noGifs,
+                    reactionSlowmode: reactionSlowmode,
+                    suggestions: suggestions,
                   )
                 : channel,
           )

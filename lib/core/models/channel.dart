@@ -75,6 +75,10 @@ class YapinChannel {
     this.allowedRoles = const <String>[],
     this.postRoles = const <String>[],
     this.stage = false,
+    this.noImages = false,
+    this.noGifs = false,
+    this.reactionSlowmode = 0,
+    this.suggestions = false,
     this.topic,
     this.ticketBy,
     this.ticketPanel,
@@ -98,6 +102,10 @@ class YapinChannel {
   final List<String> allowedRoles;
   final List<String> postRoles;
   final bool stage;
+  final bool noImages;
+  final bool noGifs;
+  final int reactionSlowmode;
+  final bool suggestions;
   final String? topic;
   final String? ticketBy;
   final String? ticketPanel;
@@ -151,6 +159,12 @@ class YapinChannel {
     List<String>? postRoles,
     bool? isPrivate,
     bool? readOnly,
+    int? slowmode,
+    bool? stage,
+    bool? noImages,
+    bool? noGifs,
+    int? reactionSlowmode,
+    bool? suggestions,
     bool? locked,
     int? position,
     String? topic,
@@ -168,7 +182,7 @@ class YapinChannel {
       position: position ?? this.position,
       isPrivate: isPrivate ?? this.isPrivate,
       readOnly: readOnly ?? this.readOnly,
-      slowmode: slowmode,
+      slowmode: slowmode ?? this.slowmode,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
       iconPath: identical(iconPath, _channelSentinel)
           ? this.iconPath
@@ -176,7 +190,11 @@ class YapinChannel {
       memberIds: memberIds ?? this.memberIds,
       allowedRoles: allowedRoles ?? this.allowedRoles,
       postRoles: postRoles ?? this.postRoles,
-      stage: stage,
+      stage: stage ?? this.stage,
+      noImages: noImages ?? this.noImages,
+      noGifs: noGifs ?? this.noGifs,
+      reactionSlowmode: reactionSlowmode ?? this.reactionSlowmode,
+      suggestions: suggestions ?? this.suggestions,
       topic: topic ?? this.topic,
       ticketBy: ticketBy,
       ticketPanel: ticketPanel,
@@ -237,6 +255,12 @@ class YapinChannel {
       allowedRoles: resolvedAllowedRoles,
       postRoles: resolvedPostRoles,
       stage: json['stage'] == true,
+      noImages: json['no_images'] == true,
+      noGifs: json['no_gifs'] == true,
+      reactionSlowmode: json['reaction_slowmode'] is num
+          ? (json['reaction_slowmode'] as num).toInt()
+          : 0,
+      suggestions: json['suggestions'] == true,
       topic: rawTopic is String && rawTopic.trim().isNotEmpty
           ? rawTopic.trim()
           : null,

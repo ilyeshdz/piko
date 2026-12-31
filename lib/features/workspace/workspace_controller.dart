@@ -1807,10 +1807,36 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     String channelId, {
     String? name,
     String? topic,
+    String? categoryId,
+    bool? isPrivate,
+    List<String>? allowedRoles,
+    bool? readOnly,
+    List<String>? postRoles,
+    int? slowmode,
+    bool? stage,
+    bool? noImages,
+    bool? noGifs,
+    int? reactionSlowmode,
+    bool? suggestions,
   }) async {
     final repo = _repo;
     if (repo == null) return;
-    await repo.updateServerChannel(channelId, name: name, topic: topic);
+    await repo.updateServerChannel(
+      channelId,
+      name: name,
+      topic: topic,
+      categoryId: categoryId,
+      isPrivate: isPrivate,
+      allowedRoles: allowedRoles,
+      readOnly: readOnly,
+      postRoles: postRoles,
+      slowmode: slowmode,
+      stage: stage,
+      noImages: noImages,
+      noGifs: noGifs,
+      reactionSlowmode: reactionSlowmode,
+      suggestions: suggestions,
+    );
   }
 
   Future<void> deleteServerChannel(String channelId) async {

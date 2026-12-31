@@ -335,10 +335,7 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
 
   Future<void> _selectTab(ServerSettingsTab tab) async {
     if (_activeTab == tab) return;
-    if (!await _confirmLeaveOnboarding()) {
-      _closingSettings = false;
-      return;
-    }
+    if (!await _confirmLeaveOnboarding()) return;
     if (!mounted) return;
     setState(() => _activeTab = tab);
     await _loadTabData(tab);
@@ -347,7 +344,10 @@ class _ServerSettingsDialogState extends ConsumerState<ServerSettingsDialog> {
   Future<void> _closeSettings() async {
     if (_closingSettings || ModalRoute.of(context)?.isCurrent != true) return;
     _closingSettings = true;
-    if (!await _confirmLeaveOnboarding()) return;
+    if (!await _confirmLeaveOnboarding()) {
+      _closingSettings = false;
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
   }
