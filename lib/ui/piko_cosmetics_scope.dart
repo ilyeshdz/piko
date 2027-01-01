@@ -135,14 +135,14 @@ class PikoDecorativeImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final still = TickerMode.valuesOf(context).enabled
-        ? null
-        : YapinMediaUrlBuilder.decorativeStill(url);
+    final paused = !TickerMode.valuesOf(context).enabled;
+    final still = !paused ? null : YapinMediaUrlBuilder.decorativeStill(url);
     Widget image(String source, Widget error) => Image(
       key: ValueKey(url),
       gaplessPlayback: true,
-      image: PikoImageCache.boundedNetworkProvider(
+      image: PikoImageCache.decorativeProvider(
         source,
+        paused: paused,
         maxWidth: decodePx,
         maxHeight: decodePx,
       ),

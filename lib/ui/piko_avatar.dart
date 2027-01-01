@@ -155,19 +155,28 @@ class PikoAvatar extends StatelessWidget {
                       errorBuilder: (_, _, _) =>
                           fallbackIcon ?? const SizedBox.shrink(),
                     )
-                  : Image(
-                      image: PikoImageCache.boundedNetworkProvider(
-                        resolved.url,
-                        maxWidth: decoDecodePx,
-                        maxHeight: decoDecodePx,
-                      ),
-                      width: decoSize,
-                      height: decoSize,
-                      fit: BoxFit.contain,
-                      opacity: imageOpacity,
-                      filterQuality: FilterQuality.low,
-                      errorBuilder: (_, _, _) =>
-                          fallbackIcon ?? const SizedBox.shrink(),
+                  : Builder(
+                      builder: (context) {
+                        final paused = !TickerMode.valuesOf(context).enabled;
+                        final source = resolved.url;
+                        return Image(
+                          gaplessPlayback: true,
+                          key: ValueKey(source),
+                          image: PikoImageCache.decorativeProvider(
+                            source,
+                            paused: paused,
+                            maxWidth: decoDecodePx,
+                            maxHeight: decoDecodePx,
+                          ),
+                          width: decoSize,
+                          height: decoSize,
+                          fit: BoxFit.contain,
+                          opacity: imageOpacity,
+                          filterQuality: FilterQuality.low,
+                          errorBuilder: (_, _, _) =>
+                              fallbackIcon ?? const SizedBox.shrink(),
+                        );
+                      },
                     ),
             ),
           );

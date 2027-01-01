@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -19,6 +20,62 @@ Widget _wrap(Widget child, {PikoThemePreset preset = PikoThemePreset.oled}) {
 }
 
 void main() {
+  test(
+    'paused artwork preserves signed URLs and uses separate playback keys',
+    () {
+      ImageProvider<Object> provider(String url, {bool paused = true}) =>
+          PikoImageCache.decorativeProvider(
+            url,
+            paused: paused,
+            maxWidth: 96,
+            maxHeight: 48,
+          );
+      const url = 'https://example.com/overlay.GIF?signature=example';
+      final still = provider(url) as PikoStillImage;
+      expect(still.source, const NetworkImage(url));
+      expect(still, provider(url));
+      expect(still, isNot(PikoStillImage(still.source, width: 48, height: 48)));
+      expect(provider(url, paused: false), isA<ResizeImage>());
+      expect(
+        provider('https://example.com/a.deco.webp'),
+        isA<PikoStillImage>(),
+      );
+      expect(provider('https://example.com/a.still.webp'), isA<ResizeImage>());
+      expect(
+        provider('https://example.com/p.png?file=a.gif'),
+        isA<ResizeImage>(),
+      );
+    },
+  );
+
+  testWidgets('paused decorations cache only one fitted GIF frame', (
+    tester,
+  ) async {
+    // Two 4×2 frames, red followed by blue.
+    final source = MemoryImage(
+      base64Decode(
+        'R0lGODlhBAACAIAAAP8AAAAA/yH5BAAKAAAALAAAAAAEAAIAAAIHBEEQBEEQBQAh+QQACgAAACwAAAAABAACAAACBwzDMAzDMAUAOw==',
+      ),
+    );
+    final still = PikoStillImage(source, width: 2, height: 2);
+    await tester.pumpWidget(_wrap(Image(image: still)));
+    for (var i = 0; i < 50; i++) {
+      if (tester.widget<RawImage>(find.byType(RawImage)).image != null) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    final image = tester.widget<RawImage>(find.byType(RawImage)).image!;
+    expect(image.width, 2);
+    expect(image.height, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, same(image));
+    expect(PaintingBinding.instance.imageCache.containsKey(source), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await still.evict();
+  });
+
   testWidgets(
     'decorative GIFs use a still until hovered and respect reduced motion',
     (tester) async {

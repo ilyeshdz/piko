@@ -2422,17 +2422,22 @@ class _ServerBannerHeader extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            Image(
-              image: PikoImageCache.boundedNetworkProvider(
-                bannerUrl,
-                maxWidth: 512,
-                maxHeight: 256,
+            Builder(
+              builder: (context) => Image(
+                key: ValueKey(bannerUrl),
+                gaplessPlayback: true,
+                image: PikoImageCache.decorativeProvider(
+                  bannerUrl,
+                  paused: !TickerMode.valuesOf(context).enabled,
+                  maxWidth: 512,
+                  maxHeight: 256,
+                ),
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.low,
+                alignment: Alignment(alignX, alignY),
+                errorBuilder: (_, _, _) =>
+                    Container(color: colors.surfaceElevated),
               ),
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.low,
-              alignment: Alignment(alignX, alignY),
-              errorBuilder: (_, _, _) =>
-                  Container(color: colors.surfaceElevated),
             ),
             const DecoratedBox(
               decoration: BoxDecoration(

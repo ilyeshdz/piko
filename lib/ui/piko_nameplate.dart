@@ -178,8 +178,11 @@ class _PikoNameplateState extends State<PikoNameplate> {
                       TickerMode(
                         enabled: _hovered && !cosmetics.reduceMotion,
                         child: Image(
-                          image: PikoImageCache.boundedNetworkProvider(
+                          key: ValueKey(animatedUrl),
+                          gaplessPlayback: true,
+                          image: PikoImageCache.decorativeProvider(
                             animatedUrl,
+                            paused: !_hovered || cosmetics.reduceMotion,
                             maxWidth: 384,
                             maxHeight: 128,
                           ),

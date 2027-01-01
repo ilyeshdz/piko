@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 /// so static images, animated GIFs/WebPs, and SVGs stay lean on desktop RAM.
 abstract final class PikoImageCache {
   static const int defaultMaxEntries = 96;
-  static const int defaultMaxBytes = 32 << 20;
+  static const int defaultMaxBytes = 16 << 20;
   // The bundled Fluent emoji set contains hundreds of separate SVGs. Keep
   // enough compiled vectors resident to avoid reparsing them during fast
   // picker scrolling, while retaining a bounded memory budget.
@@ -73,9 +78,34 @@ abstract final class PikoImageCache {
     return max;
   }
 
+  /// Use a one-frame key only for paused media that may be animated.
+  /// Preserve signed URLs verbatim when fetching the resource.
+  static ImageProvider<Object> decorativeProvider(
+    String url, {
+    required bool paused,
+    required int maxWidth,
+    required int maxHeight,
+  }) {
+    if (paused) {
+      final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+      if (path.endsWith('.gif') ||
+          (path.endsWith('.webp') && !path.endsWith('.still.webp'))) {
+        return PikoStillImage(
+          NetworkImage(url),
+          width: maxWidth,
+          height: maxHeight,
+        );
+      }
+    }
+    return boundedNetworkProvider(
+      url,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+    );
+  }
+
   /// Wraps a [NetworkImage] in a non-upscaling [ResizeImage] using
-  /// [ResizeImagePolicy.fit] so aspect ratio and multi-frame GIF/WebP
-  /// animation are preserved while bounding decoded RGBA memory.
+  /// [ResizeImagePolicy.fit]. Multi-frame codecs may ignore the bounds.
   static ImageProvider<Object> boundedNetworkProvider(
     String url, {
     int? maxWidth,
@@ -106,4 +136,81 @@ abstract final class PikoImageCache {
       allowUpscaling: false,
     );
   }
+}
+
+/// A single, display-sized frame with its own cache key. Flutter's animated
+/// codec ignores requested decode dimensions, even under a ResizeImage.
+/// Listening to an uncached stream lets us release the full codec as soon
+/// as the thumbnail is ready. Normal playback uses the original provider.
+class PikoStillImage extends ImageProvider<PikoStillImage> {
+  const PikoStillImage(this.source, {required this.width, required this.height})
+    : assert(width > 0 && height > 0);
+
+  final ImageProvider<Object> source;
+  final int width;
+  final int height;
+
+  @override
+  Future<PikoStillImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    PikoStillImage key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(_load(decode));
+
+  Future<ImageInfo> _load(ImageDecoderCallback decode) async {
+    final provider = ResizeImage(
+      source,
+      width: width,
+      height: height,
+      policy: ResizeImagePolicy.fit,
+    );
+    final key = await provider.obtainKey(ImageConfiguration.empty);
+    final stream = provider.loadImage(key, decode);
+    final first = Completer<ImageInfo>();
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, _) {
+        stream.removeListener(listener);
+        first.complete(info);
+      },
+      onError: (Object error, StackTrace? stack) {
+        stream.removeListener(listener);
+        first.completeError(error, stack);
+      },
+    );
+    stream.addListener(listener);
+    final frame = await first.future;
+    final image = frame.image;
+    if (image.width <= width && image.height <= height) return frame;
+    final ratio = math.min(width / image.width, height / image.height);
+    final w = math.max(1, (image.width * ratio).round());
+    final h = math.max(1, (image.height * ratio).round());
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawImageRect(
+      image,
+      ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+      ui.Paint()..filterQuality = ui.FilterQuality.medium,
+    );
+    final picture = recorder.endRecording();
+    try {
+      return ImageInfo(image: await picture.toImage(w, h), scale: frame.scale);
+    } finally {
+      picture.dispose();
+      frame.dispose();
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PikoStillImage &&
+      other.source == source &&
+      other.width == width &&
+      other.height == height;
+
+  @override
+  int get hashCode => Object.hash(source, width, height);
 }
