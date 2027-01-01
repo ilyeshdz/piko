@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Minimal macOS platform hooks for capabilities that `livekit_client` and
-/// `flutter_webrtc` do not expose directly in Dart:
+/// `flutter_webrtc` do not expose directly or safely in Dart:
+/// - off-main-thread audio device switching (avoids macOS UI freezes in `flutter_webrtc`)
 /// - capture-stage microphone gain
 /// - standalone local microphone level monitor (without a PeerConnection)
 /// - desktop screen-share thumbnail JPEG conversion & window metadata
@@ -42,6 +43,27 @@ abstract final class VoiceAudioBridge {
     _ensureHandler();
     try {
       await _channel.invokeMethod<void>('setInputGain', gain);
+    } on MissingPluginException {
+      // The Flutter test host does not load native plugins.
+    }
+  }
+
+  /// Switches the WebRTC audio device on a background queue on macOS.
+  ///
+  /// `flutter_webrtc` 1.8.0 runs `selectAudioInput`/`selectAudioOutput`
+  /// synchronously on the main thread on macOS, freezing the Flutter UI while
+  /// CoreAudio/AVAudioEngine reconfigures.
+  static Future<void> switchDevice({
+    required bool input,
+    required String id,
+  }) async {
+    if (!isMacOS) return;
+    _ensureHandler();
+    try {
+      await _channel.invokeMethod<void>('switchDevice', {
+        'input': input,
+        'id': id,
+      });
     } on MissingPluginException {
       // The Flutter test host does not load native plugins.
     }

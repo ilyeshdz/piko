@@ -1094,17 +1094,13 @@ class LiveKitVoiceSession implements VoiceSession {
       );
       if (!desired) {
         if (publication == null) return;
-        final existingTrack = publication.track;
-        if (existingTrack != null) {
-          existingTrack.mediaStreamTrack.enabled = false;
-        }
         _localMuteTransition = true;
         try {
           await local.setMicrophoneEnabled(false, audioCaptureOptions: options);
         } on Object {
-          // The local mediaStreamTrack is already disabled; keep the warm
-          // capture alive rather than tearing down the CoreAudio unit and
-          // stalling the UI thread on the next unmute.
+          // Ensure the local track is still gated even if signaling failed,
+          // without tearing down capture or stalling the next unmute.
+          publication.track?.mediaStreamTrack.enabled = false;
         } finally {
           _localMuteTransition = false;
         }
@@ -1125,10 +1121,6 @@ class LiveKitVoiceSession implements VoiceSession {
           await local.publishAudioTrack(track);
           track.mediaStreamTrack.enabled = true;
         } else {
-          final existingTrack = publication.track;
-          if (existingTrack != null) {
-            existingTrack.mediaStreamTrack.enabled = true;
-          }
           await local.setMicrophoneEnabled(true, audioCaptureOptions: options);
         }
       } on Object catch (error) {
@@ -1508,6 +1500,20 @@ class LiveKitVoiceSession implements VoiceSession {
     required bool input,
   }) async {
     if (_closed) return;
+    if (VoiceAudioBridge.isMacOS) {
+      // flutter_webrtc 1.8.0 executes selectAudioInput/selectAudioOutput
+      // synchronously on the macOS main thread, blocking Flutter's UI thread.
+      // Windows, Linux, and Web use the standard LiveKit room API below.
+      try {
+        await VoiceAudioBridge.switchDevice(input: input, id: id);
+      } on Object catch (error) {
+        throw YapinApiException(
+          'That audio device is unavailable.',
+          details: error.toString(),
+        );
+      }
+      return;
+    }
     lk.MediaDevice? device;
     if (id.isEmpty) {
       final devices = await lk.Hardware.instance.enumerateDevices(type: kind);
