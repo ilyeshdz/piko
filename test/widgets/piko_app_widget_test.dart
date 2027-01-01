@@ -394,14 +394,21 @@ void main() {
         matching: find.byType(PikoSwitch),
       );
       expect(find.byType(PikoWindowTitleBar), findsOneWidget);
+      await tester.ensureVisible(nativeTitleBarSwitch);
+      await tester.pumpAndSettle();
       await tester.tap(nativeTitleBarSwitch);
       await tester.pumpAndSettle();
       expect(find.byType(PikoWindowTitleBar), findsNothing);
+      await tester.ensureVisible(nativeTitleBarSwitch);
+      await tester.pumpAndSettle();
       await tester.tap(nativeTitleBarSwitch);
       await tester.pumpAndSettle();
       expect(find.byType(PikoWindowTitleBar), findsOneWidget);
 
-      await tester.tap(find.text('System default'));
+      final fontDropdown = find.text('System default');
+      await tester.ensureVisible(fontDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(fontDropdown);
       await tester.pumpAndSettle();
       final fontPopover = find.byType(PikoPopoverSurface);
       await tester.enterText(
