@@ -104,13 +104,19 @@ class PikoEmbedCard extends StatelessWidget {
                                       if (embed.authorIconUrl !=
                                           null) ...<Widget>[
                                         ClipOval(
-                                          child: Image.network(
-                                            embed.authorIconUrl!,
+                                          child: Image(
+                                            image: PikoImageCache
+                                                .boundedNetworkProvider(
+                                                  embed.authorIconUrl!,
+                                                  maxWidth: PikoImageCache
+                                                      .quantize(64),
+                                                  maxHeight: PikoImageCache
+                                                      .quantize(64),
+                                                ),
                                             width: 18,
                                             height: 18,
-                                            cacheWidth: 64,
-                                            cacheHeight: 64,
                                             fit: BoxFit.cover,
+                                            filterQuality: FilterQuality.low,
                                             errorBuilder: (_, _, _) =>
                                                 const SizedBox.shrink(),
                                           ),
@@ -245,13 +251,16 @@ class PikoEmbedCard extends StatelessWidget {
                             const SizedBox(width: 12),
                             ClipRRect(
                               borderRadius: BorderRadius.circular(PikoRadii.sm),
-                              child: Image.network(
-                                embed.thumbnailUrl!,
+                              child: Image(
+                                image: PikoImageCache.boundedNetworkProvider(
+                                  embed.thumbnailUrl!,
+                                  maxWidth: PikoImageCache.quantize(160),
+                                  maxHeight: PikoImageCache.quantize(160),
+                                ),
                                 width: 68,
                                 height: 68,
-                                cacheWidth: 160,
-                                cacheHeight: 160,
                                 fit: BoxFit.cover,
+                                filterQuality: FilterQuality.low,
                                 errorBuilder: (_, _, _) =>
                                     const SizedBox.shrink(),
                               ),
@@ -275,13 +284,16 @@ class PikoEmbedCard extends StatelessWidget {
                           children: <Widget>[
                             if (embed.footerIconUrl != null) ...<Widget>[
                               ClipOval(
-                                child: Image.network(
-                                  embed.footerIconUrl!,
+                                child: Image(
+                                  image: PikoImageCache.boundedNetworkProvider(
+                                    embed.footerIconUrl!,
+                                    maxWidth: PikoImageCache.quantize(48),
+                                    maxHeight: PikoImageCache.quantize(48),
+                                  ),
                                   width: 14,
                                   height: 14,
-                                  cacheWidth: 48,
-                                  cacheHeight: 48,
                                   fit: BoxFit.cover,
+                                  filterQuality: FilterQuality.low,
                                   errorBuilder: (_, _, _) =>
                                       const SizedBox.shrink(),
                                 ),
@@ -548,13 +560,16 @@ class _PikoComponentsViewState extends State<PikoComponentsView> {
           if (url is String && url.isNotEmpty) {
             accWidget = ClipRRect(
               borderRadius: BorderRadius.circular(PikoRadii.sm),
-              child: Image.network(
-                url,
+              child: Image(
+                image: PikoImageCache.boundedNetworkProvider(
+                  url,
+                  maxWidth: PikoImageCache.quantize(160),
+                  maxHeight: PikoImageCache.quantize(160),
+                ),
                 width: 64,
                 height: 64,
-                cacheWidth: 160,
-                cacheHeight: 160,
                 fit: BoxFit.cover,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             );

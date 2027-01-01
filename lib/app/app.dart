@@ -12,6 +12,7 @@ import '../features/auth/auth_controller.dart';
 import '../core/platform/desktop_tray.dart';
 import '../core/platform/window_bridge.dart';
 import '../features/auth/login_screen.dart';
+import '../features/settings/custom_theme.dart';
 import '../features/settings/settings_controller.dart';
 import '../features/startup/alpha_notice_gate.dart';
 import '../features/updates/update_widgets.dart';
@@ -31,15 +32,27 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   bool _paused = false;
   bool _windowVisible = true;
   StreamSubscription<bool>? _visibilitySub;
+  (
+    PikoThemePreset,
+    String,
+    String,
+    List<PikoCustomTheme>,
+    String,
+    bool,
+  )? _themeKey;
+  ThemeData? _cachedTheme;
 
   @override
   void initState() {
     super.initState();
-    unawaited(
-      DesktopTrayRuntime.instance.initialize(
-        keepInTray: () => ref.read(settingsControllerProvider).minimizeToTray,
-      ),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        DesktopTrayRuntime.instance.initialize(
+          keepInTray: () => ref.read(settingsControllerProvider).minimizeToTray,
+        ),
+      );
+    });
     _visibilitySub = ref
         .read(windowBridgeProvider)
         .onWindowVisibilityChanged
@@ -135,31 +148,65 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsControllerProvider);
-    final auth = ref.watch(authControllerProvider);
-    final preset = settings.themePreset;
-    final customTheme = settings.customThemes
-        .where((theme) => theme.id == settings.activeCustomThemeId)
-        .firstOrNull;
+    final themeKey = ref.watch(
+      settingsControllerProvider.select(
+        (s) => (
+          s.themePreset,
+          s.primaryColorHex,
+          s.activeCustomThemeId,
+          s.customThemes,
+          s.fontFamily,
+          s.highContrast,
+        ),
+      ),
+    );
+    final emojiSet = ref.watch(
+      settingsControllerProvider.select((s) => s.emojiSet),
+    );
+    final cosmeticsConfig = ref.watch(
+      settingsControllerProvider.select((s) => s.cosmeticsConfig),
+    );
+    final appZoom = ref.watch(
+      settingsControllerProvider.select((s) => s.appZoom),
+    );
+    final isSignedIn = ref.watch(
+      authControllerProvider.select((a) => a.isSignedIn),
+    );
+
+    final (
+      preset,
+      primaryColorHex,
+      activeCustomThemeId,
+      customThemes,
+      fontFamily,
+      highContrast,
+    ) = themeKey;
+
+    if (_themeKey != themeKey || _cachedTheme == null) {
+      final customTheme = customThemes
+          .where((theme) => theme.id == activeCustomThemeId)
+          .firstOrNull;
+      _cachedTheme = PikoTheme.customized(
+        customTheme?.basePreset ?? preset,
+        primaryColor: parseHexColor(primaryColorHex) ?? PikoColors.defaultAccent,
+        fontFamily: customTheme?.fontFamily ?? fontFamily,
+        highContrast: highContrast,
+        customColors: customTheme?.colors ?? const <String, String>{},
+      );
+      _themeKey = themeKey;
+    }
 
     return PikoEmojiSetScope(
-      emojiSet: settings.emojiSet,
+      emojiSet: emojiSet,
       child: PikoCosmeticsScope(
-        config: settings.cosmeticsConfig,
+        config: cosmeticsConfig,
         child: MaterialApp(
           title: 'Piko',
           debugShowCheckedModeBanner: false,
-          theme: PikoTheme.customized(
-            customTheme?.basePreset ?? preset,
-            primaryColor:
-                parseHexColor(settings.primaryColorHex) ??
-                PikoColors.defaultAccent,
-            fontFamily: customTheme?.fontFamily ?? settings.fontFamily,
-            highContrast: settings.highContrast,
-            customColors: customTheme?.colors ?? const <String, String>{},
-          ),
+          theme: _cachedTheme,
           builder: (context, child) {
-            final zoom = settings.appZoom / 100;
+            if (appZoom == 100) return child!;
+            final zoom = appZoom / 100;
             return LayoutBuilder(
               builder: (context, constraints) {
                 final size = Size(
@@ -191,7 +238,7 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
             enabled: !_paused && _windowVisible,
             child: PikoUpdateGate(
               child: AlphaNoticeGate(
-                child: auth.isSignedIn
+                child: isSignedIn
                     ? const WorkspaceShell()
                     : const LoginScreen(),
               ),

@@ -373,11 +373,14 @@ class _ForumPostCard extends StatelessWidget {
                   child: ColoredBox(
                     color: colors.chatBg,
                     child: image != null
-                        ? Image.network(
-                            image,
+                        ? Image(
+                            image: PikoImageCache.boundedNetworkProvider(
+                              image,
+                              maxWidth: 768,
+                              maxHeight: 512,
+                            ),
                             fit: BoxFit.cover,
-                            cacheWidth: 768,
-                            cacheHeight: 512,
+                            filterQuality: FilterQuality.low,
                             errorBuilder: (_, _, _) => _preview(colors),
                           )
                         : _preview(colors),

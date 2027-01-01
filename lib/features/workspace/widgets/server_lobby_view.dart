@@ -187,10 +187,16 @@ class ServerLobbyView extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(PikoRadii.lg),
                             child: SizedBox(
                               height: heroHeight,
-                              child: Image.network(
-                                banner,
+                              child: Image(
+                                gaplessPlayback: true,
+                                image: PikoImageCache.decorativeProvider(
+                                  banner,
+                                  paused: !TickerMode.valuesOf(context).enabled,
+                                  maxWidth: 1024,
+                                  maxHeight: 512,
+                                ),
                                 fit: BoxFit.cover,
-                                cacheWidth: 1440,
+                                filterQuality: FilterQuality.low,
                                 alignment: Alignment(
                                   server.bannerX / 50 - 1,
                                   server.bannerY / 50 - 1,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,7 +56,9 @@ class PikoCacheStore {
   Future<void> _writeChain = Future<void>.value();
   final Map<String, _CacheWriteJob> _writeJobs = <String, _CacheWriteJob>{};
   int _tmpCounter = 0;
-  final Map<String, Map<String, dynamic>> _bootstraps =
+  // Retained only in in-memory mode (used by tests) so disk-backed sessions
+  // never hold duplicate raw bootstrap JSON maps in RAM after startup.
+  final Map<String, Map<String, dynamic>> _inMemoryBootstraps =
       <String, Map<String, dynamic>>{};
 
   @visibleForTesting
@@ -172,18 +175,32 @@ class PikoCacheStore {
     }
   }
 
-  String _encodeProfiles() {
-    return jsonEncode(<String, dynamic>{
+  Future<String> _encodeProfiles() async {
+    final map = <String, dynamic>{
       for (final entry in (_profiles ?? const <String, YapinProfile>{}).entries)
         entry.key: entry.value.toCacheJson(),
-    });
+    };
+    return _encodeJson(map, offload: map.length > 200);
   }
 
-  String _encodeEmojis() {
-    return jsonEncode(<String, dynamic>{
+  Future<String> _encodeEmojis() async {
+    final map = <String, dynamic>{
       for (final entry in (_emojis ?? const <String, YapinEmoji>{}).entries)
         entry.key: entry.value.toCacheJson(),
-    });
+    };
+    return _encodeJson(map, offload: map.length > 200);
+  }
+
+  Future<String> _encodeJson(
+    Map<String, dynamic> data, {
+    required bool offload,
+  }) async {
+    if (!offload) return jsonEncode(data);
+    try {
+      return await Isolate.run(() => jsonEncode(data));
+    } on ArgumentError {
+      return jsonEncode(data);
+    }
   }
 
   void _trimOldest<T>(Map<String, T> map, int maxEntries) {
@@ -194,13 +211,10 @@ class PikoCacheStore {
 
   Future<Map<String, dynamic>?> getBootstrapSnapshot(String userId) async {
     if (userId.isEmpty) return null;
-    final cached = _bootstraps[userId];
-    if (cached != null) return cached;
+    if (_inMemoryOnly) return _inMemoryBootstraps[userId];
     final data = await _readJsonFile('bootstrap_${_safeName(userId)}.json');
     if (data is Map) {
-      final typed = Map<String, dynamic>.from(data);
-      _bootstraps[userId] = typed;
-      return typed;
+      return Map<String, dynamic>.from(data);
     }
     return null;
   }
@@ -210,10 +224,13 @@ class PikoCacheStore {
     Map<String, dynamic> payload,
   ) async {
     if (userId.isEmpty) return;
-    _bootstraps[userId] = payload;
+    if (_inMemoryOnly) {
+      _inMemoryBootstraps[userId] = payload;
+      return;
+    }
     await _writeJsonFile(
       'bootstrap_${_safeName(userId)}.json',
-      () => jsonEncode(payload),
+      () => _encodeJson(payload, offload: true),
     );
   }
 
@@ -247,7 +264,7 @@ class PikoCacheStore {
     _emojis = <String, YapinEmoji>{};
     _profilesLoadFuture = null;
     _emojisLoadFuture = null;
-    _bootstraps.clear();
+    _inMemoryBootstraps.clear();
     if (!_inMemoryOnly && _directory != null) {
       try {
         if (await _directory.exists()) {
@@ -321,13 +338,16 @@ class PikoCacheStore {
       final file = File('${_directory.path}${Platform.pathSeparator}$name');
       if (!await file.exists()) return null;
       final content = await file.readAsString();
+      if (content.length > 32768) {
+        return await Isolate.run(() => jsonDecode(content));
+      }
       return jsonDecode(content);
     } on Object {
       return null;
     }
   }
 
-  Future<void> _writeJsonFile(String name, String Function() encode) {
+  Future<void> _writeJsonFile(String name, Future<String> Function() encode) {
     if (_inMemoryOnly || _directory == null) return Future<void>.value();
     // Coalesce rapid updates (e.g. profile hydration chunks) into one in-flight
     // write loop that always serializes the latest snapshot once per burst.
@@ -343,7 +363,7 @@ class PikoCacheStore {
       try {
         while (true) {
           job.dirty = false;
-          final encoded = job.encode();
+          final encoded = await job.encode();
           try {
             if (!await _directory.exists()) {
               await _directory.create(recursive: true);
@@ -389,7 +409,7 @@ class PikoCacheStore {
 class _CacheWriteJob {
   _CacheWriteJob(this.encode);
 
-  String Function() encode;
+  Future<String> Function() encode;
   bool dirty = false;
   Future<void> done = Future<void>.value();
 }

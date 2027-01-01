@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:xml/xml.dart';
 
 import '../core/network/yapin_media_url.dart';
+import 'piko_image_cache.dart';
 import 'piko_media_image.dart';
 
 /// The same effect artwork used in the picker and on profiles.
@@ -20,23 +21,41 @@ class PikoProfileEffect extends StatelessWidget {
     'embers': 'embers-tile.svg',
   };
 
+  static const int _maxCachedFrames = 16;
   static final _frames = <String, Future<String>>{};
+  static Dio? _client;
+
+  static Dio _sharedClient() => _client ??= Dio(
+    BaseOptions(receiveTimeout: const Duration(seconds: 10)),
+  );
+
+  @visibleForTesting
+  static void clearCache() => _frames.clear();
+
+  static Future<String> _cachedFrame(String url) {
+    final existing = _frames.remove(url);
+    if (existing != null) {
+      _frames[url] = existing;
+      return existing;
+    }
+    while (_frames.length >= _maxCachedFrames) {
+      _frames.remove(_frames.keys.first);
+    }
+    final future = _loadFrame(url);
+    _frames[url] = future;
+    return future;
+  }
 
   static Future<String> _loadFrame(String url) async {
-    final client = Dio(
-      BaseOptions(receiveTimeout: const Duration(seconds: 10)),
-    );
     try {
-      final result = await client.get<String>(
+      final result = await _sharedClient().get<String>(
         url,
         options: Options(responseType: ResponseType.plain),
       );
       return yapinEffectPreviewFrame(result.data ?? '');
     } catch (_) {
-      _frames.removeWhere((key, _) => key == url);
+      final _ = _frames.remove(url);
       rethrow;
-    } finally {
-      client.close();
     }
   }
 
@@ -53,17 +72,32 @@ class PikoProfileEffect extends StatelessWidget {
     final url = YapinMediaUrlBuilder.resolve('avatars', path);
     if (url == null) return fallback;
     if (builtIn == null) {
-      return PikoMediaImage(
-        url: url,
+      final cleanPath = url.toLowerCase().split('?').first.split('#').first;
+      if (cleanPath.endsWith('.svg')) {
+        return PikoMediaImage(
+          url: url,
+          fit: BoxFit.fill,
+          cacheWidth: 512,
+          cacheHeight: 512,
+          errorWidget: fallback,
+        );
+      }
+      return Image(
+        gaplessPlayback: true,
+        image: PikoImageCache.decorativeProvider(
+          url,
+          paused: !TickerMode.valuesOf(context).enabled,
+          maxWidth: 512,
+          maxHeight: 512,
+        ),
         fit: BoxFit.fill,
-        cacheWidth: 512,
-        cacheHeight: 512,
-        errorWidget: fallback,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (_, _, _) => fallback,
       );
     }
     return FutureBuilder<String>(
       key: ValueKey(url),
-      future: _frames.putIfAbsent(url, () => _loadFrame(url)),
+      future: _cachedFrame(url),
       builder: (context, snapshot) {
         final svg = snapshot.data;
         if (svg == null) {

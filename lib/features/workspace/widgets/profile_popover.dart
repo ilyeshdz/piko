@@ -236,12 +236,15 @@ class _ProfileLinkIcon extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(3),
-      child: Image.network(
-        favicon,
+      child: Image(
+        image: PikoImageCache.boundedNetworkProvider(
+          favicon,
+          maxWidth: PikoImageCache.quantize(32),
+          maxHeight: PikoImageCache.quantize(32),
+        ),
         width: 14,
         height: 14,
-        cacheWidth: 32,
-        cacheHeight: 32,
+        filterQuality: FilterQuality.low,
         errorBuilder: (_, _, _) =>
             Icon(LucideIcons.link, size: 13, color: color),
       ),

@@ -152,4 +152,50 @@ void main() {
       expect(loaded.length, 10);
     },
   );
+
+  test(
+    'large cache payloads (>32 KB) round-trip via background isolate and disk-backed bootstrap is not retained in RAM',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'piko_cache_large_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final store = PikoCacheStore(directory: tempDir);
+      final profiles = List<YapinProfile>.generate(
+        260,
+        (i) => YapinProfile(
+          id: 'u-$i',
+          username: 'user_$i',
+          displayName: 'User $i',
+          bio: 'Bio text ${'x' * 140}',
+        ),
+      );
+      await store.putProfiles(profiles);
+
+      final bigBootstrap = <String, dynamic>{
+        'payload': 'b' * 40000,
+      };
+      await store.putBootstrapSnapshot('u-big', bigBootstrap);
+
+      final reopened = PikoCacheStore(directory: tempDir);
+      final loadedProfiles = await reopened.getCachedProfiles();
+      expect(loadedProfiles.length, 260);
+      expect(loadedProfiles['u-259']?.displayName, 'User 259');
+
+      final snap = await store.getBootstrapSnapshot('u-big');
+      expect((snap?['payload'] as String?)?.length, 40000);
+
+      final file = File(
+        '${tempDir.path}${Platform.pathSeparator}bootstrap_u-big.json',
+      );
+      expect(await file.exists(), isTrue);
+      await file.delete();
+      expect(await store.getBootstrapSnapshot('u-big'), isNull);
+    },
+  );
 }
