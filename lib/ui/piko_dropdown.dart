@@ -214,16 +214,28 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
                       leading,
                       const SizedBox(width: 8),
                     ],
-                    Flexible(
-                      child: Text(
-                        widget.labelBuilder(widget.value),
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 13,
+                    if (widget.expand)
+                      Expanded(
+                        child: Text(
+                          widget.labelBuilder(widget.value),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        overflow: TextOverflow.ellipsis,
+                      )
+                    else
+                      Flexible(
+                        child: Text(
+                          widget.labelBuilder(widget.value),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
                     const SizedBox(width: 8),
                     Icon(
                       LucideIcons.chevronDown,

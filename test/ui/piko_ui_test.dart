@@ -1462,10 +1462,14 @@ void main() {
           items: List.generate(20, (index) => index),
           labelBuilder: (value) => 'Option $value',
           onChanged: (_) {},
+          width: 500,
+          expand: true,
         ),
       ),
     );
     final field = tester.getRect(find.byType(PikoDropdown<int>));
+    final chevron = tester.getRect(find.byIcon(LucideIcons.chevronDown));
+    expect(chevron.right, greaterThan(field.right - 32));
     await tester.tap(find.text('Option 0'));
     await tester.pumpAndSettle();
     final menu = tester.getRect(find.byType(PikoPopoverSurface));
