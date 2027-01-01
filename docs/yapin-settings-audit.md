@@ -63,7 +63,7 @@ This inventory records labels and behavior visible in the signed-in settings UI.
 - Saturation; increase contrast with Auto/On/Off; role-color rendering as inline names/dot/off; always underline links; reduce motion with Auto/On/Off. Text size links to the Chat page.
 - These options cover readability, color differentiation, motion, and text display.
 
-### Voice & Audio
+### Voice
 
 - Microphone/speaker selection; output volume; soundboard volume; mic test; input mode (voice activity/push to talk); ask before joining voice; join calls muted; AI noise suppression; advanced echo/volume leveling/stereo options; stream preview; clip capture and clip length; **Let people clip me** (device-local, off means other people's clips omit your voice and stream); reset voice settings.
 - Clip capture is described as keeping recent audio/stream in device memory and sending nothing until the user posts a clip.
