@@ -78,6 +78,12 @@ typedef _ProfileColors = ({String first, String second});
 
 extension _ProfileCustomization on _SettingsModalState {
   Widget _buildProfileTab(BuildContext context, YapinProfile? profile) {
+    final workspace = ref.watch(workspaceControllerProvider);
+    final servers = workspace.servers;
+    final selectedServer = servers
+        .where((server) => server.id == _profileScopeServerId)
+        .firstOrNull;
+    final serverScoped = selectedServer != null;
     final preview =
         (profile ?? const YapinProfile(id: 'preview', username: 'user'))
             .copyWith(
@@ -86,15 +92,37 @@ extension _ProfileCustomization on _SettingsModalState {
                   : _displayNameController.text.trim(),
               pronouns: _pronounsController.text.trim(),
               customStatus: _statusController.text.trim(),
-              bio: _bioController.text.trim(),
-              accentColor: _accentHexController.text.trim(),
-              accentColor2: _accentHex2Controller.text.trim(),
-              avatarPath: _avatarRemoved ? null : profile?.avatarPath,
-              bannerPath: _bannerRemoved ? null : profile?.bannerPath,
+              bio: serverScoped
+                  ? _bioController.text.trim()
+                  : _bioController.text.trim(),
+              accentColor: serverScoped
+                  ? profile?.accentColor
+                  : _accentHexController.text.trim(),
+              accentColor2: serverScoped
+                  ? profile?.accentColor2
+                  : _accentHex2Controller.text.trim(),
+              avatarPath: serverScoped
+                  ? (_avatarFile != null
+                        ? _serverProfile.avatarPath
+                        : _serverAvatarRemoved
+                        ? profile?.avatarPath
+                        : _serverProfile.avatarPath ?? profile?.avatarPath)
+                  : _avatarRemoved
+                  ? null
+                  : profile?.avatarPath,
+              bannerPath: serverScoped
+                  ? (_bannerFile != null
+                        ? _serverProfile.bannerPath
+                        : _serverBannerRemoved
+                        ? profile?.bannerPath
+                        : _serverProfile.bannerPath ?? profile?.bannerPath)
+                  : _bannerRemoved
+                  ? null
+                  : profile?.bannerPath,
               avatarDeco: _avatarDecoDraft,
               profileEffect: _profileEffectDraft,
-              nameBanner: _nameBannerDraft,
-              nameStyle: _nameStyleDraft,
+              nameBanner: serverScoped ? profile?.nameBanner : _nameBannerDraft,
+              nameStyle: serverScoped ? profile?.nameStyle : _nameStyleDraft,
             );
     final card = Center(
       child: SizedBox(
@@ -116,12 +144,13 @@ extension _ProfileCustomization on _SettingsModalState {
           title: 'Profile look',
           child: SizedBox.shrink(),
         ),
-        _appearanceRow(
-          'Profile theme',
-          'Banner fallback and profile gradient',
-          LucideIcons.palette,
-          () => _editColors(preview),
-        ),
+        if (!serverScoped)
+          _appearanceRow(
+            'Profile theme',
+            'Banner fallback and profile gradient',
+            LucideIcons.palette,
+            () => _editColors(preview),
+          ),
         _appearanceRow(
           'Banner',
           _bannerFile != null || preview.bannerPath != null
@@ -130,15 +159,18 @@ extension _ProfileCustomization on _SettingsModalState {
           LucideIcons.image,
           () => _editImage(preview, banner: true),
         ),
-        _appearanceRow(
-          'Display name style',
-          _nameStyleDraft.isEmpty
-              ? 'Default'
-              : _titleCase(_nameStyleDraft.font ?? 'Default'),
-          LucideIcons.type,
-          () => _editName(preview),
-        ),
-        for (final cosmetic in _Cosmetic.values)
+        if (!serverScoped)
+          _appearanceRow(
+            'Display name style',
+            _nameStyleDraft.isEmpty
+                ? 'Default'
+                : _titleCase(_nameStyleDraft.font ?? 'Default'),
+            LucideIcons.type,
+            () => _editName(preview),
+          ),
+        for (final cosmetic in _Cosmetic.values.where(
+          (cosmetic) => !serverScoped || cosmetic != _Cosmetic.nameplate,
+        ))
           _appearanceRow(
             cosmetic.title,
             cosmetic.label(_cosmeticValue(cosmetic)),
@@ -148,9 +180,9 @@ extension _ProfileCustomization on _SettingsModalState {
         const SizedBox(height: 22),
         const PikoSettingsSection(title: 'Identity', child: SizedBox.shrink()),
         for (final (label, controller, lines) in [
-          ('Display name', _displayNameController, 1),
-          ('Pronouns', _pronounsController, 1),
-          ('Custom status', _statusController, 1),
+          if (!serverScoped) ('Display name', _displayNameController, 1),
+          if (!serverScoped) ('Pronouns', _pronounsController, 1),
+          if (!serverScoped) ('Custom status', _statusController, 1),
           ('Bio', _bioController, 3),
         ]) ...[
           PikoInput(
@@ -170,43 +202,61 @@ extension _ProfileCustomization on _SettingsModalState {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PikoSettingsSection(
-              title: 'Profile type',
+            PikoSettingsField(
+              label: 'Profile type',
+              stackControl: true,
+              alignControlStart: true,
               child: PikoDropdown<String>(
-                value: '__global_profile__',
+                value: _profileScopeServerId ?? '__global_profile__',
                 items: <String>[
                   '__global_profile__',
-                  ...ref
-                      .read(workspaceControllerProvider)
-                      .servers
-                      .map((s) => s.id),
+                  ...servers.map((server) => server.id),
                 ],
-                labelBuilder: (id) {
-                  if (id == '__global_profile__') return 'Global profile';
-                  return ref
-                          .read(workspaceControllerProvider)
-                          .servers
-                          .where((server) => server.id == id)
-                          .map((server) => server.name)
-                          .firstOrNull ??
-                      'Server';
-                },
-                onChanged: (id) {
-                  if (id == '__global_profile__') return;
-                  final server = ref
-                      .read(workspaceControllerProvider)
-                      .servers
+                width: constraints.maxWidth,
+                labelBuilder: (id) => id == '__global_profile__'
+                    ? 'Global profile'
+                    : servers
+                              .where((server) => server.id == id)
+                              .map((server) => server.name)
+                              .firstOrNull ??
+                          'Server',
+                leadingBuilder: (id) {
+                  if (id == '__global_profile__') {
+                    return PikoAvatar(
+                      initials: profile?.initials ?? 'P',
+                      imageUrl: YapinMediaUrlBuilder.resolve(
+                        'avatars',
+                        profile?.avatarPath,
+                      ),
+                      radius: 16,
+                    );
+                  }
+                  final server = servers
                       .where((server) => server.id == id)
                       .firstOrNull;
-                  if (server != null) {
-                    ServerMemberProfileDialog.show(context, server);
-                  }
+                  if (server == null) return null;
+                  return PikoServerIcon(
+                    initials: server.initials,
+                    imageUrl: YapinMediaUrlBuilder.resolve(
+                      'servers',
+                      server.iconPath,
+                    ),
+                    size: 32,
+                    borderRadius: PikoRadii.md,
+                  );
                 },
+                onChanged: (id) =>
+                    _selectProfileScope(id == '__global_profile__' ? null : id),
+                searchable: servers.length > 8,
+                searchLabel: 'Search profiles',
+                searchHintText: 'Search servers...',
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              'Your global profile is visible everywhere unless you set a profile for a specific community.',
+              serverScoped
+                  ? 'This profile is only visible in ${selectedServer.name} and overrides your global profile.'
+                  : 'Your global profile is visible everywhere unless you set a profile for a specific community.',
               style: TextStyle(
                 color: context.pikoColors.textSecondary,
                 height: 1.45,
@@ -221,7 +271,12 @@ extension _ProfileCustomization on _SettingsModalState {
                   variant: PikoBannerVariant.danger,
                 ),
               ),
-            if (wide)
+            if (_serverProfileLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 36),
+                child: Center(child: PikoSpinner()),
+              )
+            else if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -695,9 +750,18 @@ extension _ProfileCustomization on _SettingsModalState {
   }
 
   Future<void> _editImage(YapinProfile profile, {required bool banner}) async {
+    final serverScoped = _profileScopeServerId != null;
     final hasImage = banner
-        ? profile.bannerPath != null || _bannerFile != null
-        : profile.avatarPath != null || _avatarFile != null;
+        ? (serverScoped
+              ? _serverProfile.bannerPath != null ||
+                    _bannerFile != null ||
+                    _serverBannerRemoved
+              : profile.bannerPath != null || _bannerFile != null)
+        : (serverScoped
+              ? _serverProfile.avatarPath != null ||
+                    _avatarFile != null ||
+                    _serverAvatarRemoved
+              : profile.avatarPath != null || _avatarFile != null);
     final action = await showPikoDialog<String>(
       context: context,
       builder: (context) => PikoDialog(
@@ -707,7 +771,7 @@ extension _ProfileCustomization on _SettingsModalState {
           children: [
             _preview(profile),
             const SizedBox(height: 14),
-            if (banner)
+            if (banner && !serverScoped)
               PikoButton(
                 label: 'Edit theme colors',
                 variant: PikoButtonVariant.ghost,
@@ -745,10 +809,20 @@ extension _ProfileCustomization on _SettingsModalState {
         _updateProfileDraft(() {
           if (banner) {
             _bannerFile = null;
-            _bannerRemoved = profile.bannerPath != null;
+            if (serverScoped) {
+              _serverBannerRemoved =
+                  _serverProfile.bannerPath != null || !_serverBannerRemoved;
+            } else {
+              _bannerRemoved = profile.bannerPath != null;
+            }
           } else {
             _avatarFile = null;
-            _avatarRemoved = profile.avatarPath != null;
+            if (serverScoped) {
+              _serverAvatarRemoved =
+                  _serverProfile.avatarPath != null || !_serverAvatarRemoved;
+            } else {
+              _avatarRemoved = profile.avatarPath != null;
+            }
           }
         });
     }

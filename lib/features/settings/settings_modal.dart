@@ -13,6 +13,7 @@ import '../../core/cache/piko_cache_store.dart';
 import '../../core/models/emoji.dart';
 import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
+import '../../core/models/server_member_profile.dart';
 import '../../core/models/yapin_privacy_settings.dart';
 import '../../core/models/yapin_authorized_app.dart';
 import '../../core/network/yapin_media_url.dart';
@@ -23,7 +24,6 @@ import '../auth/auth_controller.dart';
 import '../updates/update_controller.dart';
 import '../workspace/widgets/message_formatters.dart';
 import '../workspace/widgets/composer_media_picker.dart';
-import '../workspace/widgets/server_member_profile_dialog.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
 import 'privacy_settings_controller.dart';
@@ -129,18 +129,27 @@ String _titleCase(String value) {
 /// Two-pane Settings dialog with searchable navigation and a live
 /// Profile preview card (Screenshot 2).
 class SettingsModal extends ConsumerStatefulWidget {
-  const SettingsModal({super.key, this.initialTab = SettingsTab.profile});
+  const SettingsModal({
+    super.key,
+    this.initialTab = SettingsTab.profile,
+    this.initialServerId,
+  });
 
   final SettingsTab initialTab;
+  final String? initialServerId;
 
   static Future<void> show(
     BuildContext context, {
     SettingsTab initialTab = SettingsTab.profile,
+    String? initialServerId,
   }) {
     return showPikoDialog<void>(
       context: context,
       barrierLabel: 'Settings',
-      builder: (_) => SettingsModal(initialTab: initialTab),
+      builder: (_) => SettingsModal(
+        initialTab: initialTab,
+        initialServerId: initialServerId,
+      ),
     );
   }
 
@@ -175,6 +184,11 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   PickedLocalFile? _bannerFile;
   bool _avatarRemoved = false;
   bool _bannerRemoved = false;
+  String? _profileScopeServerId;
+  YapinServerMemberProfile _serverProfile = const YapinServerMemberProfile();
+  bool _serverAvatarRemoved = false;
+  bool _serverBannerRemoved = false;
+  bool _serverProfileLoading = false;
 
   @override
   void initState() {
@@ -198,6 +212,10 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     _profileEffectDraft = profile?.profileEffect ?? '';
     _nameBannerDraft = profile?.nameBanner ?? '';
     _nameStyleDraft = profile?.nameStyle ?? const YapinNameStyle();
+    _profileScopeServerId = widget.initialServerId;
+    if (_profileScopeServerId != null) {
+      _loadServerProfile(_profileScopeServerId!);
+    }
     _refreshCacheStats();
   }
 
@@ -249,6 +267,11 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
 
   Future<void> _saveProfile() async {
     if (_saving) return;
+    final serverId = _profileScopeServerId;
+    if (serverId != null) {
+      await _saveServerProfile(serverId);
+      return;
+    }
     final saved = ref.read(workspaceControllerProvider).currentProfile;
     String? changed(String draft, String? original) {
       final value = draft.trim();
@@ -303,7 +326,164 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     });
   }
 
+  Future<void> _loadServerProfile(String serverId) async {
+    setState(() {
+      _serverProfileLoading = true;
+      _saveError = null;
+    });
+    try {
+      final profile = await ref
+          .read(workspaceControllerProvider.notifier)
+          .fetchMyServerProfile(serverId);
+      if (!mounted || _profileScopeServerId != serverId) return;
+      final next = profile ?? const YapinServerMemberProfile();
+      setState(() {
+        _serverProfile = next;
+        _displayNameController.clear();
+        _pronounsController.clear();
+        _statusController.clear();
+        _bioController.text = next.bio ?? '';
+        _accentHexController.clear();
+        _accentHex2Controller.clear();
+        _avatarDecoDraft = next.avatarDeco ?? '';
+        _profileEffectDraft = next.profileEffect ?? '';
+        _nameBannerDraft = '';
+        _nameStyleDraft = const YapinNameStyle();
+        _avatarFile = null;
+        _bannerFile = null;
+        _avatarRemoved = false;
+        _bannerRemoved = false;
+        _serverAvatarRemoved = false;
+        _serverBannerRemoved = false;
+        _serverProfileLoading = false;
+      });
+    } on Object catch (err) {
+      if (!mounted || _profileScopeServerId != serverId) return;
+      setState(() {
+        _serverProfileLoading = false;
+        _saveError = err.toString();
+      });
+    }
+  }
+
+  Future<void> _selectProfileScope(String? serverId) async {
+    if (serverId == _profileScopeServerId || _saving) return;
+    setState(() {
+      _profileScopeServerId = serverId;
+      _saveError = null;
+    });
+    if (serverId == null) {
+      _resetProfileDraft(ref.read(workspaceControllerProvider).currentProfile);
+    } else {
+      await _loadServerProfile(serverId);
+    }
+  }
+
+  Future<void> _saveServerProfile(String serverId) async {
+    if (_saving || _serverProfileLoading) return;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      String? avatarPath = _serverAvatarRemoved
+          ? null
+          : _serverProfile.avatarPath;
+      String? bannerPath = _serverBannerRemoved
+          ? null
+          : _serverProfile.bannerPath;
+      final controller = ref.read(workspaceControllerProvider.notifier);
+      if (_avatarFile != null) {
+        avatarPath = await controller.uploadMyServerProfileImage(
+          _avatarFile!,
+          avatar: true,
+        );
+        if (!mounted) return;
+      }
+      if (_bannerFile != null) {
+        bannerPath = await controller.uploadMyServerProfileImage(
+          _bannerFile!,
+          avatar: false,
+        );
+        if (!mounted) return;
+      }
+      final error = await controller.saveMyServerProfile(
+        serverId,
+        YapinServerMemberProfile(
+          avatarPath: avatarPath,
+          avatarX: _serverProfile.avatarX,
+          avatarY: _serverProfile.avatarY,
+          avatarZoom: _serverProfile.avatarZoom,
+          avatarRot: _serverProfile.avatarRot,
+          bannerPath: bannerPath,
+          bannerX: _serverProfile.bannerX,
+          bannerY: _serverProfile.bannerY,
+          bannerZoom: _serverProfile.bannerZoom,
+          bio: _bioController.text.trim().isEmpty
+              ? null
+              : _bioController.text.trim(),
+          avatarDeco: _avatarDecoDraft.trim().isEmpty
+              ? null
+              : _avatarDecoDraft.trim(),
+          profileEffect: _profileEffectDraft.trim().isEmpty
+              ? null
+              : _profileEffectDraft.trim(),
+        ),
+      );
+      if (!mounted) return;
+      if (error != null) {
+        setState(() {
+          _saving = false;
+          _saveError = error;
+        });
+        return;
+      }
+      setState(() {
+        _saving = false;
+        _serverProfile = YapinServerMemberProfile(
+          avatarPath: avatarPath,
+          avatarX: _serverProfile.avatarX,
+          avatarY: _serverProfile.avatarY,
+          avatarZoom: _serverProfile.avatarZoom,
+          avatarRot: _serverProfile.avatarRot,
+          bannerPath: bannerPath,
+          bannerX: _serverProfile.bannerX,
+          bannerY: _serverProfile.bannerY,
+          bannerZoom: _serverProfile.bannerZoom,
+          bio: _bioController.text.trim().isEmpty
+              ? null
+              : _bioController.text.trim(),
+          avatarDeco: _avatarDecoDraft.trim().isEmpty
+              ? null
+              : _avatarDecoDraft.trim(),
+          profileEffect: _profileEffectDraft.trim().isEmpty
+              ? null
+              : _profileEffectDraft.trim(),
+        );
+        _avatarFile = null;
+        _bannerFile = null;
+        _serverAvatarRemoved = false;
+        _serverBannerRemoved = false;
+      });
+    } on Object catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = err.toString();
+      });
+    }
+  }
+
   bool _hasProfileChanges(YapinProfile? profile) {
+    if (_profileScopeServerId != null) {
+      return _bioController.text.trim() != (_serverProfile.bio ?? '') ||
+          _avatarDecoDraft != (_serverProfile.avatarDeco ?? '') ||
+          _profileEffectDraft != (_serverProfile.profileEffect ?? '') ||
+          _avatarFile != null ||
+          _bannerFile != null ||
+          _serverAvatarRemoved ||
+          _serverBannerRemoved;
+    }
     return _displayNameController.text.trim() !=
             (profile?.effectiveName ?? '') ||
         _pronounsController.text.trim() != (profile?.pronouns ?? '') ||
@@ -322,6 +502,10 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   }
 
   void _resetProfileDraft(YapinProfile? profile) {
+    if (_profileScopeServerId != null) {
+      _loadServerProfile(_profileScopeServerId!);
+      return;
+    }
     setState(() {
       _displayNameController.text = profile?.effectiveName ?? '';
       _pronounsController.text = profile?.pronouns ?? '';
@@ -1813,10 +1997,13 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 value:
                     settings.useNativeTitleBar ?? supportsCustomWindowControls,
                 onChanged:
-                    settings.useNativeTitleBar == null || settings.changingTitleBar
+                    settings.useNativeTitleBar == null ||
+                        settings.changingTitleBar
                     ? null
                     : (native) async {
-                        final saved = await controller.setNativeTitleBar(native);
+                        final saved = await controller.setNativeTitleBar(
+                          native,
+                        );
                         if (!mounted || !context.mounted || saved) return;
                         showPikoToast(
                           context: context,
