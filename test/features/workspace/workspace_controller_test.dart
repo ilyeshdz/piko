@@ -1681,6 +1681,14 @@ void main() {
           },
         ),
       );
+      fakeRepo.eventCtrl.add(
+        const RtServerOrChannelEvent(
+          eventType: 'server_members',
+          table: 'server_members',
+          operation: 'DELETE',
+          oldRecord: <String, dynamic>{'server_id': 's1', 'user_id': 'u-2'},
+        ),
+      );
       await _pumpMicrotasks();
 
       final state = container.read(workspaceControllerProvider);
@@ -1690,6 +1698,7 @@ void main() {
       expect(state.mentionsByChannel['c2'], 3);
       expect(state.activeMessages.last.content, 'live hello');
       expect(state.reactionsByMessage['m-live-1']?.single.emoji, '❤️');
+      expect(state.membersByServer['s1'], <String>['u-me']);
     },
   );
 

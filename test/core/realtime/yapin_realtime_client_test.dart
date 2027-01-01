@@ -212,6 +212,14 @@ void main() {
           },
         });
         fake.pushServerJson(<String, dynamic>{
+          'type': 'event',
+          'event': 'server_members',
+          'payload': <String, dynamic>{
+            'operation': 'DELETE',
+            'old_record': <String, dynamic>{'server_id': 's1', 'user_id': 'u2'},
+          },
+        });
+        fake.pushServerJson(<String, dynamic>{
           'type': 'presence',
           'full': true,
           'rows': <Map<String, dynamic>>[
@@ -252,6 +260,10 @@ void main() {
         expect(burst.record['id'], 'r1');
         expect(burst.record['super'], isTrue);
         expect(events.whereType<RtTypingEvent>().single.username, 'Maya');
+        final memberEvent = events.whereType<RtServerOrChannelEvent>().single;
+        expect(memberEvent.eventType, 'server_members');
+        expect(memberEvent.table, 'server_members');
+        expect(memberEvent.operation, 'DELETE');
         expect(events.whereType<RtPresenceEvent>().single.full, isTrue);
         expect(events.whereType<RtReadEvent>().single.channelIds, <String>[
           'c1',

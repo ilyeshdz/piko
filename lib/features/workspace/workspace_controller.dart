@@ -290,6 +290,18 @@ class WorkspaceController extends Notifier<WorkspaceState> {
               state.connectionState == RealtimeConnectionState.connected;
           state = state.copyWith(connectionState: connState);
           if (connState == RealtimeConnectionState.connected) {
+            if (!wasConnected && !repo.isDemo) {
+              // A reconnect can leave a gap in server-side change delivery.
+              // Refresh the active roster and allow other rosters to refresh
+              // the next time their server is opened.
+              _hydratedMembersServers.clear();
+              final activeServerId = state.activeServerId;
+              if (activeServerId != null) {
+                unawaited(
+                  _hydrateServerMembers(activeServerId, gen, force: true),
+                );
+              }
+            }
             if (!repo.isDemo && initialPresenceSent && !wasConnected) {
               final myStatus = ref
                   .read(settingsControllerProvider)
@@ -587,25 +599,25 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         return;
       }
 
-      final nextMembers = Map<String, List<String>>.from(state.membersByServer);
-      if (snap.memberIds.isNotEmpty) {
-        nextMembers[serverId] = snap.memberIds;
-      }
+      final nextMembers = Map<String, List<String>>.from(state.membersByServer)
+        ..[serverId] = snap.memberIds;
       final nextNicks = Map<String, Map<String, String>>.from(
         state.memberNicknames,
       );
-      if (snap.nicknames.isNotEmpty) {
-        nextNicks[serverId] = snap.nicknames;
-      }
       final nextMemberRoles = Map<String, Map<String, List<String>>>.from(
         state.memberRolesByServer,
       );
-      if (snap.memberRoles.isNotEmpty) {
-        nextMemberRoles[serverId] = snap.memberRoles;
-      }
       final nextRoles = Map<String, List<YapinRole>>.from(state.rolesByServer);
-      if (snap.roles.isNotEmpty) {
-        nextRoles[serverId] = snap.roles;
+      if (snap.memberIds.isEmpty) {
+        nextNicks[serverId] = const <String, String>{};
+        nextMemberRoles[serverId] = const <String, List<String>>{};
+        nextRoles[serverId] = const <YapinRole>[];
+      } else {
+        nextNicks[serverId] = snap.nicknames;
+        if (snap.memberRoles.isNotEmpty) {
+          nextMemberRoles[serverId] = snap.memberRoles;
+        }
+        if (snap.roles.isNotEmpty) nextRoles[serverId] = snap.roles;
       }
 
       state = state.copyWith(
@@ -4800,6 +4812,64 @@ class WorkspaceController extends Notifier<WorkspaceState> {
               state = state.copyWith(channels: nextChannels);
               _ensureActiveChannelVisible();
             }
+          }
+        } else if (event.eventType == 'server_members' ||
+            event.table == 'server_members' ||
+            (event.eventType == 'member' && event.table == 'server_members')) {
+          final data = event.operation == 'DELETE'
+              ? (event.oldRecord ?? event.record)
+              : event.record;
+          final sid =
+              data?['server_id']?.toString() ?? data?['sid']?.toString() ?? '';
+          final uid =
+              data?['user_id']?.toString() ?? data?['uid']?.toString() ?? '';
+          if (sid.isNotEmpty && uid.isNotEmpty) {
+            final members = Map<String, List<String>>.from(
+              state.membersByServer,
+            );
+            final memberIds = List<String>.from(
+              members[sid] ?? const <String>[],
+            );
+            if (event.operation == 'DELETE') {
+              memberIds.remove(uid);
+            } else if (!memberIds.contains(uid)) {
+              memberIds.add(uid);
+            }
+            members[sid] = memberIds;
+
+            final nicknames = Map<String, Map<String, String>>.from(
+              state.memberNicknames,
+            );
+            final serverNicknames = Map<String, String>.from(
+              nicknames[sid] ?? const <String, String>{},
+            );
+            if (event.operation == 'DELETE') {
+              serverNicknames.remove(uid);
+            } else if (data?['nickname'] is String) {
+              final nickname = (data!['nickname'] as String).trim();
+              if (nickname.isEmpty) {
+                serverNicknames.remove(uid);
+              } else {
+                serverNicknames[uid] = nickname;
+              }
+            }
+            nicknames[sid] = serverNicknames;
+
+            final memberRoles = Map<String, Map<String, List<String>>>.from(
+              state.memberRolesByServer,
+            );
+            if (event.operation == 'DELETE') {
+              final byUser = Map<String, List<String>>.from(
+                memberRoles[sid] ?? const <String, List<String>>{},
+              )..remove(uid);
+              memberRoles[sid] = byUser;
+            }
+            state = state.copyWith(
+              membersByServer: members,
+              memberNicknames: nicknames,
+              memberRolesByServer: memberRoles,
+            );
+            _ensureActiveChannelVisible();
           }
         } else if (event.table == 'member_roles' ||
             event.eventType == 'member_roles') {

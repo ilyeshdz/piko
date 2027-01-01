@@ -979,6 +979,39 @@ void main() {
   });
 
   test(
+    'fetchServerMembers treats a successful empty roster as loaded',
+    () async {
+      final adapter = _FakeAdapter((options) async {
+        if (options.path.endsWith('/rpc/server_members_slice')) {
+          return _jsonBody(<dynamic>[]);
+        }
+        if (options.path.endsWith('/rpc/server_role_assignments')) {
+          return _jsonBody(<dynamic>[]);
+        }
+        return _jsonBody(<dynamic>[]);
+      });
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+
+      final snap = await repo.fetchServerMembers('s-1');
+
+      expect(snap.loaded, isTrue);
+      expect(snap.memberIds, isEmpty);
+    },
+  );
+
+  test(
     'moderation, role, and invite RPCs call expected endpoints and params',
     () async {
       final adapter = _FakeAdapter((options) async {

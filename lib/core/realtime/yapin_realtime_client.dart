@@ -346,6 +346,7 @@ class YapinRealtimeClient {
       case 'server':
       case 'channel':
       case 'member':
+      case 'server_members':
       case 'roles':
       case 'member_roles':
       case 'channel_roles':

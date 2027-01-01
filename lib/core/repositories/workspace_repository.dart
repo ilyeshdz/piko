@@ -2989,6 +2989,7 @@ class LiveYapinRepository implements WorkspaceRepository {
     final nicknames = <String, String>{};
     final memberRoles = <String, List<String>>{};
     final roles = <YapinRole>[];
+    var membersLoaded = false;
 
     void addRoleAssignment(String sid, String uid, String rid) {
       if (sid != serverId || uid.isEmpty || rid.isEmpty) return;
@@ -3004,6 +3005,7 @@ class LiveYapinRepository implements WorkspaceRepository {
         },
       );
       if (rawMembers is List) {
+        membersLoaded = true;
         for (final row in rawMembers) {
           if (row is Map) {
             final uid = (row['user_id'] ?? '').toString();
@@ -3099,10 +3101,8 @@ class LiveYapinRepository implements WorkspaceRepository {
       // Optional roles refresh.
     }
 
-    final loaded =
-        memberIds.isNotEmpty || memberRoles.isNotEmpty || roles.isNotEmpty;
     return ServerMembersSnapshot(
-      loaded: loaded,
+      loaded: membersLoaded,
       memberIds: memberIds,
       nicknames: nicknames,
       memberRoles: memberRoles,
