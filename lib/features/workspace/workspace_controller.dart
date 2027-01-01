@@ -4610,16 +4610,22 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       case RtPresenceEvent():
         _handlePresenceEvent(event);
       case RtReadEvent():
-        final unread = Map<String, int>.from(state.unreadByChannel);
-        final mentions = Map<String, int>.from(state.mentionsByChannel);
-        for (final cid in event.channelIds) {
-          unread.remove(cid);
-          mentions.remove(cid);
+        Map<String, int>? clear(Map<String, int> counts) {
+          if (!event.channelIds.any(counts.containsKey)) return null;
+          final next = Map.of(counts);
+          for (final id in event.channelIds) {
+            next.remove(id);
+          }
+          return next;
         }
-        state = state.copyWith(
-          unreadByChannel: unread,
-          mentionsByChannel: mentions,
-        );
+        final unread = clear(state.unreadByChannel);
+        final mentions = clear(state.mentionsByChannel);
+        if (unread != null || mentions != null) {
+          state = state.copyWith(
+            unreadByChannel: unread,
+            mentionsByChannel: mentions,
+          );
+        }
       case RtServerOrChannelEvent():
         if (event.eventType == 'server' &&
             (event.operation == 'DELETE' ||
@@ -4680,27 +4686,28 @@ class WorkspaceController extends Notifier<WorkspaceState> {
             event.record != null) {
           final cid = event.record!['channel_id']?.toString() ?? '';
           if (cid.isNotEmpty && cid != state.activeChannelId) {
-            final unread = Map<String, int>.from(state.unreadByChannel);
-            final mentions = Map<String, int>.from(state.mentionsByChannel);
-            final unreadValue = event.record!['unread'];
-            final mentionValue = event.record!['mentions'];
-            if (unreadValue is num) {
-              final count = unreadValue.toInt();
-              if (count > 0) {
-                unread[cid] = count;
-              } else {
-                unread.remove(cid);
+            Map<String, int>? update(Map<String, int> counts, Object? value) {
+              if (value is! num) return null;
+              final count = value.toInt();
+              if (count <= 0) {
+                return counts.containsKey(cid)
+                    ? (Map.of(counts)..remove(cid))
+                    : null;
               }
+              return counts[cid] == count
+                  ? null
+                  : (Map.of(counts)..[cid] = count);
             }
-            if (mentionValue is num) {
-              final count = mentionValue.toInt();
-              if (count > 0) {
-                mentions[cid] = count;
-              } else {
-                mentions.remove(cid);
-              }
-            }
-            if (unreadValue is num || mentionValue is num) {
+
+            final unread = update(
+              state.unreadByChannel,
+              event.record!['unread'],
+            );
+            final mentions = update(
+              state.mentionsByChannel,
+              event.record!['mentions'],
+            );
+            if (unread != null || mentions != null) {
               state = state.copyWith(
                 unreadByChannel: unread,
                 mentionsByChannel: mentions,

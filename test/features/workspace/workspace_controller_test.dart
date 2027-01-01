@@ -1802,7 +1802,16 @@ void main() {
       snapshot = container.read(workspaceControllerProvider);
       repo.eventCtrl
         ..add(typing)
-        ..add(presence);
+        ..add(presence)
+        ..add(const RtReadEvent(channelIds: ['untracked']))
+        ..add(
+          const RtServerOrChannelEvent(
+            eventType: 'unread',
+            table: 'unread',
+            operation: 'UPDATE',
+            record: {'channel_id': 'untracked', 'unread': 0, 'mentions': 0},
+          ),
+        );
       await _pumpMicrotasks();
       expect(container.read(workspaceControllerProvider), same(snapshot));
     },
