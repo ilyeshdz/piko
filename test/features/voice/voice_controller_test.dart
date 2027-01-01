@@ -702,4 +702,146 @@ void main() {
     expect(repo.reports.last.$1, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  test('screen-share tracks update state and clear on reconnect and leave', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    await controller.join(_channel);
+
+    const track = _FakeVideoTrack(
+      participantId: 'peer-1',
+      trackId: 'screen-track-1',
+      label: 'Peer screen',
+    );
+    repo.session.stream.add(
+      const VoiceMediaEvent(screenShares: {'peer-1': track}),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      container.read(voiceControllerProvider).screenShares['peer-1']?.trackId,
+      'screen-track-1',
+    );
+
+    repo.session.stream.add(
+      const VoiceMediaEvent(status: VoiceMediaStatus.reconnecting),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(voiceControllerProvider).screenShares, isEmpty);
+
+    repo.session.stream.add(
+      const VoiceMediaEvent(
+        status: VoiceMediaStatus.connected,
+        screenShares: {'peer-1': track},
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      container.read(voiceControllerProvider).screenShares['peer-1']?.trackId,
+      'screen-track-1',
+    );
+
+    await controller.leave();
+    expect(container.read(voiceControllerProvider).screenShares, isEmpty);
+  });
+
+  testWidgets('voice call stage renders live remote screen-share track', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    unawaited(controller.join(_channel));
+    const track = _FakeVideoTrack(
+      participantId: 'peer-1',
+      trackId: 'screen-track-1',
+      label: 'LIVE SCREEN SHARE',
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                final call = ref.watch(voiceControllerProvider).call;
+                if (call == null) return const SizedBox.shrink();
+                return VoiceCallStage(
+                  state: ref.watch(workspaceControllerProvider),
+                  channel: _channel,
+                  call: call,
+                  onOpenMember: (_, _) {},
+                  onOpenSettings: () {},
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    repo.gateway.add(
+      const RtVoiceRoster(
+        serverId: 's1',
+        members: [
+          RtVoiceMember(
+            userId: 'peer-1',
+            channelId: 'lounge',
+            muted: false,
+            deafened: false,
+            sharing: true,
+          ),
+        ],
+      ),
+    );
+    repo.session.stream.add(
+      const VoiceMediaEvent(screenShares: {'peer-1': track}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('LIVE SCREEN SHARE'), findsOneWidget);
+    expect(find.byKey(const ValueKey('screen:screen-track-1')), findsOneWidget);
+
+    repo.session.stream.add(const VoiceMediaEvent(screenShares: {}));
+    await tester.pumpAndSettle();
+    expect(find.text('LIVE SCREEN SHARE'), findsNothing);
+    expect(find.text('Screen share'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+class _FakeVideoTrack implements VoiceVideoTrack {
+  const _FakeVideoTrack({
+    required this.participantId,
+    required this.trackId,
+    required this.label,
+  });
+
+  @override
+  final String participantId;
+
+  @override
+  final String trackId;
+
+  final String label;
+
+  @override
+  Widget buildView({
+    Key? key,
+    BoxFit fit = BoxFit.contain,
+    bool mirror = false,
+  }) {
+    return ColoredBox(
+      key: key,
+      color: const Color(0xFF102030),
+      child: Center(child: Text(label)),
+    );
+  }
 }

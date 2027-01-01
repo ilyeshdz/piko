@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
@@ -73,6 +74,8 @@ class LiveKitVoiceSession implements VoiceSession {
   VoiceAudioPreferences _audioPreferences = const VoiceAudioPreferences();
   final _appliedVolumes = <lk.RemoteAudioTrack, double>{};
   Timer? _normalizationTick;
+  final _screenShareCache = <String, _LiveKitVideoTrack>{};
+  Map<String, VoiceVideoTrack> _screenShares = const <String, VoiceVideoTrack>{};
 
   @override
   Stream<VoiceMediaEvent> get events => _events.stream;
@@ -137,6 +140,7 @@ class LiveKitVoiceSession implements VoiceSession {
     _inputId = inputId;
     _listenOnly = ticket.serverMuted || ticket.stage == 'listener';
     _microphoneRequested = microphoneEnabled && !_listenOnly;
+    _resetScreenShares();
 
     final platformReady = _preparePlatform();
 
@@ -214,10 +218,17 @@ class LiveKitVoiceSession implements VoiceSession {
         _lastKeyRequest.remove(id);
         _rotateTimer?.cancel();
         _rotateTimer = Timer(const Duration(milliseconds: 500), _rotateKey);
+        _syncScreenShares();
       })
-      ..on<lk.TrackPublishedEvent>(
-        (event) => unawaited(_refreshPeer(event.participant)),
-      )
+      ..on<lk.TrackPublishedEvent>((event) {
+        unawaited(_refreshPeer(event.participant));
+        _syncScreenShares();
+      })
+      ..on<lk.TrackUnpublishedEvent>((event) => _syncScreenShares())
+      ..on<lk.LocalTrackPublishedEvent>((event) => _syncScreenShares())
+      ..on<lk.LocalTrackUnpublishedEvent>((event) => _syncScreenShares())
+      ..on<lk.TrackMutedEvent>((event) => _syncScreenShares())
+      ..on<lk.TrackUnmutedEvent>((event) => _syncScreenShares())
       ..on<lk.TrackSubscribedEvent>((event) {
         final track = event.track;
         if (track is lk.RemoteAudioTrack) {
@@ -233,10 +244,12 @@ class LiveKitVoiceSession implements VoiceSession {
             ),
           );
         }
+        _syncScreenShares();
       })
       ..on<lk.TrackUnsubscribedEvent>((event) {
         final track = event.track;
         if (track is lk.RemoteAudioTrack) _appliedVolumes.remove(track);
+        _syncScreenShares();
       })
       ..on<lk.ActiveSpeakersChangedEvent>((event) {
         if (_audioPreferences.normalizeVoices) {
@@ -252,10 +265,12 @@ class LiveKitVoiceSession implements VoiceSession {
         );
       })
       ..on<lk.ReconnectingEvent>((_) {
+        _resetScreenShares();
         _emit(
           const VoiceMediaEvent(
             status: VoiceMediaStatus.reconnecting,
             speakers: {},
+            screenShares: {},
           ),
         );
       })
@@ -515,6 +530,7 @@ class LiveKitVoiceSession implements VoiceSession {
         unawaited(_applyPlaybackVolume(peer, publication.source, track));
       }
     }
+    _syncScreenShares();
   }
 
   Future<void> _receiveKey(lk.DataReceivedEvent event) async {
@@ -656,6 +672,7 @@ class LiveKitVoiceSession implements VoiceSession {
         _requestKey(peer);
         unawaited(_updateSubscriptions(peer));
       }
+      _syncScreenShares();
       _emit(
         VoiceMediaEvent(status: VoiceMediaStatus.connected, canSpeak: canSpeak),
       );
@@ -987,6 +1004,92 @@ class LiveKitVoiceSession implements VoiceSession {
     }
   }
 
+  void _resetScreenShares() {
+    _screenShareCache.clear();
+    _screenShares = const <String, VoiceVideoTrack>{};
+  }
+
+  void _syncScreenShares() {
+    if (_closed) return;
+    final room = _room;
+    if (room == null) {
+      if (_screenShares.isNotEmpty) {
+        _resetScreenShares();
+        _emit(const VoiceMediaEvent(screenShares: {}));
+      }
+      return;
+    }
+
+    final next = <String, VoiceVideoTrack>{};
+    final activeIds = <String>{};
+
+    void register(
+      String participantId,
+      String trackId,
+      lk.VideoTrack track,
+    ) {
+      activeIds.add(trackId);
+      final existing = _screenShareCache[trackId];
+      if (existing != null &&
+          existing.participantId == participantId &&
+          identical(existing.track, track)) {
+        next[participantId] = existing;
+        return;
+      }
+      final wrapped = _LiveKitVideoTrack(
+        participantId: participantId,
+        trackId: trackId,
+        track: track,
+      );
+      _screenShareCache[trackId] = wrapped;
+      next[participantId] = wrapped;
+    }
+
+    final local = room.localParticipant;
+    if (local != null) {
+      final publication = local.getTrackPublicationBySource(
+        lk.TrackSource.screenShareVideo,
+      );
+      final track = publication?.track;
+      if (publication != null &&
+          !publication.muted &&
+          track is lk.LocalVideoTrack) {
+        final trackId = publication.sid.isNotEmpty
+            ? publication.sid
+            : (track.sid ?? '${local.identity}:screen');
+        register(local.identity, trackId, track);
+      }
+    }
+
+    for (final peer in room.remoteParticipants.values) {
+      if (!_hasPeerKey(peer)) continue;
+      for (final publication in peer.videoTrackPublications) {
+        if (publication.source != lk.TrackSource.screenShareVideo) continue;
+        if (publication.muted || !publication.subscribed) continue;
+        if (publication.encryptionType == lk.EncryptionType.kNone) continue;
+        final track = publication.track;
+        if (track is! lk.RemoteVideoTrack) continue;
+        final trackId = publication.sid.isNotEmpty
+            ? publication.sid
+            : (track.sid ?? '${peer.identity}:screen');
+        register(peer.identity, trackId, track);
+        break;
+      }
+    }
+
+    _screenShareCache.removeWhere((id, _) => !activeIds.contains(id));
+
+    if (_screenShares.length == next.length &&
+        next.entries.every(
+          (entry) => _screenShares[entry.key]?.trackId == entry.value.trackId,
+        )) {
+      return;
+    }
+
+    _screenShares = Map<String, VoiceVideoTrack>.unmodifiable(next);
+    _emit(VoiceMediaEvent(screenShares: _screenShares));
+  }
+
   @override
   Future<void> close() async {
     if (_closed) return;
@@ -995,6 +1098,7 @@ class LiveKitVoiceSession implements VoiceSession {
     _activateTimer?.cancel();
     _normalizationTick?.cancel();
     _appliedVolumes.clear();
+    _resetScreenShares();
     try {
       await _listener?.dispose();
       await _room?.disconnect();
@@ -1012,5 +1116,39 @@ class LiveKitVoiceSession implements VoiceSession {
         }
       }
     }
+  }
+}
+
+class _LiveKitVideoTrack implements VoiceVideoTrack {
+  const _LiveKitVideoTrack({
+    required this.participantId,
+    required this.trackId,
+    required this.track,
+  });
+
+  @override
+  final String participantId;
+
+  @override
+  final String trackId;
+
+  final lk.VideoTrack track;
+
+  @override
+  Widget buildView({
+    Key? key,
+    BoxFit fit = BoxFit.contain,
+    bool mirror = false,
+  }) {
+    return lk.VideoTrackRenderer(
+      track,
+      key: key,
+      fit: fit == BoxFit.cover
+          ? lk.VideoViewFit.cover
+          : lk.VideoViewFit.contain,
+      mirrorMode: mirror
+          ? lk.VideoViewMirrorMode.mirror
+          : lk.VideoViewMirrorMode.off,
+    );
   }
 }

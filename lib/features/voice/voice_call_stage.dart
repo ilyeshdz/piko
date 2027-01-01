@@ -9,6 +9,7 @@ import '../../core/keyboard/shortcut_labels.dart';
 import '../../core/models/channel.dart';
 import '../../core/network/yapin_media_url.dart';
 import '../../core/realtime/realtime_models.dart';
+import '../../core/voice/voice_session.dart';
 import '../../ui/piko_ui.dart';
 import '../workspace/widgets/message_formatters.dart';
 import '../workspace/workspace_state.dart';
@@ -69,6 +70,7 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
       if (!seen.add(userId)) return;
       final profile = profiles[userId];
       final speaking = voice.speakers.contains(userId);
+      final screenShareTrack = voice.screenShares[userId];
       result.add(
         _StageParticipant(
           userId: userId,
@@ -83,10 +85,11 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
           decoration: profile?.avatarDeco,
           muted: muted,
           deafened: deafened,
-          sharing: sharing,
+          sharing: sharing || screenShareTrack != null,
           camera: camera,
           isSelf: self,
           speaking: speaking,
+          screenShareTrack: screenShareTrack,
         ),
       );
     }
@@ -572,12 +575,17 @@ class _StagePanel extends StatelessWidget {
             },
           );
         }
-        final primary = prioritizeSpeakers
-            ? participants.firstWhere(
-                (participant) => participant.speaking,
-                orElse: () => participants.first,
-              )
-            : participants.first;
+        final primary = participants.firstWhere(
+          (participant) =>
+              effectiveShare(participant) &&
+              participant.screenShareTrack != null,
+          orElse: () => prioritizeSpeakers
+              ? participants.firstWhere(
+                  (participant) => participant.speaking,
+                  orElse: () => participants.first,
+                )
+              : participants.first,
+        );
         final others = participants
             .where((participant) => participant.userId != primary.userId)
             .toList();
@@ -682,6 +690,11 @@ class _ParticipantTileState extends State<_ParticipantTile> {
         ? participant.name
         : '${participant.name} (${participant.handle})';
 
+    final screenShareTrack = widget.shareVisible
+        ? participant.screenShareTrack
+        : null;
+    final hasLiveShare = screenShareTrack != null;
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -696,53 +709,67 @@ class _ParticipantTileState extends State<_ParticipantTile> {
           child: AnimatedContainer(
             duration: PikoMotion.fast,
             curve: PikoMotion.curve,
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: speaking ? colors.activeItemBg : surface,
+              color: hasLiveShare
+                  ? colors.railBg
+                  : (speaking ? colors.activeItemBg : surface),
               borderRadius: BorderRadius.circular(PikoRadii.lg),
               border: Border.all(color: border, width: speaking ? 2 : 1),
             ),
             child: Stack(
               children: <Widget>[
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 36),
-                    child: Center(
-                      child: widget.shareVisible
-                          ? _MediaPlaceholder(
-                              icon: LucideIcons.monitor,
-                              label: 'Screen share',
-                              large: widget.large,
-                            )
-                          : widget.cameraVisible
-                          ? _MediaPlaceholder(
-                              icon: LucideIcons.video,
-                              label: 'Camera on',
-                              large: widget.large,
-                            )
-                          : LayoutBuilder(
-                              builder: (context, constraints) {
-                                final size = math.min(
-                                  constraints.maxWidth,
-                                  constraints.maxHeight,
-                                );
-                                final radius = widget.large
-                                    ? (size * 0.28).clamp(26.0, 72.0)
-                                    : 22.0;
-                                return PikoAvatar(
-                                  initials: participant.initials,
-                                  imageUrl: participant.avatarUrl,
-                                  radius: radius,
-                                  tint: participant.tint,
-                                  decoration: participant.decoration,
-                                  cutoutColor: speaking
-                                      ? colors.activeItemBg
-                                      : surface,
-                                );
-                              },
-                            ),
+                if (hasLiveShare)
+                  Positioned.fill(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(PikoRadii.lg - 1),
+                      child: screenShareTrack.buildView(
+                        key: ValueKey('screen:${screenShareTrack.trackId}'),
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  )
+                else
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 36),
+                      child: Center(
+                        child: widget.shareVisible
+                            ? _MediaPlaceholder(
+                                icon: LucideIcons.monitor,
+                                label: 'Screen share',
+                                large: widget.large,
+                              )
+                            : widget.cameraVisible
+                            ? _MediaPlaceholder(
+                                icon: LucideIcons.video,
+                                label: 'Camera on',
+                                large: widget.large,
+                              )
+                            : LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final size = math.min(
+                                    constraints.maxWidth,
+                                    constraints.maxHeight,
+                                  );
+                                  final radius = widget.large
+                                      ? (size * 0.28).clamp(26.0, 72.0)
+                                      : 22.0;
+                                  return PikoAvatar(
+                                    initials: participant.initials,
+                                    imageUrl: participant.avatarUrl,
+                                    radius: radius,
+                                    tint: participant.tint,
+                                    decoration: participant.decoration,
+                                    cutoutColor: speaking
+                                        ? colors.activeItemBg
+                                        : surface,
+                                  );
+                                },
+                              ),
+                      ),
                     ),
                   ),
-                ),
                 if (speaking)
                   Positioned(
                     top: 10,
@@ -774,35 +801,60 @@ class _ParticipantTileState extends State<_ParticipantTile> {
                     ),
                   ),
                 Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 10,
-                  child: Row(
-                    children: <Widget>[
-                      if (participant.muted ||
-                          participant.deafened) ...<Widget>[
-                        Icon(
-                          participant.deafened
-                              ? LucideIcons.volumeOff
-                              : LucideIcons.micOff,
-                          size: widget.large ? 15 : 12,
-                          color: colors.textMuted,
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Expanded(
-                        child: Text(
-                          displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: widget.large ? 13.5 : 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
+                  left: hasLiveShare ? 8 : 12,
+                  right: hasLiveShare ? 8 : 12,
+                  bottom: hasLiveShare ? 8 : 10,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: DecoratedBox(
+                      decoration: hasLiveShare
+                          ? BoxDecoration(
+                              color: colors.surfaceElevated.withValues(
+                                alpha: 0.86,
+                              ),
+                              borderRadius: BorderRadius.circular(PikoRadii.sm),
+                              border: Border.all(color: colors.border),
+                            )
+                          : const BoxDecoration(),
+                      child: Padding(
+                        padding: hasLiveShare
+                            ? const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              )
+                            : EdgeInsets.zero,
+                        child: Row(
+                          mainAxisSize: hasLiveShare
+                              ? MainAxisSize.min
+                              : MainAxisSize.max,
+                          children: <Widget>[
+                            if (participant.muted ||
+                                participant.deafened) ...<Widget>[
+                              Icon(
+                                participant.deafened
+                                    ? LucideIcons.volumeOff
+                                    : LucideIcons.micOff,
+                                size: widget.large ? 15 : 12,
+                                color: colors.textMuted,
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Flexible(
+                              child: Text(
+                                displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: widget.large ? 13.5 : 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -898,6 +950,7 @@ class _StageParticipant {
     required this.camera,
     required this.isSelf,
     required this.speaking,
+    this.screenShareTrack,
     this.tint,
     this.decoration,
   });
@@ -915,4 +968,5 @@ class _StageParticipant {
   final bool camera;
   final bool isSelf;
   final bool speaking;
+  final VoiceVideoTrack? screenShareTrack;
 }

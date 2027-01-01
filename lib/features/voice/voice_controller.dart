@@ -85,6 +85,7 @@ class VoiceState {
     this.call,
     this.rosters = const {},
     this.speakers = const {},
+    this.screenShares = const {},
     this.pendingDevice,
     this.message,
   });
@@ -92,17 +93,18 @@ class VoiceState {
   final VoiceCall? call;
   final Map<String, List<RtVoiceMember>> rosters;
   final Set<String> speakers;
+  final Map<String, VoiceVideoTrack> screenShares;
   final VoiceDeviceChange? pendingDevice;
   final String? message;
 
   VoiceState withCall(VoiceCall? call, {String? message}) {
     final sameCall = call != null && call.channelId == this.call?.channelId;
+    final connected = sameCall && call.phase == VoicePhase.connected;
     return VoiceState(
       call: call,
       rosters: rosters,
-      speakers: sameCall && call.phase == VoicePhase.connected
-          ? speakers
-          : const {},
+      speakers: connected ? speakers : const {},
+      screenShares: connected ? screenShares : const {},
       pendingDevice: sameCall ? pendingDevice : null,
       message: message,
     );
@@ -115,14 +117,34 @@ class VoiceState {
           call: call,
           rosters: rosters,
           speakers: Set.unmodifiable(speakers),
+          screenShares: screenShares,
           pendingDevice: pendingDevice,
           message: message,
         );
+
+  VoiceState withScreenShares(Map<String, VoiceVideoTrack> screenShares) {
+    if (this.screenShares.length == screenShares.length &&
+        screenShares.entries.every(
+          (entry) =>
+              this.screenShares[entry.key]?.trackId == entry.value.trackId,
+        )) {
+      return this;
+    }
+    return VoiceState(
+      call: call,
+      rosters: rosters,
+      speakers: speakers,
+      screenShares: Map.unmodifiable(screenShares),
+      pendingDevice: pendingDevice,
+      message: message,
+    );
+  }
 
   VoiceState withPendingDevice(VoiceDeviceChange? change) => VoiceState(
     call: call,
     rosters: rosters,
     speakers: speakers,
+    screenShares: screenShares,
     pendingDevice: change,
     message: message,
   );
@@ -145,6 +167,7 @@ class VoiceState {
       call: call,
       rosters: Map.unmodifiable(next),
       speakers: speakers,
+      screenShares: screenShares,
       pendingDevice: pendingDevice,
       message: message,
     );
@@ -217,6 +240,7 @@ class VoiceController extends Notifier<VoiceState> {
         state = VoiceState(
           call: current.call,
           speakers: current.speakers,
+          screenShares: current.screenShares,
           pendingDevice: current.pendingDevice,
           message: current.message,
         );
@@ -461,6 +485,13 @@ class VoiceController extends Notifier<VoiceState> {
     final speakers = event.speakers;
     if (speakers != null && phase == VoicePhase.connected) {
       final updated = state.withSpeakers(speakers);
+      if (!identical(updated, state)) state = updated;
+    }
+    final screenShares = event.screenShares;
+    if (screenShares != null) {
+      final updated = phase == VoicePhase.connected
+          ? state.withScreenShares(screenShares)
+          : state.withScreenShares(const {});
       if (!identical(updated, state)) state = updated;
     }
     if (event.canSpeak != null) _speakPermission(_canSpeak(session, next));
