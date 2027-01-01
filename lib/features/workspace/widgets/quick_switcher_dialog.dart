@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../ui/piko_ui.dart';
 import '../workspace_state.dart';
 
-/// Quick Switcher modal (`⌘K`) to jump cleanly across servers, channels, and DMs.
+/// Quick Switcher modal (`Ctrl/⌘K`) to jump cleanly across servers, channels, and DMs.
 class QuickSwitcherDialog extends StatefulWidget {
   const QuickSwitcherDialog({
     super.key,

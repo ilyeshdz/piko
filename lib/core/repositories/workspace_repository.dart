@@ -4003,7 +4003,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
         id: 'msg-1',
         channelId: 'ch-general',
         authorId: alexId,
-        content: 'Welcome to Piko! Try **⌘K** to jump between servers and channels, **⌘,** for Settings, and click any member or avatar to open their profile card.',
+        content: 'Welcome to Piko! Try **Ctrl/⌘K** to jump between servers and channels, **Ctrl/⌘,** for Settings, and click any member or avatar to open their profile card.',
         createdAt: now.subtract(const Duration(hours: 2, minutes: 10)),
         pinnedAt: now.subtract(const Duration(hours: 2)),
       ),

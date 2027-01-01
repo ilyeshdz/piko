@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/yapin_media_url.dart';
 import '../../../core/keyboard/keybind_registry.dart';
+import '../../../core/keyboard/shortcut_labels.dart';
 import '../../../core/models/channel.dart';
 import '../../../core/platform/native_media_bridge.dart';
 import '../../../core/platform/window_bridge.dart';
@@ -1235,7 +1236,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
             tooltip: widget.settings.micMuted
                 ? 'Unmute microphone'
                 : 'Mute microphone',
-            shortcuts: const <String>['⌘', '⇧', 'M'],
+            shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'M'],
             tooltipDirection: PikoTooltipDirection.top,
             danger: widget.settings.micMuted,
             size: 30,
@@ -1250,7 +1251,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
             tooltip: widget.settings.deafened
                 ? 'Undeafen audio'
                 : 'Deafen audio',
-            shortcuts: const <String>['⌘', '⇧', 'D'],
+            shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'D'],
             tooltipDirection: PikoTooltipDirection.top,
             danger: widget.settings.deafened,
             size: 30,
@@ -1261,7 +1262,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
           PikoIconButton(
             icon: LucideIcons.settings,
             tooltip: 'User settings',
-            shortcuts: const <String>['⌘', ','],
+            shortcuts: <String>[PikoShortcutLabels.primary, ','],
             tooltipDirection: PikoTooltipDirection.top,
             size: 30,
             iconSize: 17,

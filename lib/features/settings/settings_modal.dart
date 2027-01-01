@@ -10,6 +10,7 @@ import 'package:google_fonts/google_fonts_lite.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/cache/piko_cache_store.dart';
+import '../../core/keyboard/shortcut_labels.dart';
 import '../../core/models/emoji.dart';
 import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
@@ -2328,9 +2329,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
   Widget _buildKeybindsTab(BuildContext context) {
     final colors = context.pikoColors;
     final settings = ref.watch(settingsControllerProvider);
-    final primary = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
-        ? '⌘'
-        : 'Ctrl';
+    final primary = PikoShortcutLabels.primary;
     final binds =
         <
           ({
@@ -2564,11 +2563,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                                       if (bind.alt) ...<Widget>[
                                         const SizedBox(width: 3),
                                         PikoKeycap(
-                                          !kIsWeb &&
-                                                  defaultTargetPlatform ==
-                                                      TargetPlatform.macOS
-                                              ? '⌥'
-                                              : 'Alt',
+                                          PikoShortcutLabels.alternate,
                                         ),
                                       ],
                                       const SizedBox(width: 3),

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:piko/core/keyboard/shortcut_labels.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -170,7 +172,7 @@ void main() {
       await tester.pumpAndSettle();
       final micTooltip = find.text('Mute microphone');
       expect(micTooltip, findsOneWidget);
-      expect(find.text('⌘'), findsOneWidget);
+      expect(find.text(PikoShortcutLabels.primary), findsOneWidget);
       expect(find.text('⇧'), findsOneWidget);
       expect(find.text('M'), findsOneWidget);
       final micCardSize = tester.getSize(

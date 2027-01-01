@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/keyboard/shortcut_labels.dart';
 import '../../../core/models/channel.dart';
 import '../../../core/models/command.dart';
 import '../../../core/models/emoji.dart';
@@ -1228,7 +1229,11 @@ class _ChatPaneState extends State<ChatPane> {
         PikoMenuEntry(
           label: 'Send voice message',
           icon: LucideIcons.mic,
-          shortcuts: const <String>['⌘', '⌥', 'V'],
+          shortcuts: <String>[
+            PikoShortcutLabels.primary,
+            PikoShortcutLabels.alternate,
+            'V',
+          ],
           onTap: _startVoiceRecording,
         ),
       ],
@@ -4819,7 +4824,11 @@ class _Composer extends StatelessWidget {
                             child: PikoIconButton(
                               icon: LucideIcons.mic,
                               tooltip: 'Record voice message',
-                              shortcuts: const <String>['⌘', '⌥', 'V'],
+                              shortcuts: <String>[
+                                PikoShortcutLabels.primary,
+                                PikoShortcutLabels.alternate,
+                                'V',
+                              ],
                               size: 32,
                               iconSize: 18,
                               onPressed: onStartVoice,
@@ -4842,7 +4851,10 @@ class _Composer extends StatelessWidget {
                           PikoIconButton(
                             icon: LucideIcons.film,
                             tooltip: 'GIFs',
-                            shortcuts: const <String>['⌘', 'G'],
+                            shortcuts: <String>[
+                              PikoShortcutLabels.primary,
+                              'G',
+                            ],
                             size: 32,
                             iconSize: 20,
                             onPressed: () =>
@@ -4851,7 +4863,11 @@ class _Composer extends StatelessWidget {
                           PikoIconButton(
                             icon: LucideIcons.star,
                             tooltip: 'Favorites',
-                            shortcuts: const <String>['⌘', '⇧', 'F'],
+                            shortcuts: <String>[
+                              PikoShortcutLabels.primary,
+                              '⇧',
+                              'F',
+                            ],
                             size: 32,
                             iconSize: 19,
                             onPressed: () =>
@@ -4860,7 +4876,10 @@ class _Composer extends StatelessWidget {
                           PikoIconButton(
                             icon: LucideIcons.stickyNote,
                             tooltip: 'Stickers',
-                            shortcuts: const <String>['⌘', 'S'],
+                            shortcuts: <String>[
+                              PikoShortcutLabels.primary,
+                              'S',
+                            ],
                             size: 32,
                             iconSize: 18,
                             onPressed: () =>
@@ -4869,7 +4888,10 @@ class _Composer extends StatelessWidget {
                           PikoIconButton(
                             icon: LucideIcons.smile,
                             tooltip: 'Emojis',
-                            shortcuts: const <String>['⌘', 'E'],
+                            shortcuts: <String>[
+                              PikoShortcutLabels.primary,
+                              'E',
+                            ],
                             size: 32,
                             iconSize: 19,
                             onPressed: () =>
