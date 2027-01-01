@@ -17,7 +17,8 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 
 ### Changed
 
-- Busy conversations use less work per message and keep a bounded live history. Loading older messages can now extend beyond 400 rows while the channel stays open.
+- Animated avatars, decorations, names, server icons and sidebar banners now play on hover. Turn on continuous playback in Settings → Appearance → Autoplay decorative animations.
+- Piko now keeps live message histories bounded in busy conversations. Loading older messages can now extend beyond 400 rows while the channel stays open.
 - Server member lists now apply live joins, leaves, and nickname updates, and refresh after reconnects.
 - Clicking a channel mention in a message now jumps straight to that channel.
 - Edit messages directly in their chat row, with the composer’s mention and emoji autocomplete.

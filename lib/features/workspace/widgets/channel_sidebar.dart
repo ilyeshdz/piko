@@ -2416,34 +2416,37 @@ class _ServerBannerHeader extends StatelessWidget {
     final alignX = ((server.bannerX - 50) / 50).clamp(-1.0, 1.0);
     final alignY = ((server.bannerY - 50) / 50).clamp(-1.0, 1.0);
 
-    return SizedBox(
-      height: 120,
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          Image(
-            image: PikoImageCache.boundedNetworkProvider(
-              bannerUrl,
-              maxWidth: 512,
-              maxHeight: 256,
+    return PikoDecorativeMotion(
+      child: SizedBox(
+        height: 120,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            Image(
+              image: PikoImageCache.boundedNetworkProvider(
+                bannerUrl,
+                maxWidth: 512,
+                maxHeight: 256,
+              ),
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.low,
+              alignment: Alignment(alignX, alignY),
+              errorBuilder: (_, _, _) =>
+                  Container(color: colors.surfaceElevated),
             ),
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.low,
-            alignment: Alignment(alignX, alignY),
-            errorBuilder: (_, _, _) => Container(color: colors.surfaceElevated),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: <Color>[Color(0x8C000000), Color(0x00000000)],
-                stops: <double>[0.0, 0.62],
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[Color(0x8C000000), Color(0x00000000)],
+                  stops: <double>[0.0, 0.62],
+                ),
               ),
             ),
-          ),
-          Align(alignment: Alignment.topCenter, child: headerRow),
-        ],
+            Align(alignment: Alignment.topCenter, child: headerRow),
+          ],
+        ),
       ),
     );
   }

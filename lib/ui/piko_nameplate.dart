@@ -175,16 +175,19 @@ class _PikoNameplateState extends State<PikoNameplate> {
                             ),
                     if (animatedUrl != null &&
                         ((_hovered && !cosmetics.reduceMotion) || _stillFailed))
-                      Image(
-                        image: PikoImageCache.boundedNetworkProvider(
-                          animatedUrl,
-                          maxWidth: 384,
-                          maxHeight: 128,
+                      TickerMode(
+                        enabled: _hovered && !cosmetics.reduceMotion,
+                        child: Image(
+                          image: PikoImageCache.boundedNetworkProvider(
+                            animatedUrl,
+                            maxWidth: 384,
+                            maxHeight: 128,
+                          ),
+                          fit: BoxFit.cover,
+                          alignment: Alignment.centerRight,
+                          filterQuality: FilterQuality.low,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
                         ),
-                        fit: BoxFit.cover,
-                        alignment: Alignment.centerRight,
-                        filterQuality: FilterQuality.low,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
                     DecoratedBox(
                       decoration: BoxDecoration(

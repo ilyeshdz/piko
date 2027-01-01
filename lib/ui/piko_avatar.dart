@@ -89,18 +89,12 @@ class PikoAvatar extends StatelessWidget {
                 errorBuilder: (_, _, _) => initialsWidget,
               )
             : imageUrl != null
-            ? Image(
-                image: PikoImageCache.boundedNetworkProvider(
-                  imageUrl!,
-                  maxWidth: decodePx,
-                  maxHeight: decodePx,
-                ),
-                width: radius * 2,
-                height: radius * 2,
-                fit: BoxFit.cover,
+            ? PikoDecorativeImage(
+                url: imageUrl!,
+                size: radius * 2,
+                decodePx: decodePx,
                 opacity: imageOpacity,
-                filterQuality: FilterQuality.low,
-                errorBuilder: (_, _, _) => initialsWidget,
+                fallback: initialsWidget,
               )
             : initialsWidget,
       ),
@@ -187,7 +181,7 @@ class PikoAvatar extends StatelessWidget {
         ? colors.presenceColor(presenceStatus!)
         : null;
 
-    return SizedBox(
+    final result = SizedBox(
       width: outerSize,
       height: outerSize,
       child: Stack(
@@ -224,6 +218,11 @@ class PikoAvatar extends StatelessWidget {
         ],
       ),
     );
+    if (ignoreCosmeticsScope ||
+        (imageUrl == null && imageProvider == null && decoOverlay == null)) {
+      return result;
+    }
+    return PikoDecorativeMotion(child: result);
   }
 
   Widget? _builtInFallbackOverlay(

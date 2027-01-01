@@ -54,6 +54,7 @@ class PikoSettingsState {
     this.showCustomNameStyles = true,
     this.showNameTextEffects = true,
     this.reduceMotion = false,
+    this.autoplayDecorations = false,
     this.autoUpdateOnLaunch = true,
     this.desktopNotifications = true,
     this.minimizeToTray = true,
@@ -101,6 +102,7 @@ class PikoSettingsState {
   final bool showCustomNameStyles;
   final bool showNameTextEffects;
   final bool reduceMotion;
+  final bool autoplayDecorations;
   final bool autoUpdateOnLaunch;
   final bool desktopNotifications;
   final bool minimizeToTray;
@@ -114,6 +116,7 @@ class PikoSettingsState {
     showCustomNameStyles: showCustomNameStyles,
     showNameTextEffects: showNameTextEffects,
     reduceMotion: reduceMotion,
+    autoplayDecorations: autoplayDecorations,
   );
 
   PikoSettingsState copyWith({
@@ -157,6 +160,7 @@ class PikoSettingsState {
     bool? showCustomNameStyles,
     bool? showNameTextEffects,
     bool? reduceMotion,
+    bool? autoplayDecorations,
     bool? autoUpdateOnLaunch,
     bool? desktopNotifications,
     bool? minimizeToTray,
@@ -206,6 +210,7 @@ class PikoSettingsState {
       showCustomNameStyles: showCustomNameStyles ?? this.showCustomNameStyles,
       showNameTextEffects: showNameTextEffects ?? this.showNameTextEffects,
       reduceMotion: reduceMotion ?? this.reduceMotion,
+      autoplayDecorations: autoplayDecorations ?? this.autoplayDecorations,
       autoUpdateOnLaunch: autoUpdateOnLaunch ?? this.autoUpdateOnLaunch,
       desktopNotifications: desktopNotifications ?? this.desktopNotifications,
       minimizeToTray: minimizeToTray ?? this.minimizeToTray,
@@ -262,6 +267,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kShowNameTextEffects =
       'piko.settings.showNameTextEffects';
   static const String _kReduceMotion = 'piko.settings.reduceMotion';
+  static const String _kAutoplayDecorations = 'piko.settings.autoplayDecorations';
   static const String _kAutoUpdateOnLaunch = 'piko.settings.autoUpdateOnLaunch';
   static const String _kDesktopNotifications = 'piko.settings.desktopNotifications';
   static const String _kMinimizeToTray = 'piko.settings.minimizeToTray';
@@ -356,6 +362,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
         showNameTextEffects:
             prefs.getBool(_kShowNameTextEffects) ?? state.showNameTextEffects,
         reduceMotion: prefs.getBool(_kReduceMotion) ?? state.reduceMotion,
+        autoplayDecorations: prefs.getBool(_kAutoplayDecorations) ?? state.autoplayDecorations,
         autoUpdateOnLaunch:
             prefs.getBool(_kAutoUpdateOnLaunch) ?? state.autoUpdateOnLaunch,
         desktopNotifications:
@@ -792,6 +799,11 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.showNameTextEffects;
     state = state.copyWith(showNameTextEffects: next);
     _save((p) => p.setBool(_kShowNameTextEffects, next));
+  }
+
+  void setAutoplayDecorations(bool enabled) {
+    state = state.copyWith(autoplayDecorations: enabled);
+    _save((prefs) => prefs.setBool(_kAutoplayDecorations, enabled));
   }
 
   void toggleReduceMotion() {

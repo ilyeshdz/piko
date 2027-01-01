@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'piko_cosmetics_scope.dart';
 import 'piko_image_cache.dart';
 import 'tokens.dart';
 
@@ -67,17 +68,13 @@ class PikoServerIcon extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(innerRadius),
         child: imageUrl != null
-            ? Image(
-                image: PikoImageCache.boundedNetworkProvider(
-                  imageUrl!,
-                  maxWidth: decodePx,
-                  maxHeight: decodePx,
+            ? PikoDecorativeMotion(
+                child: PikoDecorativeImage(
+                  url: imageUrl!,
+                  size: size,
+                  decodePx: decodePx,
+                  fallback: fallback,
                 ),
-                width: size,
-                height: size,
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.low,
-                errorBuilder: (_, _, _) => fallback,
               )
             : fallback,
       ),

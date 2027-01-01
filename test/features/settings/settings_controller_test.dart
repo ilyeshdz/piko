@@ -18,6 +18,19 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test('decorative autoplay is opt-in and persists across launches', () async {
+    final container = ProviderContainer.test();
+    final controller = container.read(settingsControllerProvider.notifier);
+    await pumpEventQueue();
+    expect(container.read(settingsControllerProvider).cosmeticsConfig.autoplayDecorations,isFalse);
+    controller.setAutoplayDecorations(true);
+    await pumpEventQueue();
+    final next = ProviderContainer.test();
+    next.read(settingsControllerProvider);
+    await pumpEventQueue();
+    expect(next.read(settingsControllerProvider).cosmeticsConfig.autoplayDecorations,isTrue);
+  });
+
   test('applies, saves and reloads the desktop titlebar preference', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

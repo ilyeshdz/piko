@@ -59,11 +59,11 @@ class _NameAnimationClock extends ValueNotifier<Duration>
 
   void _start() {
     if (_timer != null) return;
-    if (!_lifecycleAllowsTicking) return;
     if (!_observingLifecycle) {
       WidgetsBinding.instance.addObserver(this);
       _observingLifecycle = true;
     }
+    if (!_lifecycleAllowsTicking) return;
     _timer = Timer.periodic(_tick, (_) {
       _elapsed += _tick;
       value = _elapsed;
@@ -84,7 +84,8 @@ class _NameAnimationClock extends ValueNotifier<Duration>
     if (state == AppLifecycleState.resumed) {
       if (hasListeners) _start();
     } else {
-      _stop();
+      _timer?.cancel();
+      _timer = null;
     }
   }
 }
@@ -173,7 +174,10 @@ class _PikoStyledNameState extends State<PikoStyledName> {
 
   bool _canAttachClock(BuildContext context) {
     if (!mounted) return false;
-    return TickerMode.valuesOf(context).enabled;
+    return TickerMode.valuesOf(context).enabled &&
+        (widget.ignoreCosmeticsScope ||
+            PikoCosmeticsScope.of(context).autoplayDecorations ||
+            _hovered);
   }
 
   void _syncAnimation(String? anim, {required bool canTick}) {
@@ -312,11 +316,23 @@ class _PikoStyledNameState extends State<PikoStyledName> {
       }
     }
 
-    if (!widget.hoverUnderline) return child;
+    if (!widget.hoverUnderline &&
+        (_activeAnim == null || cosmetics.autoplayDecorations)) {
+      return child;
+    }
+    void hover(bool value) {
+      setState(() {
+        _hovered = value;
+        _syncAnimation(_activeAnim, canTick: _canAttachClock(context));
+      });
+    }
+
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      cursor: widget.hoverUnderline
+          ? SystemMouseCursors.click
+          : MouseCursor.defer,
+      onEnter: (_) => hover(true),
+      onExit: (_) => hover(false),
       child: child,
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
+import 'package:piko/core/network/yapin_media_url.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -18,6 +19,62 @@ Widget _wrap(Widget child, {PikoThemePreset preset = PikoThemePreset.oled}) {
 }
 
 void main() {
+  testWidgets(
+    'decorative GIFs use a still until hovered and respect reduced motion',
+    (tester) async {
+      const url = 'https://files.yapper.website/icons/test.gif';
+      expect(YapinMediaUrlBuilder.decorativeStill(url), '$url.still.webp');
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$url?signature=example'),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.decorativeStill(
+          'https://example.com/icons/test.gif',
+        ),
+        isNull,
+      );
+      Widget app(PikoCosmeticsConfig config) => _wrap(
+        PikoCosmeticsScope(
+          config: config,
+          child: const PikoServerIcon(initials: 'P', imageUrl: url),
+        ),
+      );
+      bool ticking() =>
+          TickerMode.valuesOf(tester.element(find.byType(PikoDecorativeImage)))
+              .enabled;
+      String source() {
+        final image = tester.widget<Image>(find.byType(Image).first);
+        return ((image.image as ResizeImage).imageProvider as NetworkImage).url;
+      }
+
+      await tester.pumpWidget(app(const PikoCosmeticsConfig()));
+      expect(ticking(), isFalse);
+      expect(source(), '$url.still.webp');
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(find.byType(PikoServerIcon)));
+      await tester.pump();
+      expect(ticking(), isTrue);
+      expect(source(), url);
+      await tester.pumpWidget(
+        app(
+          const PikoCosmeticsConfig(
+            reduceMotion: true,
+            autoplayDecorations: true,
+          ),
+        ),
+      );
+      expect(ticking(), isFalse);
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpWidget(
+        app(const PikoCosmeticsConfig(autoplayDecorations: true)),
+      );
+      expect(ticking(), isTrue);
+      await mouse.removePointer();
+    },
+  );
+
   testWidgets('PikoTimePicker opens the themed 24-hour time dialog', (
     tester,
   ) async {

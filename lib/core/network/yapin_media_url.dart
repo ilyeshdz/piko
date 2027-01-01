@@ -86,6 +86,21 @@ abstract final class YapinMediaUrlBuilder {
     return (url: url, isSvg: true);
   }
 
+  /// Only first-party avatar and icon GIFs have a known still variant.
+  /// Leave signed, third-party and other media URLs untouched.
+  static String? decorativeStill(String url) {
+    if (!url.toLowerCase().endsWith('.gif') ||
+        url.contains('?') ||
+        url.contains('#')) {
+      return null;
+    }
+    const cdn = YapinEndpoints.filesCdnUrl;
+    if (!url.startsWith('$cdn/avatars/') && !url.startsWith('$cdn/icons/')) {
+      return null;
+    }
+    return '$url.still.webp';
+  }
+
   static bool isR2Bucket(
     String bucket,
     String path, {

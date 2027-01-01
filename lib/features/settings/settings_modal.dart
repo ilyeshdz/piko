@@ -2181,6 +2181,16 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                 ),
               ),
               PikoSettingTile(
+                title: 'Autoplay decorative animations',
+                description: 'Play animated avatars, decorations, names, server icons and banners continuously. When off, hover to play.',
+                trailing: PikoSwitch(
+                  value: settings.autoplayDecorations && !settings.reduceMotion,
+                  onChanged: settings.reduceMotion
+                      ? null
+                      : ref.read(settingsControllerProvider.notifier).setAutoplayDecorations,
+                ),
+              ),
+              PikoSettingTile(
                 title: 'Username text effects',
                 description: 'Animate shine, flow, glow, rainbow, and seasonal text effects.',
                 trailing: PikoSwitch(
@@ -2197,7 +2207,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               ),
               PikoSettingTile(
                 title: 'Reduce motion',
-                description: 'Pause animated text effects and keep GIF nameplates still on hover.',
+                description: 'Keep decorative images and name effects still, including on hover.',
                 trailing: PikoSwitch(
                   value: settings.reduceMotion,
                   onChanged: (_) => ref
