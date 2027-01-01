@@ -51,6 +51,21 @@ Piko's CPU fell substantially after the playback change. A second native sample 
 
 The shared browser has other active views and shared services. Renderer-only measurements omit browser, GPU, network and utility overhead. No dedicated-browser total or clean incremental baseline was available. These results cannot establish an overall client ranking.
 
+## Signed-in memory follow-up
+
+Flutter’s multi-frame decoder can ignore target dimensions. Pausing playback alone left large images and codec state alive. Check the release process with `vmmap -summary PID` and use `vmmap PID` to verify the FlutterMacOS surface dimensions and format. The samples below used a 2940 × 1846 w40a surface occupying 41.5 MiB. Smaller windows were excluded. The macOS physical footprint includes memory charged to the app outside its resident address space. RSS and footprint overlap and must never be added together.
+
+An intermediate build reduced the “owned unmapped (graphics)” category from 59.9 to 20.6 MiB. Requesting allocator pressure relief after startup and resizing still left 45.8 MiB in empty large allocations, so that native experiment was removed. Process age and memory compression matter. During the next build, the previous process dropped to 228.5 MiB RSS while its physical footprint stayed at 262.5 MiB.
+
+After the user confirmed the same channel and maximized window, the release build of 97a4529 was sampled together with the same shared web renderer for 30 seconds. The build included pre-existing local rich message edits. CPU and RSS follow the method above. Footprint is the median of 31 one-second Darwin `proc_pid_rusage` readings of `ri_phys_footprint`. Piko had no child processes.
+
+| Process | CPU, one core | 10 s windows | Median RSS | Median physical footprint |
+| --- | ---: | --- | ---: | ---: |
+| Piko | 0.33% | 1.0%, 0.0%, 0.0% | 259.1 MiB | 219.4 MiB |
+| Yapin renderer | 1.47% | 2.3%, 1.0%, 1.1% | 234.4 MiB | 153.8 MiB |
+
+Compared with the earlier Piko sample, RSS fell 4.6% from 271.5 MiB. Footprint fell about 15.7% from a 260.4 MiB snapshot. The final `vmmap` snapshot showed 219.6 MiB footprint, 23.0 MiB of owned unmapped graphics and 45.8 MiB of empty large allocations. Peak footprint barely moved from 479.7 to 478.6 MiB. The measurements show a reduction in steady graphics memory. They do not establish lower GPU utilization or a reproducible CPU improvement across workloads. The renderer excludes shared processes, and its own CPU varied substantially between runs. The 100–115 MB target remains open.
+
 ## Engineering findings and outstanding work
 
 - Startup overlaps bootstrap and two independent disk reads. The cache returns owned maps, so merging no longer needs two additional copies. Large JSON parsing and cache serialization still run on the UI isolate.
@@ -58,7 +73,7 @@ The shared browser has other active views and shared services. Renderer-only mea
 - Live traffic normally retains 12 channels, 400 active rows and 120 inactive rows per channel. Explicit pagination can extend the active window until switching away. Pending and failed local sends take priority over eviction. Row counts do not guarantee a byte ceiling. Message metadata is pruned with removed rows.
 - Visibility, permission, participation, filter and mute inputs invalidate the relevant derived lists. Unrelated chat events reuse sidebar structure, badge counts and thread projections. The shell still observes the full workspace. Presence changes can still regroup a large member list.
 - Voice access checks now skip unrelated chat events. Existing media subscription, encryption, normalization and quality settings remain intact. Calls, screen sharing and audio device changes need controlled live workloads.
-- Existing raster and SVG budgets remain in place. First-party GIF stills reduce decoder work. Other images retain a first frame when decorative motion is paused. Active chat GIFs, visible video and animated profile pages can still dominate frame cost.
+- The raster keep-alive budget is 96 entries or 16 MiB, down from 32 MiB. Mounted images and native buffers can exceed it. SVG limits are unchanged. First-party GIF stills reduce decoder work. For paused GIF and WebP artwork without a still, Piko caches one fitted frame under a separate key and releases the temporary animation stream. Hover can request the original again. The existing playback setting controls this automatically. Active chat GIFs, visible video and animated profile pages can still dominate frame cost.
 - Heartbeats, WebSocket pings and reconnect timers remain protocol-driven. No polling service runs for the disabled monitor.
 
 For a competitive run, use release builds on the same machine and repeat identical workloads in alternating order. Fix display size, scaling, focus, power source, network, account, channel history, animation preferences and call participants. Measure a blank dedicated browser and then the signed-in browser with all helper processes. Report both the total and the delta, accounting for shared pages. Collect cold and warm launch to usable history, repeated switches, scroll frame percentiles, burst delivery, background idle, matched voice and video calls, energy and GPU counters, and memory over several hours. Repeat on low-end hardware before drawing hardware-wide conclusions.
