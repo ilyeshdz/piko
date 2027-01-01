@@ -48,6 +48,7 @@ class _MemberListPaneState extends State<MemberListPane> {
   String? _cachedServerId;
   List<String>? _cachedMemberIds;
   Map<String, String>? _cachedPresence;
+  Map<String, String> _cachedActivePresence = const <String, String>{};
   List<YapinRole>? _cachedRoles;
   Map<String, List<String>>? _cachedMemberRoles;
   Map<String, String>? _cachedNicknames;
@@ -155,10 +156,9 @@ class _MemberListPaneState extends State<MemberListPane> {
     final memberRolesMap = serverId != null
         ? state.memberRolesByServer[serverId]
         : null;
-    final cacheValid =
+    final structuralMatch =
         _cachedServerId == serverId &&
         identical(_cachedMemberIds, rawMemberIds) &&
-        identical(_cachedPresence, state.presenceByUser) &&
         identical(_cachedRoles, rolesList) &&
         identical(_cachedMemberRoles, memberRolesMap) &&
         (_query.isEmpty ||
@@ -167,8 +167,26 @@ class _MemberListPaneState extends State<MemberListPane> {
         _cachedQuery == _query &&
         identical(_cachedRemoteHits, _remoteHitIds);
 
+    var cacheValid = structuralMatch && identical(_cachedPresence, state.presenceByUser);
+    if (structuralMatch && !cacheValid) {
+      var activeChanged = false;
+      for (final entry in _cachedActivePresence.entries) {
+        if ((state.presenceByUser[entry.key] ?? '') != entry.value) {
+          activeChanged = true;
+          break;
+        }
+      }
+      if (!activeChanged) {
+        _cachedPresence = state.presenceByUser;
+        cacheValid = true;
+      }
+    }
+
     if (!cacheValid) {
       final baseIds = <String>{...rawMemberIds, ..._remoteHitIds}.toList();
+      final activePresence = <String, String>{
+        for (final uid in baseIds) uid: state.presenceByUser[uid] ?? '',
+      };
 
       final remoteSet = _remoteHitIds.isEmpty
           ? const <String>{}
@@ -271,6 +289,7 @@ class _MemberListPaneState extends State<MemberListPane> {
       _cachedServerId = serverId;
       _cachedMemberIds = rawMemberIds;
       _cachedPresence = state.presenceByUser;
+      _cachedActivePresence = activePresence;
       _cachedRoles = rolesList;
       _cachedMemberRoles = memberRolesMap;
       _cachedNicknames = _query.isEmpty ? null : nicknames;

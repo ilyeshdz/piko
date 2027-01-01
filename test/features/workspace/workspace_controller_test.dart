@@ -2402,6 +2402,111 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+    'coalesces rapid incremental presence bursts while applying first update immediately',
+    () async {
+      final fakeRepo = _FakeWorkspaceRepo();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+
+      var presenceChanges = 0;
+      container.listen<Map<String, String>>(
+        workspaceControllerProvider.select((s) => s.presenceByUser),
+        (_, _) => presenceChanges++,
+      );
+
+      // First incremental update publishes synchronously (0 ms latency).
+      fakeRepo.eventCtrl.add(
+        const RtPresenceEvent(
+          rows: <Map<String, dynamic>>[
+            <String, dynamic>{'uid': 'u-2', 'st': 'dnd'},
+          ],
+          full: false,
+        ),
+      );
+      await _pumpMicrotasks();
+      expect(presenceChanges, 1);
+      expect(
+        container.read(workspaceControllerProvider).presenceByUser['u-2'],
+        'dnd',
+      );
+
+      // Subsequent updates inside the 100 ms window coalesce into one flush.
+      for (final status in <String>['idle', 'dnd', 'online']) {
+        fakeRepo.eventCtrl.add(
+          RtPresenceEvent(
+            rows: <Map<String, dynamic>>[
+              <String, dynamic>{'uid': 'u-3', 'st': status},
+            ],
+            full: false,
+          ),
+        );
+      }
+      await _pumpMicrotasks();
+      expect(presenceChanges, 1);
+      expect(
+        container.read(workspaceControllerProvider).presenceByUser['u-3'],
+        isNull,
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(presenceChanges, 2);
+      expect(
+        container.read(workspaceControllerProvider).presenceByUser['u-3'],
+        'online',
+      );
+
+      // A full snapshot supersedes any queued incremental update.
+      fakeRepo.eventCtrl.add(
+        const RtPresenceEvent(
+          rows: <Map<String, dynamic>>[
+            <String, dynamic>{'uid': 'u-2', 'st': 'idle'},
+          ],
+          full: false,
+        ),
+      );
+      await _pumpMicrotasks();
+      expect(presenceChanges, 3);
+      fakeRepo.eventCtrl.add(
+        const RtPresenceEvent(
+          rows: <Map<String, dynamic>>[
+            <String, dynamic>{'uid': 'u-3', 'st': 'idle'},
+          ],
+          full: false,
+        ),
+      );
+      fakeRepo.eventCtrl.add(
+        const RtPresenceEvent(
+          rows: <Map<String, dynamic>>[
+            <String, dynamic>{'uid': 'u-2', 'st': 'online'},
+          ],
+          full: true,
+        ),
+      );
+      await _pumpMicrotasks();
+      final afterFull = presenceChanges;
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(presenceChanges, afterFull);
+      expect(
+        container.read(workspaceControllerProvider).presenceByUser['u-2'],
+        'online',
+      );
+      expect(
+        container.read(workspaceControllerProvider).presenceByUser['u-3'],
+        isNull,
+      );
+    },
+  );
 }
 
 class _StaticAuthAdapter implements HttpClientAdapter {

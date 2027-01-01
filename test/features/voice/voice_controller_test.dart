@@ -1124,6 +1124,66 @@ void main() {
     expect(bobBox.width, greaterThan(aliceBox.width));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  test(
+    'repeated voice join/leave and rapid mute/unmute leave clean state',
+    () async {
+      final repo = _MultiSessionRepository();
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(repo),
+          workspaceControllerProvider.overrideWith(_MultiPeerWorkspace.new),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await repo.dispose();
+      });
+
+      final ctrl = container.read(voiceControllerProvider.notifier);
+      for (var cycle = 0; cycle < 3; cycle++) {
+        await ctrl.join(_channel);
+        await Future<void>.delayed(Duration.zero);
+        expect(container.read(voiceControllerProvider).call?.channelId, 'lounge');
+
+        // Rapid mute/unmute toggling should coalesce cleanly.
+        await Future.wait(<Future<void>>[
+          ctrl.toggleMicrophone(),
+          ctrl.toggleMicrophone(),
+          ctrl.toggleMicrophone(),
+        ]);
+        await ctrl.leave();
+        await Future<void>.delayed(Duration.zero);
+
+        final state = container.read(voiceControllerProvider);
+        expect(state.call, isNull);
+        expect(state.speakers, isEmpty);
+        expect(state.screenShares, isEmpty);
+        expect(state.cameras, isEmpty);
+        expect(repo.sessions.last.actions, contains('close'));
+      }
+      expect(repo.sessions, hasLength(3));
+    },
+  );
+}
+
+class _MultiSessionRepository extends _Repository {
+  final sessions = <_Session>[];
+
+  @override
+  VoiceSession createVoiceSession() {
+    final created = _Session();
+    sessions.add(created);
+    return created;
+  }
+
+  @override
+  Future<void> dispose() async {
+    for (final created in sessions) {
+      await created.close();
+    }
+    await super.dispose();
+  }
 }
 
 class _MultiPeerWorkspace extends WorkspaceController {

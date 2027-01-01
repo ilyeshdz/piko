@@ -117,6 +117,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final Map<String, Timer> _serverMuteTimers = <String, Timer>{};
+  Timer? _presenceFlushTimer;
+  Map<String, String>? _pendingPresenceUpdates;
   final Set<String> _reading = {};
   final Set<String> _readAgain = {};
   final List<String> _recentChannelIds = <String>[];
@@ -197,6 +199,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       timer.cancel();
     }
     _serverMuteTimers.clear();
+    _presenceFlushTimer?.cancel();
+    _presenceFlushTimer = null;
+    _pendingPresenceUpdates = null;
   }
 
   Future<void> _initialize(WorkspaceRepository repo, int gen) async {
@@ -5219,9 +5224,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (reaction.messageId.isEmpty || reaction.emoji.isEmpty) return;
     // Pages supply authoritative reactions for unloaded histories.
     if (!state.reactionsByMessage.containsKey(reaction.messageId) &&
-        !state.messagesByChannel.values.any(
-          (rows) => rows.any((row) => row.id == reaction.messageId),
-        )) {
+        !_hasLoadedMessage(reaction.messageId)) {
       return;
     }
     final current = List<YapinReaction>.from(
@@ -5290,8 +5293,61 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     state = state.copyWith(typingByChannel: byChannel);
   }
 
+  bool _hasLoadedMessage(String messageId) {
+    final activeId = state.activeChannelId;
+    if (activeId != null) {
+      final activeRows = state.messagesByChannel[activeId];
+      if (activeRows != null &&
+          activeRows.any((row) => row.id == messageId)) {
+        return true;
+      }
+    }
+    for (final entry in state.messagesByChannel.entries) {
+      if (entry.key == activeId) continue;
+      if (entry.value.any((row) => row.id == messageId)) return true;
+    }
+    return false;
+  }
+
   void _handlePresenceEvent(RtPresenceEvent event) {
-    Map<String, String>? next = event.full ? {} : null;
+    if (event.full) {
+      _presenceFlushTimer?.cancel();
+      _presenceFlushTimer = null;
+      _pendingPresenceUpdates = null;
+      final next = <String, String>{};
+      for (final row in event.rows) {
+        final uid = (row['uid'] ?? row['user_id'] ?? '').toString();
+        final status = (row['st'] ?? row['status'] ?? 'off').toString();
+        if (uid.isNotEmpty) {
+          next[uid] = status;
+        }
+      }
+      if (!next.containsKey(state.currentUserId)) {
+        final prevSelf = state.presenceByUser[state.currentUserId];
+        if (prevSelf != null) {
+          next[state.currentUserId] = prevSelf;
+        }
+      }
+      if (mapEquals(next, state.presenceByUser)) return;
+      state = state.copyWith(presenceByUser: next);
+      return;
+    }
+
+    // Apply the first incremental update immediately, then coalesce bursts
+    // arriving within 100 ms into a single state publication.
+    if (_presenceFlushTimer != null) {
+      final pending = _pendingPresenceUpdates ??= <String, String>{};
+      for (final row in event.rows) {
+        final uid = (row['uid'] ?? row['user_id'] ?? '').toString();
+        final status = (row['st'] ?? row['status'] ?? 'off').toString();
+        if (uid.isNotEmpty) {
+          pending[uid] = status;
+        }
+      }
+      return;
+    }
+
+    Map<String, String>? next;
     for (final row in event.rows) {
       final uid = (row['uid'] ?? row['user_id'] ?? '').toString();
       final status = (row['st'] ?? row['status'] ?? 'off').toString();
@@ -5300,14 +5356,27 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
     if (next == null) return;
-    if (event.full && !next.containsKey(state.currentUserId)) {
-      final prevSelf = state.presenceByUser[state.currentUserId];
-      if (prevSelf != null) {
-        next[state.currentUserId] = prevSelf;
+    state = state.copyWith(presenceByUser: next);
+    _presenceFlushTimer = Timer(
+      const Duration(milliseconds: 100),
+      _flushPendingPresence,
+    );
+  }
+
+  void _flushPendingPresence() {
+    _presenceFlushTimer = null;
+    final pending = _pendingPresenceUpdates;
+    _pendingPresenceUpdates = null;
+    if (!ref.mounted || pending == null || pending.isEmpty) return;
+    Map<String, String>? next;
+    for (final entry in pending.entries) {
+      if ((next ?? state.presenceByUser)[entry.key] != entry.value) {
+        (next ??= Map.of(state.presenceByUser))[entry.key] = entry.value;
       }
     }
-    if (event.full && mapEquals(next, state.presenceByUser)) return;
-    state = state.copyWith(presenceByUser: next);
+    if (next != null) {
+      state = state.copyWith(presenceByUser: next);
+    }
   }
 
   bool _isOwnThreadMessage(YapinMessage message) =>

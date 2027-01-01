@@ -297,7 +297,24 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final badges = _badgeCounts;
     final controller = ref.read(workspaceControllerProvider.notifier);
     final openChannel = ref.read(workspaceChannelNavigationProvider);
-    final settings = ref.watch(settingsControllerProvider);
+    final settings = ref.watch(
+      settingsControllerProvider.select(
+        (s) => (
+          openFolderIds: s.openFolderIds,
+          favoriteChannelIds: s.favoriteChannelIds,
+          developerMode: s.developerMode,
+          hideMutedChannelsServerIds: s.hideMutedChannelsServerIds,
+          presenceStatus: s.presenceStatus,
+          micMuted: s.micMuted,
+          deafened: s.deafened,
+          keybindOverrides: s.keybindOverrides,
+          compactMode: s.compactMode,
+          quickReactionEmojis: s.quickReactionEmojis,
+          showTypingIndicators: s.showTypingIndicators,
+          sendOnEnter: s.sendOnEnter,
+        ),
+      ),
+    );
     final settingsCtrl = ref.read(settingsControllerProvider.notifier);
     final voice = ref.watch(
       voiceControllerProvider.select((state) => state.call),
@@ -1232,7 +1249,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               fit: StackFit.expand,
               children: [
                 body,
-                if (settings.performanceMonitor) const PerformanceMonitor(),
+                Consumer(
+                  builder: (context, ref, _) => ref.watch(
+                    settingsControllerProvider.select(
+                      (s) => s.performanceMonitor,
+                    ),
+                  )
+                      ? const PerformanceMonitor()
+                      : const SizedBox.shrink(),
+                ),
               ],
             ),
           ),

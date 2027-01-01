@@ -1695,11 +1695,40 @@ class _ChatPaneState extends State<ChatPane> {
                     : SelectionArea(
                         child: Stack(
                           children: <Widget>[
-                            ListView.builder(
-                              controller: _scrollController,
-                              addAutomaticKeepAlives: false,
-                              reverse: true,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
+                            Consumer(
+                              builder: (context, ref, _) {
+                                final (
+                                  chatFontSize,
+                                  messageGroupSpacing,
+                                  showMessageEmbeds,
+                                ) = ref.watch(
+                                  settingsControllerProvider.select(
+                                    (s) => (
+                                      s.chatFontSize,
+                                      s.messageGroupSpacing,
+                                      s.showMessageEmbeds,
+                                    ),
+                                  ),
+                                );
+                                final textScaler = TextScaler.linear(
+                                  MediaQuery.textScalerOf(context).scale(14) /
+                                      14 *
+                                      chatFontSize /
+                                      14,
+                                );
+                                return MediaQuery(
+                                  data: MediaQuery.of(
+                                    context,
+                                  ).copyWith(textScaler: textScaler),
+                                  child: ListView.builder(
+                                    controller: _scrollController,
+                                    addAutomaticKeepAlives: false,
+                                    scrollCacheExtent:
+                                        const ScrollCacheExtent.pixels(400),
+                                    reverse: true,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
                               itemCount: history.length + (hasMore ? 1 : 0),
                               itemBuilder: (context, index) {
                                 if (hasMore && index == history.length) {
@@ -1787,69 +1816,40 @@ class _ChatPaneState extends State<ChatPane> {
                                           date: message.createdAt,
                                           isNew: isNewDivider,
                                         ),
-                                      Consumer(
-                                        builder: (context, ref, _) => MediaQuery(
-                                          data: MediaQuery.of(context).copyWith(
-                                            textScaler: TextScaler.linear(
-                                              MediaQuery.textScalerOf(context)
-                                                      .scale(14) /
-                                                  14 *
-                                                  ref
-                                                      .watch(
-                                                        settingsControllerProvider,
-                                                      )
-                                                      .chatFontSize /
-                                                  14,
-                                            ),
-                                          ),
-                                          child: _MessageRow(
-                                            message: message,
-                                            isEditing:
-                                                _editingMessage?.id ==
-                                                message.id,
-                                            editController: _composerController,
-                                            editFocusNode: _composerFocus,
-                                            editMentionSuggestions:
-                                                _editingMessage?.id ==
-                                                    message.id
-                                                ? _mentionSuggestions
-                                                : const <
-                                                    _MentionComposeChoice
-                                                  >[],
-                                            editMentionSelectedIndex:
-                                                _mentionSelectedIndex,
-                                            editEmojiSuggestions:
-                                                _editingMessage?.id ==
-                                                    message.id
-                                                ? _emojiSuggestions
-                                                : const <_EmojiComposeChoice>[],
-                                            editEmojiSelectedIndex:
-                                                _emojiSelectedIndex,
-                                            onPickEditMention:
-                                                _pickMentionSuggestion,
-                                            onPickEditEmoji:
-                                                _pickEmojiSuggestion,
-                                            onEditChanged: _onComposerChanged,
-                                            onSubmitEdit: _submit,
-                                            onCancelEdit: () {
-                                              setState(() {
-                                                _editingMessage = null;
-                                                _composerController.clear();
-                                              });
-                                            },
-                                            grouped: grouped,
-                                            compact: widget.compactMode,
-                                            groupSpacing: ref
-                                                .watch(
-                                                  settingsControllerProvider,
-                                                )
-                                                .messageGroupSpacing
-                                                .toDouble(),
-                                            showMessageEmbeds: ref
-                                                .watch(
-                                                  settingsControllerProvider,
-                                                )
-                                                .showMessageEmbeds,
+                                      _MessageRow(
+                                        message: message,
+                                        isEditing:
+                                            _editingMessage?.id == message.id,
+                                        editController: _composerController,
+                                        editFocusNode: _composerFocus,
+                                        editMentionSuggestions:
+                                            _editingMessage?.id == message.id
+                                            ? _mentionSuggestions
+                                            : const <_MentionComposeChoice>[],
+                                        editMentionSelectedIndex:
+                                            _mentionSelectedIndex,
+                                        editEmojiSuggestions:
+                                            _editingMessage?.id == message.id
+                                            ? _emojiSuggestions
+                                            : const <_EmojiComposeChoice>[],
+                                        editEmojiSelectedIndex:
+                                            _emojiSelectedIndex,
+                                        onPickEditMention:
+                                            _pickMentionSuggestion,
+                                        onPickEditEmoji: _pickEmojiSuggestion,
+                                        onEditChanged: _onComposerChanged,
+                                        onSubmitEdit: _submit,
+                                        onCancelEdit: () {
+                                          setState(() {
+                                            _editingMessage = null;
+                                            _composerController.clear();
+                                          });
+                                        },
+                                        grouped: grouped,
+                                        compact: widget.compactMode,
+                                        groupSpacing: messageGroupSpacing
+                                            .toDouble(),
+                                        showMessageEmbeds: showMessageEmbeds,
                                             quickReactionEmojis:
                                                 widget.quickReactionEmojis,
                                             isOwn:
@@ -1953,8 +1953,6 @@ class _ChatPaneState extends State<ChatPane> {
                                                   pos,
                                                 ),
                                             developerMode: widget.developerMode,
-                                          ),
-                                        ),
                                       ),
                                       for (final thread
                                           in threadsByStarter[message.id] ??
@@ -1965,6 +1963,9 @@ class _ChatPaneState extends State<ChatPane> {
                                               .onChannelMentionTap(thread.id),
                                         ),
                                     ],
+                                  ),
+                                );
+                              },
                                   ),
                                 );
                               },
@@ -1985,7 +1986,8 @@ class _ChatPaneState extends State<ChatPane> {
                     : const <String>[],
               ),
               if (channel != null && channel.isTextLike)
-                _Composer(
+                RepaintBoundary(
+                  child: _Composer(
                   plusButtonKey: _plusButtonKey,
                   controller: _composerController,
                   focusNode: _composerFocus,
@@ -2052,6 +2054,7 @@ class _ChatPaneState extends State<ChatPane> {
                   onCancelVoice: _cancelVoiceRecording,
                   onSendVoice: _stopAndSendVoice,
                   onOpenMediaPicker: _openMediaPicker,
+                  ),
                 ),
             ],
           ),
