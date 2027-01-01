@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piko/core/config/yapin_endpoints.dart';
 import 'package:piko/core/network/yapin_http_client.dart';
+import 'package:piko/core/network/yapin_voice_api.dart';
 
 class _QueueAdapter implements HttpClientAdapter {
   _QueueAdapter(this.handler);
@@ -37,6 +38,73 @@ ResponseBody _json(int status, Object body) {
 }
 
 void main() {
+  group('YapinVoiceApi', () {
+    test('requests an authenticated encrypted room ticket', () async {
+      final adapter = _QueueAdapter(
+        (_) async => _json(200, <String, dynamic>{
+          'url': 'wss://lk.yapper.website',
+          'token': 'test-room-token',
+          'e2ee': true,
+          'voiceMuted': true,
+          'fallback': true,
+          'stage': 'listener',
+        }),
+      );
+      final http = YapinHttpClient(
+        dio: Dio(BaseOptions(validateStatus: (_) => true))
+          ..httpClientAdapter = adapter,
+        getAccessToken: () => 'test-session-token',
+        refreshAccessToken: () async => null,
+      );
+      addTearDown(http.dispose);
+
+      final ticket = await YapinVoiceApi(http).requestTicket(
+        'voice-channel',
+        fast: true,
+        lostServer: Uri.parse('wss://lk2.yapper.website'),
+      );
+
+      final request = adapter.requests.single;
+      expect(request.uri.path, '/api/livekit-token');
+      expect(request.method, 'POST');
+      expect(request.headers['Authorization'], 'Bearer test-session-token');
+      expect(request.data, <String, dynamic>{
+        'channelId': 'voice-channel',
+        'e2ee': true,
+        'fast': true,
+        'lost': 'wss://lk2.yapper.website',
+      });
+      expect(ticket.url, Uri.parse('wss://lk.yapper.website'));
+      expect(ticket.token, 'test-room-token');
+      expect(ticket.encrypted, isTrue);
+      expect(ticket.serverMuted, isTrue);
+      expect(ticket.usesCloudflare, isFalse);
+      expect(ticket.isFallback, isTrue);
+      expect(ticket.stage, 'listener');
+    });
+
+    test('rejects a ticket that uses an insecure signaling URL', () async {
+      final adapter = _QueueAdapter(
+        (_) async => _json(200, <String, dynamic>{
+          'url': 'ws://lk.yapper.website',
+          'token': 'test-room-token',
+        }),
+      );
+      final http = YapinHttpClient(
+        dio: Dio(BaseOptions(validateStatus: (_) => true))
+          ..httpClientAdapter = adapter,
+        getAccessToken: () => 'test-session-token',
+        refreshAccessToken: () async => null,
+      );
+      addTearDown(http.dispose);
+
+      await expectLater(
+        YapinVoiceApi(http).requestTicket('voice-channel'),
+        throwsA(isA<YapinApiException>()),
+      );
+    });
+  });
+
   group('YapinHttpClient', () {
     test('falls back from Hetzner API to Supabase on 503', () async {
       final adapter = _QueueAdapter((opts) async {

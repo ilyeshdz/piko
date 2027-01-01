@@ -89,6 +89,34 @@ class RtReadEvent extends RealtimeEvent {
   final List<String> channelIds;
 }
 
+class RtVoiceMember {
+  const RtVoiceMember({
+    required this.channelId,
+    required this.userId,
+    required this.muted,
+    required this.deafened,
+    required this.sharing,
+  });
+
+  final String channelId;
+  final String userId;
+  final bool muted;
+  final bool deafened;
+  final bool sharing;
+}
+
+/// A full replacement of the voice roster for one server.
+class RtVoiceRoster extends RealtimeEvent {
+  const RtVoiceRoster({required this.serverId, required this.members});
+
+  final String serverId;
+  final List<RtVoiceMember> members;
+}
+
+class RtVoiceElsewhere extends RealtimeEvent {
+  const RtVoiceElsewhere();
+}
+
 class RtServerOrChannelEvent extends RealtimeEvent {
   const RtServerOrChannelEvent({
     required this.eventType,

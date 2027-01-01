@@ -5013,6 +5013,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       case RtAuthAck():
       case RtSubscribed():
       case RtRevoked():
+      case RtVoiceRoster():
+      case RtVoiceElsewhere():
       case RtUnknownEvent():
         return;
     }

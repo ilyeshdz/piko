@@ -81,6 +81,96 @@ class _FakeSink implements WebSocketSink {
 
 void main() {
   group('YapinRealtimeClient', () {
+    test('publishes voice presence only after the server subscribes', () async {
+      final fake = _FakeWebSocketChannel();
+      final client = YapinRealtimeClient(connector: (_) => fake);
+      addTearDown(client.dispose);
+
+      await client.connect('test-token');
+      client.setTopics(<String>{'server:s1'});
+      fake.pushServerJson(<String, dynamic>{'type': 'auth', 'ok': true});
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        client.sendVoicePresence(serverId: 's1', channelId: 'c1'),
+        isFalse,
+      );
+
+      fake.pushServerJson(<String, dynamic>{
+        'type': 'subscribed',
+        'ok': <String>['server:s1'],
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        client.sendVoicePresence(
+          serverId: 's1',
+          channelId: 'c1',
+          deafened: true,
+          sharing: true,
+        ),
+        isTrue,
+      );
+      expect(fake.sentJson.last, <String, dynamic>{
+        'type': 'voice',
+        'server': 's1',
+        'channel': 'c1',
+        'muted': true,
+        'deafened': true,
+        'sharing': true,
+      });
+
+      expect(client.sendVoicePresence(serverId: 's1', channelId: null), isTrue);
+      expect(fake.sentJson.last, <String, dynamic>{
+        'type': 'voice',
+        'server': 's1',
+        'channel': null,
+      });
+    });
+
+    test(
+      'dispatches full voice rosters and duplicate-session events',
+      () async {
+        final fake = _FakeWebSocketChannel();
+        final client = YapinRealtimeClient(connector: (_) => fake);
+        addTearDown(client.dispose);
+        final events = <RealtimeEvent>[];
+        client.events.listen(events.add);
+        await client.connect('test-token');
+        for (final members in <List<Object>>[
+          <Object>[
+            <String, dynamic>{
+              'channel_id': 'c1',
+              'user_id': 'u1',
+              'muted': true,
+              'sharing': true,
+            },
+            <String, dynamic>{'channel_id': 'c2', 'user_id': 'u1'},
+            <String, dynamic>{'user_id': 'invalid'},
+          ],
+          <Object>[],
+        ]) {
+          fake.pushServerJson(<String, dynamic>{
+            'type': 'event',
+            'event': 'voice',
+            'payload': <String, dynamic>{'server_id': 's1', 'members': members},
+          });
+        }
+        fake.pushServerJson(<String, dynamic>{'type': 'voice_elsewhere'});
+        await Future<void>.delayed(Duration.zero);
+
+        final rosters = events.whereType<RtVoiceRoster>().toList();
+        expect(rosters, hasLength(2));
+        expect(rosters.first.serverId, 's1');
+        final member = rosters.first.members.single;
+        expect(member.userId, 'u1');
+        expect(member.channelId, 'c1');
+        expect(member.muted, isTrue);
+        expect(member.deafened, isFalse);
+        expect(member.sharing, isTrue);
+        expect(rosters.last.members, isEmpty);
+        expect(events.last, isA<RtVoiceElsewhere>());
+      },
+    );
+
     test(
       'authenticates, syncs capabilities, and diffs topic subscriptions',
       () async {

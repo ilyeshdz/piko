@@ -238,6 +238,10 @@ class YapinRealtimeClient {
         );
         return;
 
+      case 'voice_elsewhere':
+        _eventController.add(const RtVoiceElsewhere());
+        return;
+
       case 'read':
         final ids = <String>[];
         if (decoded['channel'] is String) {
@@ -341,6 +345,41 @@ class YapinRealtimeClient {
             ),
           );
         }
+        return;
+
+      case 'voice':
+        final serverId = payload['server_id'];
+        final rows = payload['members'] ?? const <Object>[];
+        if (serverId is! String || serverId.isEmpty || rows is! List) return;
+        final members = <RtVoiceMember>[];
+        final seen = <String>{};
+        for (final row in rows) {
+          if (row is! Map) continue;
+          final channelId = row['channel_id'];
+          final userId = row['user_id'];
+          if (channelId is! String ||
+              channelId.isEmpty ||
+              userId is! String ||
+              userId.isEmpty ||
+              !seen.add(userId)) {
+            continue;
+          }
+          members.add(
+            RtVoiceMember(
+              channelId: channelId,
+              userId: userId,
+              muted: row['muted'] == true,
+              deafened: row['deafened'] == true,
+              sharing: row['sharing'] == true,
+            ),
+          );
+        }
+        _eventController.add(
+          RtVoiceRoster(
+            serverId: serverId,
+            members: List.unmodifiable(members),
+          ),
+        );
         return;
 
       case 'server':
@@ -513,13 +552,38 @@ class YapinRealtimeClient {
     return true;
   }
 
-  void _sendJson(Map<String, dynamic> payload) {
+  /// Publishes presence for the active media session. A null channel leaves it.
+  bool sendVoicePresence({
+    required String serverId,
+    required String? channelId,
+    bool muted = false,
+    bool deafened = false,
+    bool sharing = false,
+  }) {
+    if (!_authenticated || !_subscribedTopics.contains('server:$serverId')) {
+      return false;
+    }
+    return _sendJson(<String, dynamic>{
+      'type': 'voice',
+      'server': serverId,
+      'channel': channelId,
+      if (channelId != null) ...<String, dynamic>{
+        'muted': muted || deafened,
+        'deafened': deafened,
+        'sharing': sharing,
+      },
+    });
+  }
+
+  bool _sendJson(Map<String, dynamic> payload) {
     final channel = _channel;
-    if (channel == null) return;
+    if (channel == null) return false;
     try {
       channel.sink.add(jsonEncode(payload));
+      return true;
     } on Object {
       _handleSocketClosed(channel);
+      return false;
     }
   }
 
