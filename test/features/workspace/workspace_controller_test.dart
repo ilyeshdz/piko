@@ -1411,11 +1411,16 @@ void main() {
         containsAll(<String>['all', 'user:u-me', 'server:s1', 'chan:c1']),
       );
 
-      // Text channel selection leaves the conversation open for voice rooms.
+      // Voice channel selection highlights the room without loading messages.
       await container
           .read(workspaceControllerProvider.notifier)
           .selectChannel('v1');
-      expect(container.read(workspaceControllerProvider).activeChannelId, 'c1');
+      expect(container.read(workspaceControllerProvider).activeChannelId, 'v1');
+      expect(
+        container.read(workspaceControllerProvider).activeChannel?.isVoice,
+        isTrue,
+      );
+      expect(fakeRepo.lastTopics, isNot(contains('chan:v1')));
 
       // Switching to unread channel marks it read and populates unread banner
       await container

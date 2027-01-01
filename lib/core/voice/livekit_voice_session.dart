@@ -13,6 +13,25 @@ import 'voice_session.dart';
 import 'yapin_voice_keys.dart';
 
 class LiveKitVoiceSession implements VoiceSession {
+  static Future<void>? _platformReady;
+
+  static Future<void> _preparePlatform() {
+    return _platformReady ??= () async {
+      try {
+        await lk.LiveKitClient.initialize();
+      } on Object {
+        // Native WebRTC initializes lazily when explicit setup is unavailable.
+      }
+      try {
+        await lk.AudioManager.instance.setMicrophoneMuteMode(
+          lk.MicrophoneMuteMode.inputMixer,
+        );
+      } on Object {
+        // Mute mode is only configurable on some platforms and SDK builds.
+      }
+    }();
+  }
+
   static Future<VoiceDevices> devices() async {
     final devices = await lk.Hardware.instance.enumerateDevices();
     List<VoiceDevice> list(String kind) {
@@ -64,9 +83,48 @@ class LiveKitVoiceSession implements VoiceSession {
       (_room?.localParticipant?.permissions.canPublish ?? false);
 
   @override
+  bool get microphoneActive {
+    final local = _room?.localParticipant;
+    return !_closed && local != null && local.isMicrophoneEnabled();
+  }
+
+  @override
+  bool get cameraActive {
+    final local = _room?.localParticipant;
+    return !_closed && local != null && local.isCameraEnabled();
+  }
+
+  @override
+  bool get screenShareActive {
+    final local = _room?.localParticipant;
+    return !_closed && local != null && local.isScreenShareEnabled();
+  }
+
+  Future<lk.LocalAudioTrack> _createInputTrack() async {
+    final options = voiceCaptureOptions(_audioPreferences, inputId: _inputId);
+    try {
+      return await lk.LocalAudioTrack.create(options);
+    } on Object {
+      if (_inputId.isEmpty) rethrow;
+      _inputId = '';
+      final track = await lk.LocalAudioTrack.create(
+        voiceCaptureOptions(_audioPreferences, inputId: ''),
+      );
+      _emit(
+        const VoiceMediaEvent(
+          message:
+              'The saved microphone could not be used. Using the system input.',
+        ),
+      );
+      return track;
+    }
+  }
+
+  @override
   Future<void> connect(
     YapinVoiceTicket ticket, {
     required bool deafened,
+    required bool microphoneEnabled,
     required String inputId,
     required String outputId,
   }) async {
@@ -77,6 +135,11 @@ class LiveKitVoiceSession implements VoiceSession {
     }
     _deafened = deafened;
     _inputId = inputId;
+    _listenOnly = ticket.serverMuted || ticket.stage == 'listener';
+    _microphoneRequested = microphoneEnabled && !_listenOnly;
+
+    final platformReady = _preparePlatform();
+
     if (inputId.isNotEmpty) {
       try {
         final inputs = await lk.Hardware.instance.audioInputs();
@@ -94,7 +157,6 @@ class LiveKitVoiceSession implements VoiceSession {
       }
     }
     if (_closed) return;
-    _listenOnly = ticket.serverMuted || ticket.stage == 'listener';
     _exchange = await YapinVoiceKeys.generate();
     if (_closed) return;
     _key = YapinVoiceKeys.randomBytes(YapinVoiceKeys.keyLength);
@@ -128,6 +190,12 @@ class LiveKitVoiceSession implements VoiceSession {
         ),
       ),
     );
+    // Warm DNS/TLS while the key exchange and microphone capture prepare.
+    unawaited(
+      room
+          .prepareConnection(ticket.url.toString(), ticket.token)
+          .catchError((Object _) {}),
+    );
     _listener = room.createListener()
       ..on<lk.DataReceivedEvent>((event) => unawaited(_receiveKey(event)))
       ..on<lk.ParticipantConnectedEvent>(
@@ -153,10 +221,10 @@ class LiveKitVoiceSession implements VoiceSession {
       ..on<lk.TrackSubscribedEvent>((event) {
         final track = event.track;
         if (track is lk.RemoteAudioTrack) {
-          track.mediaStreamTrack.enabled =
-              !_deafened &&
+          final allowed =
               event.publication.encryptionType != lk.EncryptionType.kNone &&
               _hasPeerKey(event.participant);
+          track.mediaStreamTrack.enabled = allowed && !_deafened;
           unawaited(
             _applyPlaybackVolume(
               event.participant,
@@ -214,43 +282,167 @@ class LiveKitVoiceSession implements VoiceSession {
           _requestKey(peer);
         }
       });
-    await room.connect(
-      ticket.url.toString(),
-      ticket.token,
-      connectOptions: const lk.ConnectOptions(
-        autoSubscribe: false,
-        singlePeerConnection: true,
-      ),
-    );
-    if (_closed) return;
-    final local = room.localParticipant!;
-    await provider.setRawKey(
-      _key!,
-      participantId: local.identity,
-      keyIndex: _keyIndex,
-    );
-    if (_closed) return;
-    await local.setAttributes({
-      'e2ee': _exchange.publicKey,
-      if (_deafened) 'deafened': '1',
-    });
-    if (_closed) return;
-    if (outputId.isNotEmpty) {
-      try {
-        await setDevice(input: false, id: outputId);
-      } on Object {
-        _emit(
-          const VoiceMediaEvent(
-            message:
-                'The saved speakers are unavailable. Using the system output.',
-          ),
-        );
+
+    // Start capture concurrently with the signaling connection. The track is
+    // only published after the room and E2EE key are ready.
+    lk.LocalAudioTrack? prewarmedTrack;
+    final Future<void>? microphoneFuture;
+    if (_microphoneRequested) {
+      microphoneFuture = () async {
+        await platformReady;
+        if (_closed || !_microphoneRequested) return;
+        try {
+          final track = await _createInputTrack();
+          if (_closed || !_microphoneRequested) {
+            try {
+              await track.dispose();
+            } on Object {
+              // The native track is already gone.
+            }
+            return;
+          }
+          prewarmedTrack = track;
+        } on Object {
+          // The controller converts a missing active track into a warning.
+        }
+      }();
+    } else {
+      microphoneFuture = null;
+    }
+
+    Future<void> disposePrewarmed() async {
+      await microphoneFuture;
+      final track = prewarmedTrack;
+      prewarmedTrack = null;
+      if (track != null) {
+        try {
+          await track.dispose();
+        } on Object {
+          // The native track is already gone.
+        }
       }
     }
+
+    final lk.LocalParticipant local;
+    try {
+      await room.connect(
+        ticket.url.toString(),
+        ticket.token,
+        connectOptions: const lk.ConnectOptions(
+          autoSubscribe: false,
+          singlePeerConnection: true,
+        ),
+      );
+      await platformReady;
+      if (_closed) {
+        await disposePrewarmed();
+        return;
+      }
+      local = room.localParticipant!;
+      await provider.setRawKey(
+        _key!,
+        participantId: local.identity,
+        keyIndex: _keyIndex,
+      );
+      if (_closed) {
+        await disposePrewarmed();
+        return;
+      }
+      await local.setAttributes({
+        'e2ee': _exchange.publicKey,
+        if (_deafened) 'deafened': '1',
+      });
+      if (_closed) {
+        await disposePrewarmed();
+        return;
+      }
+      if (outputId.isNotEmpty) {
+        try {
+          await setDevice(input: false, id: outputId);
+        } on Object {
+          _emit(
+            const VoiceMediaEvent(
+              message: 'The saved speakers are unavailable. Using the system output.',
+            ),
+          );
+        }
+      }
+      if (_closed) {
+        await disposePrewarmed();
+        return;
+      }
+
+      await room.startAudio();
+      if (_closed) {
+        await disposePrewarmed();
+        return;
+      }
+
+      await microphoneFuture;
+      final track = prewarmedTrack;
+      prewarmedTrack = null;
+      if (track == null) {
+        if (_microphoneRequested) _microphoneRequested = false;
+      } else if (!_microphoneRequested || _deafened || !canSpeak) {
+        await track.dispose();
+      } else {
+        try {
+          await local.publishAudioTrack(track);
+        } on Object {
+          _microphoneRequested = false;
+          try {
+            await track.dispose();
+          } on Object {
+            // The failed publish path may already own cleanup.
+          }
+        }
+        if (!_closed) {
+          final publication = local.getTrackPublicationBySource(
+            lk.TrackSource.microphone,
+          );
+          if (publication != null &&
+              (!_microphoneRequested || _deafened || !canSpeak)) {
+            publication.track?.mediaStreamTrack.enabled = false;
+            try {
+              await local.setMicrophoneEnabled(
+                false,
+                audioCaptureOptions: voiceCaptureOptions(
+                  _audioPreferences,
+                  inputId: _inputId,
+                ),
+              );
+            } on Object {
+              // The local track is still gated even if signaling is interrupted.
+            }
+          }
+        }
+      }
+    } catch (_) {
+      await disposePrewarmed();
+      rethrow;
+    }
     if (_closed) return;
+
     _ready = true;
     for (final peer in room.remoteParticipants.values) {
       unawaited(_refreshPeer(peer));
+    }
+    await _waitForRemoteAudio(room);
+  }
+
+  Future<void> _waitForRemoteAudio(lk.Room room) async {
+    final deadline = DateTime.now().add(const Duration(milliseconds: 1500));
+    while (!_closed) {
+      final ready = room.remoteParticipants.values.every((peer) {
+        return peer.audioTrackPublications.every((publication) {
+          if (publication.encryptionType == lk.EncryptionType.kNone) {
+            return true;
+          }
+          return publication.subscribed && publication.track != null;
+        });
+      });
+      if (ready || !DateTime.now().isBefore(deadline)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
     }
   }
 
@@ -296,20 +488,32 @@ class LiveKitVoiceSession implements VoiceSession {
 
   Future<void> _updateSubscriptions(lk.RemoteParticipant peer) async {
     if (_closed) return;
-    for (final publication in peer.audioTrackPublications) {
+    for (final publication in peer.trackPublications.values) {
+      if (publication.kind != lk.TrackType.AUDIO &&
+          publication.kind != lk.TrackType.VIDEO) {
+        continue;
+      }
       final allowed =
           _hasPeerKey(peer) &&
           publication.encryptionType != lk.EncryptionType.kNone;
-      final track = publication.track?.mediaStreamTrack;
-      final audible = allowed && !_deafened;
-      if (track != null && track.enabled != audible) track.enabled = audible;
       try {
-        if (audible && !publication.subscribed) await publication.subscribe();
-        if (!allowed && publication.subscribed) await publication.unsubscribe();
+        if (allowed && !publication.subscribed) {
+          await publication.subscribe();
+        } else if (!allowed && publication.subscribed) {
+          await publication.unsubscribe();
+        }
       } on Object {
         // LiveKit restores subscriptions after reconnect.
       }
       if (_closed) return;
+      final track = publication.track;
+      if (track is lk.RemoteAudioTrack) {
+        final audible = allowed && !_deafened;
+        if (track.mediaStreamTrack.enabled != audible) {
+          track.mediaStreamTrack.enabled = audible;
+        }
+        unawaited(_applyPlaybackVolume(peer, publication.source, track));
+      }
     }
   }
 
@@ -562,43 +766,132 @@ class LiveKitVoiceSession implements VoiceSession {
       // Opening the microphone must use the route that the device switch settled on.
       await inputChange.catchError((Object _) {});
     }
-    final local = _room?.localParticipant;
-    if (_closed || local == null || (enabled && !canSpeak)) return;
-    if (!enabled) {
-      local
-              .getTrackPublicationBySource(lk.TrackSource.microphone)
-              ?.track
-              ?.mediaStreamTrack
-              .enabled =
-          false;
-    }
-    final options = voiceCaptureOptions(_audioPreferences, inputId: _inputId);
-    if (enabled &&
-        _audioPreferences.pushToTalk &&
-        local.getTrackPublicationBySource(lk.TrackSource.microphone) == null) {
-      if (!_microphoneRequested) return;
-      final track = await lk.LocalAudioTrack.create(options);
-      if (_closed || !_microphoneRequested || !canSpeak) {
-        await track.dispose();
+    Object? lastError;
+    for (var attempt = 0; attempt < 4; attempt++) {
+      if (_closed) return;
+      final local = _room?.localParticipant;
+      if (local == null) return;
+      final desired = _microphoneRequested;
+      if (desired && !canSpeak) {
+        if (_microphoneRequested != desired) continue;
+        throw const YapinApiException(
+          'You do not have permission to use your microphone here.',
+        );
+      }
+      final options = voiceCaptureOptions(_audioPreferences, inputId: _inputId);
+      final publication = local.getTrackPublicationBySource(
+        lk.TrackSource.microphone,
+      );
+      if (!desired) {
+        if (publication == null) return;
+        try {
+          await local.setMicrophoneEnabled(false, audioCaptureOptions: options);
+        } on Object catch (error) {
+          if (_microphoneRequested != desired) continue;
+          throw YapinApiException(
+            'The microphone could not be muted.',
+            details: error.toString(),
+          );
+        }
+        if (_closed) return;
+        if (_microphoneRequested != desired) continue;
+        if (local.isMicrophoneEnabled()) {
+          throw const YapinApiException('The microphone could not be muted.');
+        }
         return;
       }
+
       try {
-        await local.publishAudioTrack(track);
-      } on Object {
-        await track.dispose();
-        rethrow;
+        if (publication == null) {
+          final track = await _createInputTrack();
+          if (_closed) {
+            await track.dispose();
+            return;
+          }
+          if (!_microphoneRequested || !canSpeak) {
+            await track.dispose();
+            continue;
+          }
+          await local.publishAudioTrack(track);
+        } else {
+          await local.setMicrophoneEnabled(true, audioCaptureOptions: options);
+        }
+      } on Object catch (error) {
+        lastError = error;
+        if (_closed) return;
+        if (_microphoneRequested != desired) continue;
+        throw YapinApiException(
+          'The microphone could not be started.',
+          details: error.toString(),
+        );
       }
-      if (!_microphoneRequested) {
-        track.mediaStreamTrack.enabled = false;
-        await local.setMicrophoneEnabled(false, audioCaptureOptions: options);
-        return;
+      if (_closed) return;
+      if (_microphoneRequested != desired) continue;
+      if (!local.isMicrophoneEnabled()) {
+        throw const YapinApiException('The microphone did not start.');
       }
-    } else {
-      if (enabled && !_microphoneRequested) return;
-      await local.setMicrophoneEnabled(enabled, audioCaptureOptions: options);
+      return;
     }
-    if (enabled && !_closed && !local.isMicrophoneEnabled()) {
-      throw const YapinApiException('The microphone did not start.');
+    if (_closed) return;
+    throw YapinApiException(
+      'The microphone could not be started.',
+      details: lastError?.toString(),
+    );
+  }
+
+  @override
+  Future<void> setCamera(bool enabled) async {
+    final local = _room?.localParticipant;
+    if (_closed || local == null) return;
+    if (enabled && !canSpeak) {
+      throw const YapinApiException(
+        'You do not have permission to use your camera here.',
+      );
+    }
+    try {
+      await local.setCameraEnabled(enabled);
+    } on Object catch (error) {
+      throw YapinApiException(
+        enabled
+            ? 'Could not start your camera.'
+            : 'Could not turn off your camera.',
+        details: error.toString(),
+      );
+    }
+    if (_closed) return;
+    if (local.isCameraEnabled() != enabled) {
+      throw YapinApiException(
+        enabled ? 'The camera did not start.' : 'The camera did not stop.',
+      );
+    }
+  }
+
+  @override
+  Future<void> setScreenShare(bool enabled) async {
+    final local = _room?.localParticipant;
+    if (_closed || local == null) return;
+    if (enabled && !canSpeak) {
+      throw const YapinApiException(
+        'You do not have permission to share your screen here.',
+      );
+    }
+    try {
+      await local.setScreenShareEnabled(enabled, captureScreenAudio: false);
+    } on Object catch (error) {
+      throw YapinApiException(
+        enabled
+            ? 'Could not start sharing your screen. Check screen-recording permission.'
+            : 'Could not stop sharing your screen.',
+        details: error.toString(),
+      );
+    }
+    if (_closed) return;
+    if (local.isScreenShareEnabled() != enabled) {
+      throw YapinApiException(
+        enabled
+            ? 'The screen share did not start.'
+            : 'The screen share did not stop.',
+      );
     }
   }
 

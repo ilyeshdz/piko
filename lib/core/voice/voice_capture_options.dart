@@ -12,5 +12,6 @@ lk.AudioCaptureOptions voiceCaptureOptions(
   autoGainControl: preferences.useAutomaticGain,
   voiceIsolation: preferences.useNoiseSuppression,
   typingNoiseDetection: preferences.useNoiseSuppression,
-  stopAudioCaptureOnMute: !preferences.pushToTalk,
+  // Keep capture warm while muted so unmute is immediate and silent.
+  stopAudioCaptureOnMute: false,
 );

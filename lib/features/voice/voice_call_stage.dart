@@ -1,0 +1,918 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/keyboard/shortcut_labels.dart';
+import '../../core/models/channel.dart';
+import '../../core/network/yapin_media_url.dart';
+import '../../core/realtime/realtime_models.dart';
+import '../../ui/piko_ui.dart';
+import '../workspace/widgets/message_formatters.dart';
+import '../workspace/workspace_state.dart';
+import 'voice_controller.dart';
+
+class VoiceCallStage extends ConsumerStatefulWidget {
+  const VoiceCallStage({
+    super.key,
+    required this.state,
+    required this.channel,
+    required this.call,
+    required this.onOpenMember,
+    required this.onOpenSettings,
+  });
+
+  final WorkspaceState state;
+  final YapinChannel channel;
+  final VoiceCall call;
+  final void Function(String userId, Offset anchor) onOpenMember;
+  final VoidCallback onOpenSettings;
+
+  @override
+  ConsumerState<VoiceCallStage> createState() => _VoiceCallStageState();
+}
+
+class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
+  bool _gridView = false;
+  bool _showOwnCamera = true;
+  bool _showScreenShare = true;
+  bool _showScreenSharePreviews = true;
+  bool _showNonVideoParticipants = true;
+  bool _prioritizeSpeakers = true;
+  bool _expanded = false;
+
+  String get _channelTitle {
+    final name = widget.channel.name?.trim();
+    return name == null || name.isEmpty ? 'Voice' : name;
+  }
+
+  List<_StageParticipant> _participants(VoiceState voice, VoiceCall call) {
+    final profiles = widget.state.profiles;
+    final members =
+        voice.rosters[call.serverId]
+            ?.where((member) => member.channelId == call.channelId)
+            .toList() ??
+        const <RtVoiceMember>[];
+    final seen = <String>{};
+    final result = <_StageParticipant>[];
+
+    void add(
+      String userId, {
+      required bool self,
+      bool muted = false,
+      bool deafened = false,
+      bool sharing = false,
+      bool camera = false,
+    }) {
+      if (!seen.add(userId)) return;
+      final profile = profiles[userId];
+      final speaking = voice.speakers.contains(userId);
+      result.add(
+        _StageParticipant(
+          userId: userId,
+          name: profile?.effectiveName ?? (self ? 'You' : 'Voice participant'),
+          handle: profile?.handle ?? '',
+          initials: profile?.initials ?? '?',
+          avatarUrl: YapinMediaUrlBuilder.resolve(
+            'avatars',
+            profile?.avatarPath,
+          ),
+          tint: parseHexColor(profile?.accentColor),
+          decoration: profile?.avatarDeco,
+          muted: muted,
+          deafened: deafened,
+          sharing: sharing,
+          camera: camera,
+          isSelf: self,
+          speaking: speaking,
+        ),
+      );
+    }
+
+    add(
+      widget.state.currentUserId,
+      self: true,
+      muted: call.effectiveMuted,
+      deafened: call.deafened,
+      sharing: call.screenShareActive,
+      camera: call.cameraActive,
+    );
+    for (final member in members) {
+      add(
+        member.userId,
+        self: member.userId == widget.state.currentUserId,
+        muted: member.muted,
+        deafened: member.deafened,
+        sharing: member.sharing,
+        camera: member.userId == widget.state.currentUserId
+            ? call.cameraActive
+            : false,
+      );
+    }
+    return result;
+  }
+
+  bool _effectiveCamera(_StageParticipant participant) =>
+      participant.camera && (!participant.isSelf || _showOwnCamera);
+
+  bool _effectiveShare(_StageParticipant participant) =>
+      participant.sharing && (!participant.isSelf || _showScreenShare);
+
+  void _openMemberFromContext(
+    BuildContext anchorContext,
+    _StageParticipant participant,
+  ) {
+    final box = anchorContext.findRenderObject() as RenderBox?;
+    final anchor = box != null && box.hasSize
+        ? box.localToGlobal(Offset(box.size.width, box.size.height))
+        : Offset.zero;
+    widget.onOpenMember(participant.userId, anchor);
+  }
+
+  void _showMoreMenu(BuildContext anchorContext) {
+    final box = anchorContext.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final origin = box.localToGlobal(Offset.zero);
+    unawaited(
+      showPikoPopoverMenu(
+        context: context,
+        position: Offset(origin.dx + box.size.width / 2 - 120, origin.dy - 8),
+        anchorBottom: true,
+        width: 240,
+        entries: <PikoMenuEntry>[
+          PikoMenuEntry(
+            label: 'Grid view',
+            icon: LucideIcons.layoutGrid,
+            checked: _gridView,
+            onTap: () => setState(() => _gridView = !_gridView),
+          ),
+          PikoMenuEntry(
+            label: 'Show my own camera',
+            icon: LucideIcons.video,
+            checked: _showOwnCamera,
+            onTap: () => setState(() => _showOwnCamera = !_showOwnCamera),
+          ),
+          PikoMenuEntry(
+            label: 'Show my screen share',
+            icon: LucideIcons.monitor,
+            checked: _showScreenShare,
+            onTap: () => setState(() => _showScreenShare = !_showScreenShare),
+          ),
+          PikoMenuEntry(
+            label: 'Show screen share previews',
+            icon: LucideIcons.squareArrowOutUpRight,
+            checked: _showScreenSharePreviews,
+            onTap: () => setState(
+              () => _showScreenSharePreviews = !_showScreenSharePreviews,
+            ),
+          ),
+          PikoMenuEntry(
+            label: 'Show non-video participants',
+            icon: LucideIcons.users,
+            checked: _showNonVideoParticipants,
+            onTap: () => setState(
+              () => _showNonVideoParticipants = !_showNonVideoParticipants,
+            ),
+          ),
+          PikoMenuEntry(
+            label: 'Prioritize speakers',
+            icon: LucideIcons.audioLines,
+            checked: _prioritizeSpeakers,
+            onTap: () =>
+                setState(() => _prioritizeSpeakers = !_prioritizeSpeakers),
+          ),
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Voice settings',
+            icon: LucideIcons.settings,
+            onTap: widget.onOpenSettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final voice = ref.watch(voiceControllerProvider);
+    final call = voice.call ?? widget.call;
+    final controller = ref.read(voiceControllerProvider.notifier);
+    final participants = _participants(voice, call);
+    final visible = participants
+        .where(
+          (participant) =>
+              _showNonVideoParticipants ||
+              _effectiveCamera(participant) ||
+              _effectiveShare(participant),
+        )
+        .toList();
+    final sharers = visible
+        .where((participant) => _effectiveShare(participant))
+        .toList();
+
+    final stage = Padding(
+      padding: EdgeInsets.fromLTRB(16, _expanded ? 10 : 0, 16, 16),
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: _StagePanel(
+              call: call,
+              gridView: _gridView || !_showNonVideoParticipants,
+              participants: visible,
+              prioritizeSpeakers: _prioritizeSpeakers,
+              effectiveCamera: _effectiveCamera,
+              effectiveShare: _effectiveShare,
+              sharers: sharers,
+              showSharePreviews: _showScreenSharePreviews,
+              onOpenMember: (participant, anchorContext) =>
+                  _openMemberFromContext(anchorContext, participant),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 20,
+            child: Center(child: _buildControlPill(colors, call, controller)),
+          ),
+          Positioned(
+            right: 18,
+            bottom: 20,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceElevated,
+                borderRadius: BorderRadius.circular(PikoRadii.sm),
+                border: Border.all(color: colors.borderStrong),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: PikoIconButton(
+                  icon: _expanded
+                      ? LucideIcons.minimize2
+                      : LucideIcons.maximize2,
+                  tooltip: _expanded
+                      ? 'Restore voice view'
+                      : 'Expand voice view',
+                  size: 34,
+                  iconSize: 16,
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return ColoredBox(
+      color: colors.chatBg,
+      child: Column(
+        children: <Widget>[
+          if (!_expanded)
+            SizedBox(
+              height: 56,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Row(
+                  children: <Widget>[
+                    PikoChannelIcon(
+                      channel: widget.channel,
+                      size: 20,
+                      color: colors.textMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _channelTitle,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (call.phase == VoicePhase.connected)
+                      _StatusDot(label: call.canSpeak ? 'Voice' : 'Listening'),
+                  ],
+                ),
+              ),
+            ),
+          if (!_expanded && voice.message != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: PikoBanner(
+                message: voice.message!,
+                variant: _messageIsWarning(voice.message!)
+                    ? PikoBannerVariant.warning
+                    : PikoBannerVariant.info,
+              ),
+            ),
+          Expanded(child: stage),
+        ],
+      ),
+    );
+  }
+
+  bool _messageIsWarning(String message) {
+    final lower = message.toLowerCase();
+    return lower.contains('could not') ||
+        lower.contains('cannot') ||
+        lower.contains('no longer') ||
+        lower.contains('unavailable');
+  }
+
+  Widget _buildControlPill(
+    PikoColors colors,
+    VoiceCall call,
+    VoiceController controller,
+  ) {
+    final micMuted = call.effectiveMuted;
+    final canToggleAudio = call.canChangeAudio && call.canSpeak;
+    final canToggleMedia = call.canToggleMedia;
+    return PikoPopoverSurface(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      borderRadius: PikoRadii.xl,
+      borderColor: colors.borderStrong,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          PikoIconButton(
+            icon: micMuted ? LucideIcons.micOff : LucideIcons.mic,
+            tooltip: micMuted ? 'Unmute microphone' : 'Mute microphone',
+            shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'M'],
+            size: 40,
+            iconSize: 18,
+            danger: micMuted,
+            onPressed: canToggleAudio
+                ? () => unawaited(controller.toggleMicrophone())
+                : null,
+          ),
+          const SizedBox(width: 2),
+          PikoIconButton(
+            icon: call.deafened ? LucideIcons.volumeOff : LucideIcons.volume2,
+            tooltip: call.deafened ? 'Undeafen audio' : 'Deafen audio',
+            shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'D'],
+            size: 40,
+            iconSize: 18,
+            danger: call.deafened,
+            onPressed: call.canChangeAudio
+                ? () => unawaited(controller.toggleDeafen())
+                : null,
+          ),
+          const SizedBox(width: 2),
+          PikoIconButton(
+            icon: call.cameraActive ? LucideIcons.video : LucideIcons.videoOff,
+            tooltip: call.cameraActive ? 'Turn off camera' : 'Turn on camera',
+            size: 40,
+            iconSize: 18,
+            active: call.cameraActive,
+            onPressed: canToggleMedia
+                ? () => unawaited(controller.toggleCamera())
+                : null,
+          ),
+          const SizedBox(width: 2),
+          PikoIconButton(
+            icon: call.screenShareActive
+                ? LucideIcons.screenShareOff
+                : LucideIcons.monitor,
+            tooltip: call.screenShareActive
+                ? 'Stop sharing your screen'
+                : 'Share your screen',
+            size: 40,
+            iconSize: 18,
+            active: call.screenShareActive,
+            onPressed: canToggleMedia
+                ? () => unawaited(controller.toggleScreenShare())
+                : null,
+          ),
+          const SizedBox(width: 2),
+          Builder(
+            builder: (moreContext) => PikoIconButton(
+              icon: LucideIcons.ellipsis,
+              tooltip: 'More voice options',
+              size: 40,
+              iconSize: 18,
+              onPressed: () => _showMoreMenu(moreContext),
+            ),
+          ),
+          Container(
+            width: 1,
+            height: 24,
+            margin: const EdgeInsets.symmetric(horizontal: 6),
+            color: colors.border,
+          ),
+          PikoTooltip(
+            label: 'Disconnect from voice',
+            direction: PikoTooltipDirection.top,
+            child: PikoButton(
+              label: 'Disconnect from voice',
+              icon: LucideIcons.phoneOff,
+              iconOnly: true,
+              pill: true,
+              variant: PikoButtonVariant.danger,
+              onPressed: () => unawaited(controller.leave()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusDot extends StatelessWidget {
+  const _StatusDot({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.online.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(PikoRadii.sm),
+        border: Border.all(color: colors.online.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(LucideIcons.audioLines, size: 12, color: colors.online),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: colors.online,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StagePanel extends StatelessWidget {
+  const _StagePanel({
+    required this.call,
+    required this.gridView,
+    required this.participants,
+    required this.prioritizeSpeakers,
+    required this.effectiveCamera,
+    required this.effectiveShare,
+    required this.sharers,
+    required this.showSharePreviews,
+    required this.onOpenMember,
+  });
+
+  final VoiceCall call;
+  final bool gridView;
+  final List<_StageParticipant> participants;
+  final bool prioritizeSpeakers;
+  final bool Function(_StageParticipant) effectiveCamera;
+  final bool Function(_StageParticipant) effectiveShare;
+  final List<_StageParticipant> sharers;
+  final bool showSharePreviews;
+  final void Function(_StageParticipant, BuildContext) onOpenMember;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: colors.sidebarBg,
+        borderRadius: BorderRadius.circular(PikoRadii.xl),
+        border: Border.all(color: colors.border),
+      ),
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(child: _buildBody(context)),
+          if (showSharePreviews && sharers.isNotEmpty)
+            Positioned(
+              top: 12,
+              right: 12,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (final sharer in sharers.take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: _SharePreviewChip(participant: sharer),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    final colors = context.pikoColors;
+    if (call.phase != VoicePhase.connected) {
+      final label = call.phase == VoicePhase.connecting
+          ? 'Connecting to voice…'
+          : 'Reconnecting to voice…';
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const PikoSpinner(size: 22),
+            const SizedBox(height: 12),
+            Text(
+              label,
+              style: TextStyle(color: colors.textSecondary, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+    if (participants.isEmpty) {
+      return Center(
+        child: Text(
+          'No one is sharing video right now.',
+          style: TextStyle(color: colors.textSecondary, fontSize: 13),
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useGrid = gridView || constraints.maxWidth < 640;
+        if (useGrid) {
+          final columns = constraints.maxWidth >= 1080
+              ? 4
+              : constraints.maxWidth >= 760
+              ? 3
+              : constraints.maxWidth >= 440
+              ? 2
+              : 1;
+          return GridView.builder(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 86),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: columns == 1 ? 1.5 : 1.35,
+            ),
+            itemCount: participants.length,
+            itemBuilder: (context, index) {
+              final participant = participants[index];
+              return _ParticipantTile(
+                participant: participant,
+                large: participants.length == 1,
+                cameraVisible: effectiveCamera(participant),
+                shareVisible: effectiveShare(participant),
+                onOpenMember: onOpenMember,
+              );
+            },
+          );
+        }
+        final primary = prioritizeSpeakers
+            ? participants.firstWhere(
+                (participant) => participant.speaking,
+                orElse: () => participants.first,
+              )
+            : participants.first;
+        final others = participants
+            .where((participant) => participant.userId != primary.userId)
+            .toList();
+        return Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  others.isEmpty ? 14 : 168,
+                  14,
+                  14,
+                  86,
+                ),
+                child: _ParticipantTile(
+                  participant: primary,
+                  large: true,
+                  cameraVisible: effectiveCamera(primary),
+                  shareVisible: effectiveShare(primary),
+                  onOpenMember: onOpenMember,
+                ),
+              ),
+            ),
+            if (others.isNotEmpty)
+              Positioned(
+                left: 14,
+                top: 14,
+                bottom: 86,
+                width: 144,
+                child: ListView.separated(
+                  itemCount: others.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final participant = others[index];
+                    return AspectRatio(
+                      aspectRatio: 1.25,
+                      child: _ParticipantTile(
+                        participant: participant,
+                        large: false,
+                        cameraVisible: effectiveCamera(participant),
+                        shareVisible: effectiveShare(participant),
+                        onOpenMember: onOpenMember,
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ParticipantTile extends StatefulWidget {
+  const _ParticipantTile({
+    required this.participant,
+    required this.large,
+    required this.cameraVisible,
+    required this.shareVisible,
+    required this.onOpenMember,
+  });
+
+  final _StageParticipant participant;
+  final bool large;
+  final bool cameraVisible;
+  final bool shareVisible;
+  final void Function(_StageParticipant, BuildContext) onOpenMember;
+
+  @override
+  State<_ParticipantTile> createState() => _ParticipantTileState();
+}
+
+class _ParticipantTileState extends State<_ParticipantTile> {
+  bool _hovered = false;
+
+  String get _label {
+    final participant = widget.participant;
+    final name = participant.handle.isEmpty
+        ? participant.name
+        : '${participant.name} (${participant.handle})';
+    final statuses = <String>[
+      if (participant.deafened) 'Deafened' else if (participant.muted) 'Muted',
+      if (participant.speaking && !participant.muted && !participant.deafened)
+        'Speaking',
+      if (widget.shareVisible) 'Sharing screen',
+      if (widget.cameraVisible) 'Camera on',
+    ];
+    return statuses.isEmpty ? name : '$name, ${statuses.join(', ')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    final participant = widget.participant;
+    final speaking =
+        participant.speaking && !participant.muted && !participant.deafened;
+    final surface = colors.surfaceElevated;
+    final border = speaking
+        ? colors.online
+        : (_hovered ? colors.borderStrong : colors.border);
+    final displayName = participant.handle.isEmpty
+        ? participant.name
+        : '${participant.name} (${participant.handle})';
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.onOpenMember(participant, context),
+        child: Semantics(
+          button: true,
+          label: _label,
+          excludeSemantics: true,
+          child: AnimatedContainer(
+            duration: PikoMotion.fast,
+            curve: PikoMotion.curve,
+            decoration: BoxDecoration(
+              color: speaking ? colors.activeItemBg : surface,
+              borderRadius: BorderRadius.circular(PikoRadii.lg),
+              border: Border.all(color: border, width: speaking ? 2 : 1),
+            ),
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 36),
+                    child: Center(
+                      child: widget.shareVisible
+                          ? _MediaPlaceholder(
+                              icon: LucideIcons.monitor,
+                              label: 'Screen share',
+                              large: widget.large,
+                            )
+                          : widget.cameraVisible
+                          ? _MediaPlaceholder(
+                              icon: LucideIcons.video,
+                              label: 'Camera on',
+                              large: widget.large,
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) {
+                                final size = math.min(
+                                  constraints.maxWidth,
+                                  constraints.maxHeight,
+                                );
+                                final radius = widget.large
+                                    ? (size * 0.28).clamp(26.0, 72.0)
+                                    : 22.0;
+                                return PikoAvatar(
+                                  initials: participant.initials,
+                                  imageUrl: participant.avatarUrl,
+                                  radius: radius,
+                                  tint: participant.tint,
+                                  decoration: participant.decoration,
+                                  cutoutColor: speaking
+                                      ? colors.activeItemBg
+                                      : surface,
+                                );
+                              },
+                            ),
+                    ),
+                  ),
+                ),
+                if (speaking)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Icon(
+                      LucideIcons.audioLines,
+                      size: 15,
+                      color: colors.online,
+                    ),
+                  )
+                else if (participant.deafened)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Icon(
+                      LucideIcons.volumeOff,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                  )
+                else if (participant.muted)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Icon(
+                      LucideIcons.micOff,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 10,
+                  child: Row(
+                    children: <Widget>[
+                      if (participant.muted ||
+                          participant.deafened) ...<Widget>[
+                        Icon(
+                          participant.deafened
+                              ? LucideIcons.volumeOff
+                              : LucideIcons.micOff,
+                          size: widget.large ? 15 : 12,
+                          color: colors.textMuted,
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Expanded(
+                        child: Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: widget.large ? 13.5 : 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MediaPlaceholder extends StatelessWidget {
+  const _MediaPlaceholder({
+    required this.icon,
+    required this.label,
+    required this.large,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: large ? 42 : 24, color: colors.accent),
+        const SizedBox(height: 8),
+        Text(
+          label,
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: large ? 13 : 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SharePreviewChip extends StatelessWidget {
+  const _SharePreviewChip({required this.participant});
+
+  final _StageParticipant participant;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 180),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        borderRadius: BorderRadius.circular(PikoRadii.sm),
+        border: Border.all(color: colors.borderStrong),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(LucideIcons.monitor, size: 12, color: colors.textSecondary),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              participant.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StageParticipant {
+  const _StageParticipant({
+    required this.userId,
+    required this.name,
+    required this.handle,
+    required this.initials,
+    required this.avatarUrl,
+    required this.muted,
+    required this.deafened,
+    required this.sharing,
+    required this.camera,
+    required this.isSelf,
+    required this.speaking,
+    this.tint,
+    this.decoration,
+  });
+
+  final String userId;
+  final String name;
+  final String handle;
+  final String initials;
+  final String? avatarUrl;
+  final Color? tint;
+  final String? decoration;
+  final bool muted;
+  final bool deafened;
+  final bool sharing;
+  final bool camera;
+  final bool isSelf;
+  final bool speaking;
+}

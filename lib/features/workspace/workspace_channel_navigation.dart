@@ -16,7 +16,14 @@ final workspaceChannelNavigationProvider = Provider<OpenWorkspaceChannel>(
         .where((channel) => channel.id == channelId)
         .firstOrNull;
     if (channel != null && channel.isVoice) {
-      return ref.read(voiceControllerProvider.notifier).join(channel);
+      final workspaceController = ref.read(
+        workspaceControllerProvider.notifier,
+      );
+      return workspaceController
+          .selectChannel(channelId, keepFavorites: keepFavorites)
+          .then(
+            (_) => ref.read(voiceControllerProvider.notifier).join(channel),
+          );
     }
     return ref
         .read(workspaceControllerProvider.notifier)

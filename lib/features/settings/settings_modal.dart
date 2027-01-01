@@ -45,7 +45,7 @@ enum SettingsTab {
   appearance('Appearance', LucideIcons.brush),
   themes('Themes', LucideIcons.palette),
   chat('Chat', LucideIcons.messageCircle),
-  voice('Voice & Audio', LucideIcons.headphones),
+  voice('Voice', LucideIcons.headphones),
   accessibility('Accessibility', LucideIcons.accessibility),
   keybinds('Keybinds', LucideIcons.keyboard),
   updates('Updates', LucideIcons.refreshCw),
@@ -2567,7 +2567,8 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                                 : Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: <Widget>[
-                                      if (bind.id != 'pushToTalk') PikoKeycap(primary),
+                                      if (bind.id != 'pushToTalk')
+                                        PikoKeycap(primary),
                                       if (bind.shift) ...<Widget>[
                                         const SizedBox(width: 3),
                                         const PikoKeycap('⇧'),

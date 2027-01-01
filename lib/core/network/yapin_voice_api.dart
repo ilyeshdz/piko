@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'yapin_http_client.dart';
 
 /// Short-lived credentials for a Yapin media room.
@@ -10,6 +12,7 @@ class YapinVoiceTicket {
     required this.usesCloudflare,
     required this.isFallback,
     this.stage,
+    this.roomName,
   });
 
   final Uri url;
@@ -19,6 +22,31 @@ class YapinVoiceTicket {
   final bool usesCloudflare;
   final bool isFallback;
   final String? stage;
+
+  /// Room label decoded from the token payload for local UI (never verified).
+  final String? roomName;
+
+  static String? decodeRoomName(String token) {
+    final parts = token.split('.');
+    if (parts.length < 2) return null;
+    try {
+      final payload = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      );
+      if (payload is! Map) return null;
+      String? read(Object? value) {
+        if (value is! String) return null;
+        final trimmed = value.trim();
+        return trimmed.isEmpty ? null : trimmed;
+      }
+
+      final video = payload['video'];
+      return read(payload['room']) ??
+          (video is Map ? read(video['room']) : null);
+    } on Object {
+      return null;
+    }
+  }
 }
 
 class YapinVoiceApi {
@@ -62,6 +90,7 @@ class YapinVoiceApi {
       usesCloudflare: response['cf'] == true,
       isFallback: response['fallback'] == true,
       stage: response['stage'] is String ? response['stage'] as String : null,
+      roomName: YapinVoiceTicket.decodeRoomName(token),
     );
   }
 }

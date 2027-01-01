@@ -21,47 +21,60 @@ class VoiceCall {
     required this.label,
     required this.muted,
     required this.deafened,
+    this.serverName,
+    this.roomName,
     this.phase = VoicePhase.connecting,
     this.canSpeak = false,
-    this.busy = false,
     this.pushToTalk = false,
     this.talking = false,
+    this.cameraActive = false,
+    this.screenShareActive = false,
   });
 
   final String serverId;
   final String channelId;
   final String label;
+  final String? serverName;
+  final String? roomName;
   final bool muted;
   final bool deafened;
   final VoicePhase phase;
   final bool canSpeak;
-  final bool busy;
   final bool pushToTalk;
   final bool talking;
+  final bool cameraActive;
+  final bool screenShareActive;
 
   bool get effectiveMuted =>
       muted || deafened || !canSpeak || (pushToTalk && !talking);
-  bool get canChangeAudio => phase == VoicePhase.connected && !busy;
+  bool get canChangeAudio => phase == VoicePhase.connected;
+  bool get canToggleMedia => phase == VoicePhase.connected && canSpeak;
 
   VoiceCall copyWith({
     bool? muted,
     bool? deafened,
+    String? serverName,
+    String? roomName,
     VoicePhase? phase,
     bool? canSpeak,
-    bool? busy,
     bool? pushToTalk,
     bool? talking,
+    bool? cameraActive,
+    bool? screenShareActive,
   }) => VoiceCall(
     serverId: serverId,
     channelId: channelId,
     label: label,
+    serverName: serverName ?? this.serverName,
+    roomName: roomName ?? this.roomName,
     muted: muted ?? this.muted,
     deafened: deafened ?? this.deafened,
     phase: phase ?? this.phase,
     canSpeak: canSpeak ?? this.canSpeak,
-    busy: busy ?? this.busy,
     pushToTalk: pushToTalk ?? this.pushToTalk,
     talking: talking ?? this.talking,
+    cameraActive: cameraActive ?? this.cameraActive,
+    screenShareActive: screenShareActive ?? this.screenShareActive,
   );
 }
 
@@ -177,6 +190,14 @@ class VoiceController extends Notifier<VoiceState> {
   Uri? _lastServer;
   String? _announcedServer;
   final _pendingClear = <String>{};
+  bool _appliedMicrophone = false;
+  bool _appliedDeafened = false;
+  bool _audioSyncActive = false;
+  bool _audioSyncPending = false;
+  int _audioSyncGeneration = 0;
+  final _audioWaiters = <Completer<void>>[];
+  int _cameraRevision = 0;
+  int _screenShareRevision = 0;
 
   @override
   VoiceState build() {
@@ -305,6 +326,9 @@ class VoiceController extends Notifier<VoiceState> {
     _talkHeld = false;
     _retries = 0;
     final settings = ref.read(settingsControllerProvider);
+    final server = workspace.servers
+        .where((server) => server.id == channel.serverId)
+        .firstOrNull;
     state = state.withCall(
       VoiceCall(
         serverId: channel.serverId!,
@@ -313,6 +337,7 @@ class VoiceController extends Notifier<VoiceState> {
           workspace.currentUserId,
           workspace.profiles,
         ),
+        serverName: server?.name,
         muted: settings.joinVoiceMuted || settings.micMuted,
         deafened: settings.deafened,
         pushToTalk: settings.voiceAudio.pushToTalk,
@@ -334,6 +359,13 @@ class VoiceController extends Notifier<VoiceState> {
       );
       if (!_current(generation)) return;
       _lastServer = ticket.url;
+      final current = state.call;
+      if (current != null && ticket.roomName != null) {
+        state = state.withCall(
+          current.copyWith(roomName: ticket.roomName),
+          message: state.message,
+        );
+      }
       final session = _session = repo.createVoiceSession();
       _sessionEvents = session.events.listen((event) {
         if (_current(generation) && _session == session) {
@@ -342,54 +374,54 @@ class VoiceController extends Notifier<VoiceState> {
       });
       await session.setAudioPreferences(settings.voiceAudio);
       if (!_current(generation) || _session != session) return;
+
+      final activeCall = state.call!;
+      final pushToTalk = settings.voiceAudio.pushToTalk;
+      final talking = pushToTalk && _talkHeld;
+      final workspace = ref.read(workspaceControllerProvider);
+      final channel = _channelIn(workspace, call.channelId);
+      final workspaceCanSpeak =
+          channel != null && workspace.hasChannelPermission(channel, 'speak');
+      final wantsMicrophone =
+          workspaceCanSpeak &&
+          !activeCall.muted &&
+          !activeCall.deafened &&
+          (!pushToTalk || talking);
       await session.connect(
         ticket,
-        deafened: call.deafened,
+        deafened: activeCall.deafened,
+        microphoneEnabled: wantsMicrophone,
         inputId: settings.voiceInputId,
         outputId: settings.voiceOutputId,
       );
       if (!_current(generation) || _session != session) return;
 
-      final allowed = _canSpeak(session, call);
-      final active = state.call!.copyWith(
+      final connectedCall = state.call!;
+      final allowed = _canSpeak(session, connectedCall);
+      final microphoneActive = session.microphoneActive;
+      final microphoneFailed = wantsMicrophone && allowed && !microphoneActive;
+      final updated = connectedCall.copyWith(
         canSpeak: allowed,
-        muted: allowed ? call.muted : true,
+        muted: allowed
+            ? (wantsMicrophone ? !microphoneActive : connectedCall.muted)
+            : true,
         phase: VoicePhase.connected,
         pushToTalk: ref.read(settingsControllerProvider).voiceAudio.pushToTalk,
+        talking: pushToTalk && _talkHeld,
+        cameraActive: session.cameraActive,
+        screenShareActive: session.screenShareActive,
       );
-      final startMicrophone = !active.effectiveMuted;
+      _appliedMicrophone = microphoneActive;
+      _appliedDeafened = updated.deafened;
       _retries = 0;
       state = state.withCall(
-        active.copyWith(
-          muted: active.muted || startMicrophone,
-          busy: startMicrophone,
-        ),
-        message: state.message,
+        updated,
+        message: microphoneFailed
+            ? 'Could not start your microphone. You can still listen.'
+            : state.message,
       );
       _publishPresence();
-      if (!startMicrophone) {
-        _syncPushToTalk();
-        return;
-      }
-
-      var started = false;
-      try {
-        await session.setMicrophone(true);
-        started = true;
-      } on Object {
-        // The user can stay in the call and retry the microphone.
-      }
-      if (!_current(generation) || _session != session) return;
-
-      final current = state.call!;
-      state = state.withCall(
-        current.copyWith(muted: !started || !current.canSpeak, busy: false),
-        message: started
-            ? state.message
-            : 'Could not start your microphone. You can still listen.',
-      );
-      _publishPresence();
-      _syncPushToTalk();
+      unawaited(_scheduleAudioSync(generation));
     } on Object catch (error) {
       if (!_current(generation)) return;
       if (call.phase == VoicePhase.reconnecting &&
@@ -432,31 +464,33 @@ class VoiceController extends Notifier<VoiceState> {
       if (!identical(updated, state)) state = updated;
     }
     if (event.canSpeak != null) _speakPermission(_canSpeak(session, next));
-    if (event.status == VoiceMediaStatus.connected) _publishPresence();
+    if (event.status == VoiceMediaStatus.connected) {
+      _publishPresence();
+      unawaited(_scheduleAudioSync(generation));
+    }
   }
 
   void _speakPermission(bool allowed) {
     final call = state.call;
     if (call == null || call.canSpeak == allowed) return;
-    final session = _session;
     state = state.withCall(
-      call.copyWith(canSpeak: allowed, muted: allowed ? call.muted : true),
+      call.copyWith(
+        canSpeak: allowed,
+        muted: allowed ? call.muted : true,
+        cameraActive: allowed ? call.cameraActive : false,
+        screenShareActive: allowed ? call.screenShareActive : false,
+      ),
       message: state.message,
     );
     _publishPresence();
+    final session = _session;
     if (!allowed && session != null) {
-      unawaited(
-        session.setMicrophone(false).catchError((Object _) {
-          if (ref.mounted && session == _session) {
-            unawaited(
-              leave(
-                message: 'Voice disconnected because the microphone could not be stopped.',
-              ),
-            );
-          }
-        }),
-      );
+      ++_cameraRevision;
+      ++_screenShareRevision;
+      unawaited(session.setCamera(false).catchError((Object _) {}));
+      unawaited(session.setScreenShare(false).catchError((Object _) {}));
     }
+    unawaited(_scheduleAudioSync(_generation));
   }
 
   void _scheduleReconnect(int generation) {
@@ -469,7 +503,12 @@ class VoiceController extends Notifier<VoiceState> {
     }
     final delay = Duration(seconds: 1 << _retries++);
     state = state.withCall(
-      call.copyWith(phase: VoicePhase.reconnecting, busy: false),
+      call.copyWith(
+        phase: VoicePhase.reconnecting,
+        cameraActive: false,
+        screenShareActive: false,
+      ),
+      message: state.message,
     );
     state = state.withPendingDevice(null);
     final cleanup = _closeSession();
@@ -485,104 +524,264 @@ class VoiceController extends Notifier<VoiceState> {
     final call = state.call;
     if (call == null || !call.pushToTalk) return;
     _talkHeld = held;
-    // A key-up can arrive while WebRTC is still bringing up the microphone.
-    if (!held && call.busy && !call.muted && !call.deafened) {
-      final session = _session;
-      if (session != null) {
-        unawaited(session.setMicrophone(false).catchError((Object _) {}));
-      }
-    }
     _syncPushToTalk();
   }
 
   void _syncPushToTalk() {
     final call = state.call;
-    if (call == null || !call.canChangeAudio) return;
+    if (call == null) return;
     final enabled = ref.read(settingsControllerProvider).voiceAudio.pushToTalk;
     final talking = enabled && _talkHeld;
     if (enabled == call.pushToTalk && talking == call.talking) return;
-    unawaited(
-      _changeAudio(call, call.copyWith(pushToTalk: enabled, talking: talking)),
+    state = state.withCall(
+      call.copyWith(pushToTalk: enabled, talking: talking),
+      message: state.message,
     );
+    _publishPresence();
+    if (call.phase == VoicePhase.connected && _session != null) {
+      unawaited(_scheduleAudioSync(_generation));
+    }
   }
 
-  Future<void> toggleMicrophone() async {
+  Future<void> toggleMicrophone() {
     final call = state.call;
-    if (call == null || !call.canChangeAudio || !call.canSpeak) return;
+    if (call == null || !call.canChangeAudio || !call.canSpeak) {
+      return Future<void>.value();
+    }
     final next = call.deafened
         ? call.copyWith(deafened: false, muted: false)
         : call.copyWith(muted: !call.muted);
-    await _changeAudio(call, next);
+    state = state.withCall(next, message: state.message);
+    _publishPresence();
+    return _scheduleAudioSync(_generation);
   }
 
-  Future<void> toggleDeafen() async {
+  Future<void> toggleDeafen() {
     final call = state.call;
-    if (call == null || !call.canChangeAudio) return;
-    await _changeAudio(call, call.copyWith(deafened: !call.deafened));
+    if (call == null || !call.canChangeAudio) {
+      return Future<void>.value();
+    }
+    state = state.withCall(
+      call.copyWith(deafened: !call.deafened),
+      message: state.message,
+    );
+    _publishPresence();
+    return _scheduleAudioSync(_generation);
   }
 
-  Future<void> _changeAudio(VoiceCall previous, VoiceCall next) async {
-    final session = _session;
-    final generation = _generation;
-    if (session == null) return;
-    final muting = next.effectiveMuted && !previous.effectiveMuted;
-    final deafening = next.deafened && !previous.deafened;
-    state = state.withCall(
-      previous.copyWith(
-        busy: true,
-        muted: muting ? next.muted : previous.muted,
-        deafened: previous.deafened || deafening,
-        pushToTalk: next.effectiveMuted ? next.pushToTalk : previous.pushToTalk,
-        talking: next.effectiveMuted ? next.talking : previous.talking,
-      ),
-    );
-    try {
-      final microphone = previous.effectiveMuted != next.effectiveMuted
-          ? session.setMicrophone(!next.effectiveMuted)
-          : null;
-      final deafen = previous.deafened != next.deafened
-          ? session.setDeafened(next.deafened)
-          : null;
-      if (muting || deafening) _publishPresence();
-      await Future.wait([?microphone, ?deafen]);
-      if (!_current(generation) || _session != session) return;
-      final current = state.call!;
-      final released = next.pushToTalk && !_talkHeld;
-      if ((!current.canSpeak || released) && !next.effectiveMuted) {
-        await session.setMicrophone(false);
-        if (!_current(generation) || _session != session) return;
+  Future<void> _scheduleAudioSync(int generation) {
+    _audioSyncGeneration = generation;
+    final waiter = Completer<void>();
+    _audioWaiters.add(waiter);
+    if (_audioSyncActive) {
+      _audioSyncPending = true;
+      return waiter.future;
+    }
+    _audioSyncActive = true;
+    unawaited(() async {
+      try {
+        while (ref.mounted) {
+          _audioSyncPending = false;
+          final currentGeneration = _audioSyncGeneration;
+          try {
+            await _reconcileAudio(currentGeneration);
+          } on Object {
+            break;
+          }
+          if (!_audioSyncPending || !ref.mounted) break;
+        }
+      } finally {
+        _audioSyncActive = false;
+        final waiters = List<Completer<void>>.from(_audioWaiters);
+        _audioWaiters.clear();
+        for (final waiter in waiters) {
+          if (!waiter.isCompleted) waiter.complete();
+        }
       }
-      state = state.withCall(
-        state.call!.copyWith(
-          busy: false,
-          muted: next.muted || !current.canSpeak,
-          deafened: next.deafened,
-          pushToTalk: next.pushToTalk,
-          talking: next.talking && !released,
-        ),
-      );
-    } on Object {
-      if (!_current(generation) || _session != session) return;
-      if (next.effectiveMuted && !previous.effectiveMuted) {
-        await leave(
-          message:
-              'Voice disconnected because the microphone could not be stopped.',
-        );
+    }());
+    return waiter.future;
+  }
+
+  Future<void> _reconcileAudio(int generation) async {
+    while (_current(generation)) {
+      final session = _session;
+      final call = state.call;
+      if (session == null ||
+          call == null ||
+          call.phase != VoicePhase.connected) {
         return;
       }
+      final targetMicrophone =
+          call.canSpeak &&
+          !call.muted &&
+          !call.deafened &&
+          (!call.pushToTalk || call.talking);
+      final targetDeafened = call.deafened;
+      final changeMicrophone = targetMicrophone != _appliedMicrophone;
+      final changeDeafen = targetDeafened != _appliedDeafened;
+      if (!changeMicrophone && !changeDeafen) return;
+
+      Object? microphoneError;
+      Object? deafenError;
+      Future<void>? microphoneFuture;
+      Future<void>? deafenFuture;
+      if (changeMicrophone) {
+        microphoneFuture = session.setMicrophone(targetMicrophone).catchError((
+          Object error,
+        ) {
+          microphoneError = error;
+        });
+      }
+      if (changeDeafen) {
+        deafenFuture = session.setDeafened(targetDeafened).catchError((
+          Object error,
+        ) {
+          deafenError = error;
+        });
+      }
+      await Future.wait([?microphoneFuture, ?deafenFuture]);
+      if (!_current(generation) || _session != session) return;
+
+      if (changeMicrophone) {
+        if (microphoneError == null) {
+          _appliedMicrophone = targetMicrophone;
+        } else if (!targetMicrophone) {
+          await leave(
+            message: 'Voice disconnected because the microphone could not be stopped.',
+          );
+          return;
+        } else {
+          final current = state.call;
+          final stillWantsMicrophone =
+              current != null &&
+              current.canSpeak &&
+              !current.muted &&
+              !current.deafened &&
+              (!current.pushToTalk || current.talking);
+          if (stillWantsMicrophone) {
+            state = state.withCall(
+              current.copyWith(muted: true),
+              message: 'Could not start your microphone. You can still listen.',
+            );
+            _publishPresence();
+          }
+        }
+      }
+      if (changeDeafen) {
+        if (deafenError == null) {
+          _appliedDeafened = targetDeafened;
+        } else {
+          final current = state.call;
+          if (current != null) {
+            state = state.withCall(
+              current.copyWith(deafened: _appliedDeafened),
+              message: 'Could not change your microphone or speaker state.',
+            );
+            _publishPresence();
+          }
+        }
+      }
+    }
+  }
+
+  Future<void> toggleCamera() async {
+    final call = state.call;
+    final session = _session;
+    if (call == null || session == null || !call.canToggleMedia) return;
+    final target = !call.cameraActive;
+    final generation = _generation;
+    final revision = ++_cameraRevision;
+    state = state.withCall(
+      call.copyWith(cameraActive: target),
+      message: state.message,
+    );
+    try {
+      await session.setCamera(target);
+      if (!_current(generation) ||
+          _session != session ||
+          revision != _cameraRevision) {
+        return;
+      }
+      final current = state.call;
+      if (current == null) return;
+      final actual = session.cameraActive;
+      if (current.cameraActive != actual) {
+        state = state.withCall(
+          current.copyWith(cameraActive: actual),
+          message: actual == target
+              ? state.message
+              : (target
+                    ? 'Could not start your camera.'
+                    : 'Could not turn off your camera.'),
+        );
+      }
+    } on Object catch (error) {
+      if (!_current(generation) ||
+          _session != session ||
+          revision != _cameraRevision) {
+        return;
+      }
+      final current = state.call;
+      if (current == null) return;
       state = state.withCall(
-        state.call!.copyWith(
-          busy: false,
-          muted: previous.muted,
-          deafened: previous.deafened,
-          pushToTalk: previous.pushToTalk,
-          talking: previous.talking,
-        ),
-        message: 'Could not change your microphone or speaker state.',
+        current.copyWith(cameraActive: session.cameraActive),
+        message: error is YapinApiException
+            ? error.message
+            : (target
+                  ? 'Could not start your camera.'
+                  : 'Could not turn off your camera.'),
       );
     }
-    _publishPresence();
-    if (state.message == null) _syncPushToTalk();
+  }
+
+  Future<void> toggleScreenShare() async {
+    final call = state.call;
+    final session = _session;
+    if (call == null || session == null || !call.canToggleMedia) return;
+    final target = !call.screenShareActive;
+    final generation = _generation;
+    final revision = ++_screenShareRevision;
+    state = state.withCall(
+      call.copyWith(screenShareActive: target),
+      message: state.message,
+    );
+    try {
+      await session.setScreenShare(target);
+      if (!_current(generation) ||
+          _session != session ||
+          revision != _screenShareRevision) {
+        return;
+      }
+      final current = state.call;
+      if (current == null) return;
+      final actual = session.screenShareActive;
+      if (current.screenShareActive != actual) {
+        state = state.withCall(
+          current.copyWith(screenShareActive: actual),
+          message: actual == target
+              ? state.message
+              : (target
+                    ? 'Could not start sharing your screen.'
+                    : 'Could not stop sharing your screen.'),
+        );
+      }
+    } on Object catch (error) {
+      if (!_current(generation) ||
+          _session != session ||
+          revision != _screenShareRevision) {
+        return;
+      }
+      final current = state.call;
+      if (current == null) return;
+      state = state.withCall(
+        current.copyWith(screenShareActive: session.screenShareActive),
+        message: error is YapinApiException
+            ? error.message
+            : (target
+                  ? 'Could not start sharing your screen.'
+                  : 'Could not stop sharing your screen.'),
+      );
+    }
   }
 
   Future<bool> selectDevice({required bool input, required String id}) async {
@@ -625,6 +824,8 @@ class VoiceController extends Notifier<VoiceState> {
     final eventsClosed = _sessionEvents?.cancel();
     _session = null;
     _sessionEvents = null;
+    _appliedMicrophone = false;
+    _appliedDeafened = false;
     return _cleanup = _cleanup.then((_) async {
       await eventsClosed;
       try {

@@ -28,16 +28,22 @@ class VoiceMediaEvent {
 abstract interface class VoiceSession {
   Stream<VoiceMediaEvent> get events;
   bool get canSpeak;
+  bool get microphoneActive;
+  bool get cameraActive;
+  bool get screenShareActive;
 
   Future<void> connect(
     YapinVoiceTicket ticket, {
     required bool deafened,
+    required bool microphoneEnabled,
     required String inputId,
     required String outputId,
   });
   Future<void> setAudioPreferences(VoiceAudioPreferences preferences);
   Future<void> setMicrophone(bool enabled);
   Future<void> setDeafened(bool deafened);
+  Future<void> setCamera(bool enabled);
+  Future<void> setScreenShare(bool enabled);
   Future<void> setDevice({required bool input, required String id});
   Future<void> close();
 }

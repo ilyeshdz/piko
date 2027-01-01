@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -18,7 +17,6 @@ class VoiceMicTest {
   Future<void> Function()? _removeRenderer;
   Future<bool>? _starting;
   final _sample = BytesBuilder(copy: false);
-  final _firstFrame = Completer<void>();
   bool _closed = false;
 
   Future<void> start(
@@ -46,7 +44,6 @@ class VoiceMicTest {
         final bytes = frame.data;
         final length = math.min(bytes.length, _maxBytes - _sample.length) & ~1;
         if (length <= 0) return;
-        if (!_firstFrame.isCompleted) _firstFrame.complete();
         final pcm = ByteData.sublistView(bytes, 0, length);
         final adjusted = ByteData(length);
         var peak = 0;
@@ -69,13 +66,11 @@ class VoiceMicTest {
       options: const lk.AudioRendererOptions(sampleRate: _sampleRate),
     );
     await (_starting = track.start());
-    if (!_closed) await _firstFrame.future.timeout(const Duration(seconds: 8));
   }
 
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    if (!_firstFrame.isCompleted) _firstFrame.complete();
     try {
       await _removeRenderer?.call();
     } finally {

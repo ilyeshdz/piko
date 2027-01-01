@@ -13,13 +13,16 @@ import '../../../core/keyboard/shortcut_labels.dart';
 import '../../../core/models/channel.dart';
 import '../../../core/platform/native_media_bridge.dart';
 import '../../../core/platform/window_bridge.dart';
+import '../../../core/realtime/realtime_models.dart';
 import '../../../ui/piko_ui.dart';
 import '../../auth/auth_controller.dart';
 import '../../settings/settings_controller.dart';
 import '../../settings/settings_modal.dart';
 import '../../updates/update_widgets.dart';
+import '../../voice/voice_call_stage.dart';
+import '../../voice/voice_channel_view.dart';
+import '../../voice/voice_connection_panel.dart';
 import '../../voice/voice_controller.dart';
-import '../../voice/voice_status.dart';
 import '../../window/window_title_bar.dart';
 import '../workspace_channel_navigation.dart';
 import '../workspace_controller.dart';
@@ -62,9 +65,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
-    _voiceFocus = AppLifecycleListener(onInactive: () {
-      if (mounted) ref.read(voiceControllerProvider.notifier).setTalking(false);
-    });
+    _voiceFocus = AppLifecycleListener(
+      onInactive: () {
+        if (mounted) {
+          ref.read(voiceControllerProvider.notifier).setTalking(false);
+        }
+      },
+    );
     _openSettingsSub = ref
         .read(windowBridgeProvider)
         .onOpenSettings
@@ -96,7 +103,9 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   }
 
   bool _handleKeyEvent(KeyEvent event) {
-    if (!mounted || (event is! KeyDownEvent && event is! KeyUpEvent)) return false;
+    if (!mounted || (event is! KeyDownEvent && event is! KeyUpEvent)) {
+      return false;
+    }
 
     final key = event.logicalKey;
     final keybindOverrides = ref
@@ -278,11 +287,23 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final openChannel = ref.read(workspaceChannelNavigationProvider);
     final settings = ref.watch(settingsControllerProvider);
     final settingsCtrl = ref.read(settingsControllerProvider.notifier);
-    final voice = ref.watch(voiceControllerProvider.select((state) => state.call));
+    final voice = ref.watch(
+      voiceControllerProvider.select((state) => state.call),
+    );
+    final voiceRosters = ref.watch(
+      voiceControllerProvider.select((state) => state.rosters),
+    );
     final voiceCtrl = ref.read(voiceControllerProvider.notifier);
-    ref.listen(voiceControllerProvider.select((state) => state.message), (_, message) {
+    ref.listen(voiceControllerProvider.select((state) => state.message), (
+      _,
+      message,
+    ) {
       if (message == null) return;
-      showPikoToast(context: context, message: message, variant: PikoToastVariant.danger);
+      showPikoToast(
+        context: context,
+        message: message,
+        variant: PikoToastVariant.danger,
+      );
     });
 
     final colors = context.pikoColors;
@@ -634,6 +655,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       );
     } else {
       final activeCid = state.activeChannelId;
+      final activeVoiceChannel = state.activeChannel?.isVoice == true
+          ? state.activeChannel
+          : null;
+      final activeVoiceMembers = activeVoiceChannel == null
+          ? const <RtVoiceMember>[]
+          : (voiceRosters[activeVoiceChannel.serverId] ??
+                    const <RtVoiceMember>[])
+                .where((member) => member.channelId == activeVoiceChannel.id)
+                .toList();
       final isFavorite =
           activeCid != null && settings.favoriteChannelIds.contains(activeCid);
       final isFriendsView =
@@ -859,6 +889,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                             onLeaveServer: controller.leaveServer,
                             onOpenExternalLink: (url) =>
                                 _openExternalLink(context, url),
+                            onOpenMember: openMemberCard,
                             developerMode: settings.developerMode,
                             showingFriendsView: isFriendsView,
                             onSelectExploreSection:
@@ -876,22 +907,32 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                   ),
                 ),
                 if (voice != null)
-                  VoiceStatusBar(
+                  VoiceConnectionPanel(
                     call: voice,
+                    profile: state.currentProfile,
+                    presenceStatus: settings.presenceStatus,
                     onDisconnect: () => unawaited(voiceCtrl.leave()),
-                    onSettings: () => _toggleSettings(SettingsTab.voice),
+                    onOpenProfile: openSelfCard,
+                    onToggleCamera: () => unawaited(voiceCtrl.toggleCamera()),
+                    onToggleScreenShare: () =>
+                        unawaited(voiceCtrl.toggleScreenShare()),
                   ),
                 _SharedUserFooterBar(
                   state: state,
                   presenceStatus: settings.presenceStatus,
                   micMuted: voice?.effectiveMuted ?? settings.micMuted,
-                  micActionMuted: voice == null ? settings.micMuted : voice.muted || voice.deafened,
+                  micActionMuted: voice == null
+                      ? settings.micMuted
+                      : voice.muted || voice.deafened,
                   deafened: voice?.deafened ?? settings.deafened,
                   onTapProfile: openSelfCard,
-                  onToggleMic: voice == null || (voice.canChangeAudio && voice.canSpeak)
-                      ? _toggleMic : null,
+                  onToggleMic:
+                      voice == null || (voice.canChangeAudio && voice.canSpeak)
+                      ? _toggleMic
+                      : null,
                   onToggleDeafen: voice == null || voice.canChangeAudio
-                      ? _toggleDeafen : null,
+                      ? _toggleDeafen
+                      : null,
                   onOpenSettings: () => _toggleSettings(SettingsTab.profile),
                 ),
               ],
@@ -946,6 +987,29 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       onOpenLink: (url) => _openExternalLink(context, url),
                       onOpenMember: openMemberCard,
                     )
+                  : activeVoiceChannel != null
+                  ? (voice != null && voice.channelId == activeVoiceChannel.id
+                        ? VoiceCallStage(
+                            state: state,
+                            channel: activeVoiceChannel,
+                            call: voice,
+                            onOpenMember: openMemberCard,
+                            onOpenSettings: () =>
+                                _toggleSettings(SettingsTab.voice),
+                          )
+                        : VoiceChannelView(
+                            channel: activeVoiceChannel,
+                            canConnect: state.hasChannelPermission(
+                              activeVoiceChannel,
+                              'connect',
+                            ),
+                            call: voice,
+                            members: activeVoiceMembers,
+                            profiles: state.profiles,
+                            onJoin: () =>
+                                unawaited(voiceCtrl.join(activeVoiceChannel)),
+                            onOpenMember: openMemberCard,
+                          ))
                   : state.activeChannel?.isForum == true
                   ? ForumPane(
                       key: ValueKey(state.activeChannelId),
@@ -1287,9 +1351,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
           ),
           const SizedBox(width: 6),
           PikoIconButton(
-            icon: widget.micMuted
-                ? LucideIcons.micOff
-                : LucideIcons.mic,
+            icon: widget.micMuted ? LucideIcons.micOff : LucideIcons.mic,
             tooltip: widget.micActionMuted
                 ? 'Unmute microphone'
                 : 'Mute microphone',
@@ -1302,12 +1364,8 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
           ),
           const SizedBox(width: 3),
           PikoIconButton(
-            icon: widget.deafened
-                ? LucideIcons.volumeOff
-                : LucideIcons.volume2,
-            tooltip: widget.deafened
-                ? 'Undeafen audio'
-                : 'Deafen audio',
+            icon: widget.deafened ? LucideIcons.volumeOff : LucideIcons.volume2,
+            tooltip: widget.deafened ? 'Undeafen audio' : 'Deafen audio',
             shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'D'],
             tooltipDirection: PikoTooltipDirection.top,
             danger: widget.deafened,

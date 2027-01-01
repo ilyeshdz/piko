@@ -47,6 +47,7 @@ class ChannelSidebar extends ConsumerStatefulWidget {
     this.onAddGroupMembers,
     this.onLeaveGroup,
     this.onOpenExternalLink,
+    this.onOpenMember,
     this.onSetServerNotificationLevel,
     this.onSetServerNotificationSuppression,
     this.onSetServerMuteDuration,
@@ -74,6 +75,7 @@ class ChannelSidebar extends ConsumerStatefulWidget {
   final ValueChanged<YapinChannel>? onAddGroupMembers;
   final ValueChanged<String>? onLeaveGroup;
   final ValueChanged<String>? onOpenExternalLink;
+  final void Function(String userId, Offset anchor)? onOpenMember;
   final void Function(String serverId, String? level)?
   onSetServerNotificationLevel;
   final void Function(
@@ -2159,15 +2161,19 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     final activeServer = widget.state.activeServer;
     final isRules = activeServer?.rulesChannelId == channel.id;
 
-    final joined = channel.isVoice && ref.watch(
-      voiceControllerProvider.select((state) => state.call?.channelId == channel.id),
-    );
+    final joined =
+        channel.isVoice &&
+        ref.watch(
+          voiceControllerProvider.select(
+            (state) => state.call?.channelId == channel.id,
+          ),
+        );
     final row = _ChannelRow(
       label: channel.resolveTitle(
         widget.state.currentUserId,
         widget.state.profiles,
       ),
-      selected: channel.isVoice ? joined : selected,
+      selected: selected,
       unreadCount: unread,
       isVoice: channel.isVoice,
       muted: widget.state.mutedChannelIds.contains(channel.id),
@@ -2190,7 +2196,9 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     );
     if (!channel.isVoice) return row;
     final roster = ref.watch(
-      voiceControllerProvider.select((state) => state.rosters[channel.serverId]),
+      voiceControllerProvider.select(
+        (state) => state.rosters[channel.serverId],
+      ),
     );
     final members = roster?.where((member) => member.channelId == channel.id);
     if (members == null || members.isEmpty) return row;
@@ -2200,51 +2208,99 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         for (final member in members)
           Padding(
             padding: const EdgeInsets.fromLTRB(26, 2, 8, 2),
-            child: Consumer(builder: (context, ref, _) {
-              final profile = widget.state.profiles[member.userId];
-              final name = profile?.effectiveName ?? 'Voice participant';
-              final speaking = !member.muted && !member.deafened && joined &&
-                  ref.watch(voiceControllerProvider.select(
-                    (state) => state.speakers.contains(member.userId),
-                  ));
-              final status = speaking ? 'Speaking' : member.deafened ? 'Deafened' : member.muted ? 'Muted' : null;
-              return Semantics(
-                label: status == null ? name : '$name, $status',
-                excludeSemantics: true,
-                child: Row(
-                  children: [
-                    PikoAvatar(
-                      initials: profile?.initials ?? '?',
-                      imageUrl: YapinMediaUrlBuilder.resolve('avatars', profile?.avatarPath),
-                      radius: 9,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        name,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: speaking ? colors.online : colors.textSecondary,
-                          fontSize: 12,
-                          fontWeight: speaking ? FontWeight.w600 : FontWeight.w400,
+            child: Consumer(
+              builder: (context, ref, _) {
+                final profile = widget.state.profiles[member.userId];
+                final name = profile?.effectiveName ?? 'Voice participant';
+                final speaking =
+                    !member.muted &&
+                    !member.deafened &&
+                    joined &&
+                    ref.watch(
+                      voiceControllerProvider.select(
+                        (state) => state.speakers.contains(member.userId),
+                      ),
+                    );
+                final status = speaking
+                    ? 'Speaking'
+                    : member.deafened
+                    ? 'Deafened'
+                    : member.muted
+                    ? 'Muted'
+                    : null;
+                return Builder(
+                  builder: (memberContext) => Semantics(
+                    button: widget.onOpenMember != null,
+                    label: status == null ? name : '$name, $status',
+                    excludeSemantics: true,
+                    child: MouseRegion(
+                      cursor: widget.onOpenMember != null
+                          ? SystemMouseCursors.click
+                          : SystemMouseCursors.basic,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onOpenMember == null
+                            ? null
+                            : () {
+                                final box =
+                                    memberContext.findRenderObject()
+                                        as RenderBox?;
+                                final anchor = box != null
+                                    ? box.localToGlobal(
+                                        Offset(box.size.width, box.size.height),
+                                      )
+                                    : Offset.zero;
+                                widget.onOpenMember!(member.userId, anchor);
+                              },
+                        child: Row(
+                          children: [
+                            PikoAvatar(
+                              initials: profile?.initials ?? '?',
+                              imageUrl: YapinMediaUrlBuilder.resolve(
+                                'avatars',
+                                profile?.avatarPath,
+                              ),
+                              radius: 9,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                name,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: speaking
+                                      ? colors.online
+                                      : colors.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: speaking
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                            if (status != null)
+                              Icon(
+                                speaking
+                                    ? LucideIcons.audioLines
+                                    : member.deafened
+                                    ? LucideIcons.volumeOff
+                                    : LucideIcons.micOff,
+                                color: speaking
+                                    ? colors.online
+                                    : colors.textMuted,
+                                size: 12,
+                              ),
+                          ],
                         ),
                       ),
                     ),
-                    if (status != null)
-                      Icon(
-                        speaking ? LucideIcons.audioLines
-                            : member.deafened ? LucideIcons.volumeOff : LucideIcons.micOff,
-                        color: speaking ? colors.online : colors.textMuted,
-                        size: 12,
-                      ),
-                  ],
-                ),
-              );
-            }),
+                  ),
+                );
+              },
+            ),
           ),
       ],
     );
-
   }
 }
 

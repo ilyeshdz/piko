@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/theme.dart';
 import 'package:piko/core/models/channel.dart';
+import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
 import 'package:piko/core/network/yapin_voice_api.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
@@ -12,8 +14,10 @@ import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/core/voice/voice_audio_preferences.dart';
 import 'package:piko/core/voice/voice_session.dart';
 import 'package:piko/features/settings/settings_controller.dart';
+import 'package:piko/features/voice/voice_call_stage.dart';
 import 'package:piko/features/voice/voice_controller.dart';
 import 'package:piko/features/voice/voice_settings.dart';
+import 'package:piko/features/workspace/widgets/profile_popover.dart';
 import 'package:piko/features/workspace/widgets/workspace_shell.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 import 'package:piko/features/workspace/workspace_state.dart';
@@ -35,6 +39,9 @@ class _Workspace extends WorkspaceController {
     activeServerId: 's1',
     servers: [_server],
     channels: [_channel],
+    profiles: <String, YapinProfile>{
+      'me': YapinProfile(id: 'me', username: 'tester', displayName: 'Tester'),
+    },
   );
 }
 
@@ -73,21 +80,40 @@ class _Session implements VoiceSession {
   final actions = <Object>[];
   final appliedAudio = <VoiceAudioPreferences>[];
   bool failMicrophone = false;
+  bool failMicrophoneStop = false;
+  bool failCamera = false;
+  bool failScreenShare = false;
+  bool failDeafen = false;
+  bool sessionCanSpeak = true;
+  @override
+  bool microphoneActive = false;
+  @override
+  bool cameraActive = false;
+  @override
+  bool screenShareActive = false;
   Completer<void>? microphoneChange;
+  Completer<void>? cameraChange;
+  Completer<void>? screenShareChange;
   Completer<void>? deviceChange;
+  YapinVoiceTicket? ticket;
 
   @override
-  bool get canSpeak => true;
+  bool get canSpeak => sessionCanSpeak;
   @override
   Stream<VoiceMediaEvent> get events => stream.stream;
   @override
   Future<void> connect(
     YapinVoiceTicket ticket, {
     required bool deafened,
+    required bool microphoneEnabled,
     required String inputId,
     required String outputId,
   }) async {
-    actions.add(('connect', deafened, inputId, outputId));
+    this.ticket = ticket;
+    actions.add(('connect', deafened, microphoneEnabled, inputId, outputId));
+    cameraActive = false;
+    screenShareActive = false;
+    microphoneActive = microphoneEnabled && !failMicrophone;
   }
 
   @override
@@ -97,13 +123,35 @@ class _Session implements VoiceSession {
   @override
   Future<void> setMicrophone(bool enabled) async {
     if (enabled && failMicrophone) throw StateError('permission denied');
+    if (!enabled && failMicrophoneStop) {
+      throw StateError('microphone could not stop');
+    }
     actions.add(('mic', enabled));
     await microphoneChange?.future;
+    microphoneActive = enabled;
   }
 
   @override
-  Future<void> setDeafened(bool deafened) async =>
-      actions.add(('deafen', deafened));
+  Future<void> setDeafened(bool deafened) async {
+    if (deafened && failDeafen) throw StateError('deafen failed');
+    actions.add(('deafen', deafened));
+  }
+
+  @override
+  Future<void> setCamera(bool enabled) async {
+    if (enabled && failCamera) throw StateError('camera denied');
+    actions.add(('camera', enabled));
+    await cameraChange?.future;
+    cameraActive = enabled;
+  }
+
+  @override
+  Future<void> setScreenShare(bool enabled) async {
+    if (enabled && failScreenShare) throw StateError('screen share denied');
+    actions.add(('screen', enabled));
+    await screenShareChange?.future;
+    screenShareActive = enabled;
+  }
 
   @override
   Future<void> setDevice({required bool input, required String id}) async {
@@ -146,13 +194,19 @@ void main() {
       container.read(voiceControllerProvider).call?.phase,
       VoicePhase.connected,
     );
-    expect(repo.session.actions, [('connect', false, '', ''), ('mic', true)]);
-    expect(repo.reports, [('lounge', true, false), ('lounge', false, false)]);
+    expect(repo.session.actions, [('connect', false, true, '', '')]);
+    expect(repo.reports, [('lounge', false, false)]);
 
     await controller.toggleMicrophone();
     await controller.toggleDeafen();
     await controller.toggleDeafen();
     expect(container.read(voiceControllerProvider).call?.muted, isTrue);
+    expect(repo.session.actions, [
+      ('connect', false, true, '', ''),
+      ('mic', false),
+      ('deafen', true),
+      ('deafen', false),
+    ]);
     expect(repo.reports.last, ('lounge', true, false));
 
     await controller.toggleMicrophone();
@@ -219,7 +273,7 @@ void main() {
 
       await controller.join(_channel);
 
-      expect(repo.session.actions, [('connect', false, '', '')]);
+      expect(repo.session.actions, [('connect', false, false, '', '')]);
       expect(repo.reports.last, ('lounge', true, false));
       await controller.toggleMicrophone();
       expect(repo.session.actions.last, ('mic', true));
@@ -232,6 +286,7 @@ void main() {
     final container = _container(repo);
     final controller = container.read(voiceControllerProvider.notifier);
     await controller.join(_channel);
+    await Future<void>.delayed(Duration.zero);
     repo.session.deviceChange = Completer<void>();
     repo.session.microphoneChange = Completer<void>();
 
@@ -280,7 +335,8 @@ void main() {
       settings.setVoiceAudio(const VoiceAudioPreferences(pushToTalk: true));
       final controller = container.read(voiceControllerProvider.notifier);
       await controller.join(_channel);
-      expect(repo.session.actions, [('connect', false, '', '')]);
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.session.actions, [('connect', false, false, '', '')]);
       expect(
         container.read(voiceControllerProvider).call?.effectiveMuted,
         isTrue,
@@ -290,16 +346,278 @@ void main() {
       controller.setTalking(true);
       expect(repo.session.actions.last, ('mic', true));
       controller.setTalking(false);
-      expect(repo.session.actions.last, ('mic', false));
       repo.session.microphoneChange!.complete();
       await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
+      expect(repo.session.actions, [
+        ('connect', false, false, '', ''),
+        ('mic', true),
+        ('mic', false),
+      ]);
       expect(
         container.read(voiceControllerProvider).call?.effectiveMuted,
         isTrue,
       );
       expect(repo.reports.last, ('lounge', true, false));
       await controller.leave();
+    },
+  );
+
+  test(
+    'unmute failure rolls back to muted and keeps the call connected',
+    () async {
+      final repo = _Repository();
+      final container = _container(repo);
+      final controller = container.read(voiceControllerProvider.notifier);
+      await controller.join(_channel);
+      await controller.toggleMicrophone();
+      expect(repo.session.microphoneActive, isFalse);
+
+      repo.session.failMicrophone = true;
+      await controller.toggleMicrophone();
+
+      final state = container.read(voiceControllerProvider);
+      expect(state.call?.phase, VoicePhase.connected);
+      expect(state.call?.muted, isTrue);
+      expect(state.call?.effectiveMuted, isTrue);
+      expect(state.message, contains('still listen'));
+      expect(repo.session.microphoneActive, isFalse);
+      expect(
+        repo.session.actions.where((action) => action == ('mic', true)),
+        isEmpty,
+      );
+      expect(repo.reports.last, ('lounge', true, false));
+    },
+  );
+
+  test('failing to stop the microphone disconnects the call', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    await controller.join(_channel);
+
+    repo.session.failMicrophoneStop = true;
+    await controller.toggleMicrophone();
+
+    final state = container.read(voiceControllerProvider);
+    expect(state.call, isNull);
+    expect(state.message, contains('could not be stopped'));
+    expect(repo.reports.last.$1, isNull);
+    expect(repo.session.actions.last, 'close');
+  });
+
+  test('rapid mute toggles converge on the latest intent', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    await controller.join(_channel);
+
+    repo.session.microphoneChange = Completer<void>();
+    final first = controller.toggleMicrophone();
+    final second = controller.toggleMicrophone();
+    final third = controller.toggleMicrophone();
+    expect(container.read(voiceControllerProvider).call?.muted, isTrue);
+    expect(repo.session.microphoneActive, isTrue);
+
+    repo.session.microphoneChange!.complete();
+    await Future.wait(<Future<void>>[first, second, third]);
+
+    expect(container.read(voiceControllerProvider).call?.muted, isTrue);
+    expect(repo.session.microphoneActive, isFalse);
+    expect(repo.session.actions, [
+      ('connect', false, true, '', ''),
+      ('mic', false),
+    ]);
+    expect(repo.reports.last, ('lounge', true, false));
+  });
+
+  test(
+    'deafen failure rolls back while keeping the call and microphone',
+    () async {
+      final repo = _Repository();
+      final container = _container(repo);
+      final controller = container.read(voiceControllerProvider.notifier);
+      await controller.join(_channel);
+      await Future<void>.delayed(Duration.zero);
+
+      repo.session.failDeafen = true;
+      await controller.toggleDeafen();
+
+      final state = container.read(voiceControllerProvider);
+      expect(state.call?.deafened, isFalse);
+      expect(state.message, contains('Could not change'));
+      expect(repo.session.microphoneActive, isTrue);
+      expect(repo.session.actions, [
+        ('connect', false, true, '', ''),
+        ('mic', false),
+        ('mic', true),
+      ]);
+      expect(repo.reports.last, ('lounge', false, false));
+    },
+  );
+
+  test('camera and screen share toggle, fail visibly, and gate on speak permission', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    await controller.join(_channel);
+
+    repo.session.failCamera = true;
+    await controller.toggleCamera();
+    var state = container.read(voiceControllerProvider);
+    expect(state.call?.cameraActive, isFalse);
+    expect(state.message, 'Could not start your camera.');
+
+    repo.session.failCamera = false;
+    await controller.toggleCamera();
+    state = container.read(voiceControllerProvider);
+    expect(state.call?.cameraActive, isTrue);
+    expect(repo.session.cameraActive, isTrue);
+
+    repo.session.failScreenShare = true;
+    await controller.toggleScreenShare();
+    state = container.read(voiceControllerProvider);
+    expect(state.call?.screenShareActive, isFalse);
+    expect(state.message, 'Could not start sharing your screen.');
+
+    repo.session.failScreenShare = false;
+    await controller.toggleScreenShare();
+    state = container.read(voiceControllerProvider);
+    expect(state.call?.screenShareActive, isTrue);
+    expect(repo.session.screenShareActive, isTrue);
+    await controller.toggleScreenShare();
+    expect(
+      container.read(voiceControllerProvider).call?.screenShareActive,
+      isFalse,
+    );
+    await controller.leave();
+
+    final listeningRepo = _Repository();
+    listeningRepo.session.sessionCanSpeak = false;
+    final listening = _container(listeningRepo);
+    final listeningCtrl = listening.read(voiceControllerProvider.notifier);
+    await listeningCtrl.join(_channel);
+    final listeningCall = listening.read(voiceControllerProvider).call;
+    expect(listeningCall?.canSpeak, isFalse);
+    expect(listeningCall?.canToggleMedia, isFalse);
+    expect(listeningCall?.effectiveMuted, isTrue);
+    final actionCount = listeningRepo.session.actions.length;
+    await listeningCtrl.toggleCamera();
+    await listeningCtrl.toggleScreenShare();
+    await listeningCtrl.toggleMicrophone();
+    expect(listeningRepo.session.actions.length, actionCount);
+  });
+
+  test('decodes the room name from an unverified voice token payload', () {
+    String token(Map<String, Object?> payload) {
+      final encoded = base64Url
+          .encode(utf8.encode(jsonEncode(payload)))
+          .replaceAll('=', '');
+      return 'eyJhbGciOiJub25lIn0.$encoded.signature';
+    }
+
+    expect(
+      YapinVoiceTicket.decodeRoomName(token({'room': 'cuttlefish-goby-6x45'})),
+      'cuttlefish-goby-6x45',
+    );
+    expect(
+      YapinVoiceTicket.decodeRoomName(
+        token({
+          'video': {'room': 'nested-room'},
+        }),
+      ),
+      'nested-room',
+    );
+    expect(YapinVoiceTicket.decodeRoomName('not-a-token'), isNull);
+    expect(YapinVoiceTicket.decodeRoomName(token({'room': '   '})), isNull);
+  });
+
+  testWidgets(
+    'voice call stage shows the more menu, controls, and profile popovers',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _Repository();
+      final container = _container(repo);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.oled),
+            home: const WorkspaceShell(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lounge'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VoiceCallStage), findsOneWidget);
+      expect(find.text('In voice chat'), findsOneWidget);
+      expect(find.text('Lounge/Test'), findsOneWidget);
+
+      await tester.tap(find.text('Tester (tester)'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MemberProfilePopover), findsOneWidget);
+      await tester.tapAt(const Offset(8, 8));
+      await tester.pumpAndSettle();
+      expect(find.byType(MemberProfilePopover), findsNothing);
+
+      final more = find.byWidgetPredicate(
+        (widget) =>
+            widget is PikoIconButton && widget.tooltip == 'More voice options',
+      );
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text('Grid view'), findsOneWidget);
+      expect(find.text('Show my own camera'), findsOneWidget);
+      expect(find.text('Show my screen share'), findsOneWidget);
+      expect(find.text('Show screen share previews'), findsOneWidget);
+      expect(find.text('Show non-video participants'), findsOneWidget);
+      expect(find.text('Prioritize speakers'), findsOneWidget);
+      expect(find.text('Voice settings'), findsOneWidget);
+
+      await tester.tap(find.text('Grid view'));
+      await tester.pumpAndSettle();
+      expect(find.text('Grid view'), findsNothing);
+
+      final camera = find.byWidgetPredicate(
+        (widget) =>
+            widget is PikoIconButton && widget.tooltip == 'Turn on camera',
+      );
+      await tester.tap(camera);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(voiceControllerProvider).call?.cameraActive,
+        isTrue,
+      );
+      expect(repo.session.cameraActive, isTrue);
+
+      final share = find.byWidgetPredicate(
+        (widget) =>
+            widget is PikoIconButton && widget.tooltip == 'Share your screen',
+      );
+      await tester.tap(share);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(voiceControllerProvider).call?.screenShareActive,
+        isTrue,
+      );
+
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is PikoIconButton &&
+              widget.tooltip == 'Disconnect from voice',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(VoiceCallStage), findsNothing);
+      expect(find.text('Join voice'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
@@ -370,7 +688,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Voice connected'), findsOneWidget);
+    expect(find.text('In voice chat'), findsOneWidget);
+    expect(find.text('Lounge/Test'), findsOneWidget);
     expect(repo.reports.last, ('lounge', false, false));
     final disconnect = find.byWidgetPredicate(
       (widget) =>
@@ -378,7 +697,8 @@ void main() {
     );
     await tester.tap(disconnect);
     await tester.pumpAndSettle();
-    expect(find.text('Voice connected'), findsNothing);
+    expect(find.text('In voice chat'), findsNothing);
+    expect(find.text('Join voice'), findsOneWidget);
     expect(repo.reports.last.$1, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

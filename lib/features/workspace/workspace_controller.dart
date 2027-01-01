@@ -3206,7 +3206,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
     channel ??= state.dmChannels.where((c) => c.id == channelId).firstOrNull;
-    if (channel == null || channel.isVoice) return;
+    if (channel == null) return;
 
     final nextSection = keepFavorites
         ? WorkspaceNavSection.favorites
@@ -3231,6 +3231,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
     _syncTopics();
+    if (channel.isVoice) return;
     await _openAndMarkRead(channel.id);
   }
 
@@ -5063,14 +5064,19 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     } on Object {
       // Missing desktop window support is expected in widget tests.
     }
-    if (!ref.mounted || !ref.read(settingsControllerProvider).desktopNotifications) {
+    if (!ref.mounted ||
+        !ref.read(settingsControllerProvider).desktopNotifications) {
       return;
     }
-    final channel = state.channels.where((item) => item.id == message.channelId).firstOrNull;
+    final channel = state.channels
+        .where((item) => item.id == message.channelId)
+        .firstOrNull;
     final profile = state.profiles[message.authorId];
     final author = profile?.displayName ?? profile?.username ?? 'New message';
     final location = channel?.name ?? 'Direct message';
-    final body = message.content.trim().isEmpty ? 'Sent an attachment' : message.content.trim();
+    final body = message.content.trim().isEmpty
+        ? 'Sent an attachment'
+        : message.content.trim();
     await DesktopNotifications.instance.showMessage(
       id: message.id.hashCode & 0x7fffffff,
       title: '$author · $location',
