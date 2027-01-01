@@ -40,6 +40,8 @@ class _PerformanceMonitorState extends ConsumerState<PerformanceMonitor> {
     final count = sample.frames;
     final metrics = <String, String>{
       'RAM · resident': memory(sample.rss),
+      if (sample.footprint != null && sample.footprint! > 0)
+        'RAM · footprint': memory(sample.footprint!),
       'CPU · one core = 100%': sample.cpu == null
           ? '—'
           : '${sample.cpu!.toStringAsFixed(1)}%',

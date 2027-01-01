@@ -26,4 +26,26 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(events, <bool>[false, true]);
   });
+
+  test('WindowBridge returns processFootprintBytes or null when unsupported', () async {
+    const channel = MethodChannel(WindowBridge.channelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final bridge = WindowBridge(channel: channel);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      bridge.dispose();
+    });
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'processFootprintBytes') return 104857600;
+      return null;
+    });
+    expect(await bridge.processFootprintBytes(), 104857600);
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      throw MissingPluginException();
+    });
+    expect(await bridge.processFootprintBytes(), isNull);
+  });
 }

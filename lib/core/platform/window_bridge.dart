@@ -85,6 +85,9 @@ class WindowBridge {
   /// Cumulative user + kernel time across all threads in this process.
   Future<int?> processCpuMicros() => _invoke<int>('processCpuMicros');
 
+  /// OS-reported physical memory footprint in bytes when supported.
+  Future<int?> processFootprintBytes() => _invoke<int>('processFootprintBytes');
+
   Future<void> startDragging() => _invoke<void>('startDragging');
 
   Future<void> zoom() => _invoke<void>('zoom');

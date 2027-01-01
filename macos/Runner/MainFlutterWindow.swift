@@ -5,24 +5,39 @@ import UniformTypeIdentifiers
 import WebKit
 import WebRTC
 import flutter_webrtc
+import os.lock
 
 private final class PikoVoiceCaptureGain: NSObject, ExternalAudioProcessingDelegate {
-  private let lock = NSLock()
+  private let lock: UnsafeMutablePointer<os_unfair_lock>
   private var gain: Float = 1
+  private var cachedGain: Float = 1
+
+  override init() {
+    lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    lock.initialize(to: os_unfair_lock())
+    super.init()
+  }
+
+  deinit {
+    lock.deinitialize(count: 1)
+    lock.deallocate()
+  }
 
   func update(_ value: Float) {
-    lock.lock()
+    os_unfair_lock_lock(lock)
     gain = value
-    lock.unlock()
+    os_unfair_lock_unlock(lock)
   }
 
   func audioProcessingInitialize(withSampleRate sampleRateHz: Int, channels: Int) {}
   func audioProcessingRelease() {}
 
   func audioProcessingProcess(_ audioBuffer: RTCAudioBuffer) {
-    lock.lock()
-    let multiplier = gain
-    lock.unlock()
+    if os_unfair_lock_trylock(lock) {
+      cachedGain = gain
+      os_unfair_lock_unlock(lock)
+    }
+    let multiplier = cachedGain
     guard multiplier != 1 else { return }
     for channel in 0..<audioBuffer.channels {
       let samples = audioBuffer.rawBuffer(forChannel: channel)
@@ -587,6 +602,10 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     self.titlebarAppearsTransparent = true
     self.isMovableByWindowBackground = false
     self.toolbarStyle = .unifiedCompact
+    // Piko manages its own initial window geometry; disabling AppKit window
+    // state snapshots avoids capturing a full-resolution window bitmap
+    // (4–21 MiB retained in Malloc Large empty regions on Retina displays).
+    self.isRestorable = false
 
     self.setContentSize(NSSize(width: 1280, height: 800))
     self.minSize = NSSize(width: 900, height: 600)
@@ -627,6 +646,18 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         let seconds = Int64(usage.ru_utime.tv_sec) + Int64(usage.ru_stime.tv_sec)
         let micros = Int64(usage.ru_utime.tv_usec) + Int64(usage.ru_stime.tv_usec)
         result(seconds * 1_000_000 + micros)
+      case "processFootprintBytes":
+        var info = rusage_info_v2()
+        let status = withUnsafeMutablePointer(to: &info) { ptr in
+          ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+            proc_pid_rusage(getpid(), RUSAGE_INFO_V2, $0)
+          }
+        }
+        guard status == 0 else {
+          result(nil)
+          return
+        }
+        result(Int64(info.ri_phys_footprint))
       case "startDragging":
         if let event = NSApp.currentEvent {
           self.performDrag(with: event)
@@ -704,7 +735,6 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       center.addObserver(forName: NSApplication.didHideNotification, object: NSApp, queue: .main, using: notify),
       center.addObserver(forName: NSApplication.didUnhideNotification, object: NSApp, queue: .main, using: notify),
     ]
-    reportWindowVisibilityIfChanged()
   }
 
   private func removeWindowVisibilityObservers() {

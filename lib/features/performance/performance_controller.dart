@@ -12,6 +12,7 @@ final firstFrameProvider = FutureProvider<Duration?>((ref) => null);
 typedef PerformanceSample = ({
   int rss,
   int peak,
+  int? footprint,
   double? cpu,
   int frames,
   int buildMicros,
@@ -66,7 +67,10 @@ class PerformanceController extends Notifier<PerformanceSample?> {
     Future<void> sample() async {
       if (busy) return;
       busy = true;
-      final cpu = await bridge.processCpuMicros();
+      final (cpu, footprint) = await (
+        bridge.processCpuMicros(),
+        bridge.processFootprintBytes(),
+      ).wait;
       if (disposed || !ref.mounted) return;
       busy = false;
       final now = clock.elapsedMicroseconds;
@@ -74,6 +78,7 @@ class PerformanceController extends Notifier<PerformanceSample?> {
       state = (
         rss: ProcessInfo.currentRss,
         peak: ProcessInfo.maxRss,
+        footprint: footprint,
         cpu: cpuPercent(previousCpu, cpu, now - previousTime),
         frames: frames,
         buildMicros: build,

@@ -276,6 +276,12 @@ class LiveKitVoiceSession implements VoiceSession {
       })
       ..on<lk.ParticipantDisconnectedEvent>((event) {
         final id = event.participant.identity;
+        for (final pub in event.participant.audioTrackPublications) {
+          final track = pub.track;
+          if (track is lk.RemoteAudioTrack) {
+            _appliedVolumes.remove(track);
+          }
+        }
         _sentKeys.remove(id);
         _receivedKeys.remove(id);
         _receivedRawKeys.remove(id);

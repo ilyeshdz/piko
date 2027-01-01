@@ -109,4 +109,38 @@ void main() {
       expect(find.byType(PerformanceMonitor), findsNothing);
     },
   );
+
+  testWidgets(
+    'monitor shows physical footprint when available and omits it when null',
+    (tester) async {
+      const channel = MethodChannel(WindowBridge.channelName);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      int? footprintBytes = 104857600;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'processFootprintBytes') return footprintBytes;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final container = ProviderContainer.test(
+        overrides: [workspaceRepositoryProvider.overrideWithValue(null)],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.light),
+            home: const Scaffold(body: PerformanceMonitor()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('RAM · footprint'), findsOneWidget);
+      expect(find.text('100.0 MiB'), findsOneWidget);
+
+      footprintBytes = null;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('RAM · footprint'), findsNothing);
+    },
+  );
 }
