@@ -736,13 +736,18 @@ private final class PikoVoiceAudioBridge {
     case "switchDevice":
       guard let args = call.arguments as? [String: Any],
             let input = args["input"] as? Bool,
-            let id = args["id"] as? String,
-            let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule
+            let id = args["id"] as? String
       else {
         result(FlutterError(code: "device_unavailable", message: "The voice audio device is unavailable.", details: nil))
         return
       }
       audioQueue.async { [weak self] in
+        guard let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule else {
+          DispatchQueue.main.async {
+            result(FlutterError(code: "device_unavailable", message: "The voice audio device is unavailable.", details: nil))
+          }
+          return
+        }
         let switched: Bool
         let current = input ? deviceModule.inputDevice : deviceModule.outputDevice
         if id.isEmpty {
@@ -750,14 +755,33 @@ private final class PikoVoiceAudioBridge {
             switched = true
           } else {
             let target = RTCIODevice.defaultDevice(with: input ? .input : .output)
-            switched = input ? deviceModule.trySetInputDevice(target) : deviceModule.trySetOutputDevice(target)
+            if input {
+              deviceModule.inputDevice = target
+            } else {
+              deviceModule.outputDevice = target
+            }
+            switched = true
           }
         } else {
           let devices = input ? deviceModule.inputDevices : deviceModule.outputDevices
           let device = devices.first { !$0.isDefault && $0.deviceId == id }
-          switched = (!current.isDefault && current.deviceId == id) || (device.map {
-            input ? deviceModule.trySetInputDevice($0) : deviceModule.trySetOutputDevice($0)
-          } ?? false)
+            ?? devices.first { $0.deviceId == id }
+          if !current.isDefault && current.deviceId == id {
+            switched = true
+          } else if let target = device {
+            // Use the property setter on audioQueue (matching flutter_webrtc's
+            // selectAudioInput/selectAudioOutput) because trySet* returns false
+            // during AVAudioEngine route transitions on macOS.
+            if input {
+              deviceModule.inputDevice = target
+            } else {
+              deviceModule.outputDevice = target
+            }
+            switched = true
+          } else {
+            NSLog("[PikoVoice] switchDevice failed: %@ id=%@ not found among %lu devices", input ? "input" : "output", id, devices.count)
+            switched = false
+          }
         }
         if switched, let self = self, let config = self.micTester.currentConfig() {
           self.micTester.start(

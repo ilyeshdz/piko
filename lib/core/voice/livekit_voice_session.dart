@@ -1115,37 +1115,16 @@ class LiveKitVoiceSession implements VoiceSession {
         final existingTrack = publication.track;
         if (existingTrack != null) {
           existingTrack.mediaStreamTrack.enabled = false;
-          unawaited(
-            rtc.Helper.setMicrophoneMute(
-              true,
-              existingTrack.mediaStreamTrack,
-            ).catchError((Object _) {}),
-          );
         }
         _localMuteTransition = true;
         try {
           await local.setMicrophoneEnabled(false, audioCaptureOptions: options);
         } on Object {
-          // Fall through to forced unpublish if signaling or _publishRunner raced.
+          // The local mediaStreamTrack is already disabled; keep the warm
+          // capture alive rather than tearing down the CoreAudio unit and
+          // stalling the UI thread on the next unmute.
         } finally {
           _localMuteTransition = false;
-        }
-        if (_closed) return;
-        if (_microphoneRequested != desired) continue;
-        if (local.isMicrophoneEnabled()) {
-          _localMuteTransition = true;
-          try {
-            await local.removePublishedTrack(publication.sid);
-            await existingTrack?.stop();
-          } on Object catch (error) {
-            if (_microphoneRequested != desired) continue;
-            throw YapinApiException(
-              'The microphone could not be muted.',
-              details: error.toString(),
-            );
-          } finally {
-            _localMuteTransition = false;
-          }
         }
         return;
       }
@@ -1163,26 +1142,12 @@ class LiveKitVoiceSession implements VoiceSession {
           }
           await local.publishAudioTrack(track);
           track.mediaStreamTrack.enabled = true;
-          unawaited(
-            rtc.Helper.setMicrophoneMute(
-              false,
-              track.mediaStreamTrack,
-            ).catchError((Object _) {}),
-          );
         } else {
-          await local.setMicrophoneEnabled(true, audioCaptureOptions: options);
-          final activeTrack = local
-              .getTrackPublicationBySource(lk.TrackSource.microphone)
-              ?.track;
-          if (activeTrack != null) {
-            activeTrack.mediaStreamTrack.enabled = true;
-            unawaited(
-              rtc.Helper.setMicrophoneMute(
-                false,
-                activeTrack.mediaStreamTrack,
-              ).catchError((Object _) {}),
-            );
+          final existingTrack = publication.track;
+          if (existingTrack != null) {
+            existingTrack.mediaStreamTrack.enabled = true;
           }
+          await local.setMicrophoneEnabled(true, audioCaptureOptions: options);
         }
       } on Object catch (error) {
         lastError = error;
