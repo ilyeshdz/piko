@@ -1953,9 +1953,7 @@ class _ChatPaneState extends State<ChatPane> {
                     ? state.activeTypingUsers
                     : const <String>[],
               ),
-              if (channel != null &&
-                  channel.isTextLike &&
-                  _editingMessage == null)
+              if (channel != null && channel.isTextLike)
                 _Composer(
                   plusButtonKey: _plusButtonKey,
                   controller: _composerController,
@@ -1963,7 +1961,7 @@ class _ChatPaneState extends State<ChatPane> {
                   placeholder:
                       'Message ${channel.isDm ? '' : '#'}${channel.resolveTitle(state.currentUserId, state.profiles)}',
                   replyingTo: _replyingTo,
-                  editingMessage: null,
+                  editingMessage: _editingMessage,
                   state: state,
                   canSend: _canSendInActiveChannel,
                   sendRestrictionReason: widget.state
