@@ -39,8 +39,6 @@ class LiveKitVoiceSession implements VoiceSession {
 
   static Future<VoiceDevices> devices() async {
     await _preparePlatform();
-    final native = await VoiceAudioBridge.listDevices();
-    if (native != null) return native;
     final devices = await lk.Hardware.instance.enumerateDevices();
     List<VoiceDevice> list(String kind) {
       final result = <VoiceDevice>[];
@@ -87,7 +85,6 @@ class LiveKitVoiceSession implements VoiceSession {
   lk.Room? _room;
   lk.EventsListener<lk.RoomEvent>? _listener;
   StreamSubscription<List<lk.MediaDevice>>? _hwDeviceSub;
-  StreamSubscription<void>? _nativeDeviceSub;
   Timer? _deviceChangeTimer;
   Timer? _rotateTimer;
   Timer? _activateTimer;
@@ -147,10 +144,6 @@ class LiveKitVoiceSession implements VoiceSession {
       if (_inputId.isEmpty) rethrow;
       _inputId = '';
       _usingFallbackInput = true;
-      await VoiceAudioBridge.switchDevice(
-        input: true,
-        id: '',
-      ).catchError((Object _) => false);
       final track = await lk.LocalAudioTrack.create(
         voiceCaptureOptions(_audioPreferences, inputId: ''),
       );
@@ -224,14 +217,6 @@ class LiveKitVoiceSession implements VoiceSession {
     }
     if (_closed) return;
 
-    if (_inputId.isNotEmpty) {
-      await VoiceAudioBridge.switchDevice(
-        input: true,
-        id: _inputId,
-      ).catchError((Object _) => false);
-      if (_closed) return;
-    }
-
     _exchange = await exchangeFuture;
     if (_closed) return;
     _key = YapinVoiceKeys.randomBytes(YapinVoiceKeys.keyLength);
@@ -274,9 +259,6 @@ class LiveKitVoiceSession implements VoiceSession {
           .catchError((Object _) {}),
     );
     _hwDeviceSub = lk.Hardware.instance.onDeviceChange.stream.listen(
-      (_) => _scheduleDeviceReconcile(),
-    );
-    _nativeDeviceSub = VoiceAudioBridge.onDevicesChanged.listen(
       (_) => _scheduleDeviceReconcile(),
     );
     _listener = room.createListener()
@@ -1525,15 +1507,6 @@ class LiveKitVoiceSession implements VoiceSession {
     required String kind,
     required bool input,
   }) async {
-    if (await VoiceAudioBridge.switchDevice(input: input, id: id)) {
-      final marker = lk.MediaDevice(id, '', kind, null);
-      if (input) {
-        lk.Hardware.instance.selectedAudioInput = id.isEmpty ? null : marker;
-      } else {
-        lk.Hardware.instance.selectedAudioOutput = id.isEmpty ? null : marker;
-      }
-      return;
-    }
     if (_closed) return;
     lk.MediaDevice? device;
     if (id.isEmpty) {
@@ -1747,7 +1720,6 @@ class LiveKitVoiceSession implements VoiceSession {
     _resetScreenShares();
     _lastWatchedIds = const <String>[];
     await _hwDeviceSub?.cancel();
-    await _nativeDeviceSub?.cancel();
     await _disposeAllFallbackCryptors();
     try {
       await _listener?.dispose();

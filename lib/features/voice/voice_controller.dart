@@ -6,7 +6,6 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../core/models/channel.dart';
 import '../../core/network/yapin_http_client.dart';
-import '../../core/platform/voice_audio_bridge.dart';
 import '../../core/realtime/realtime_models.dart';
 import '../../core/voice/livekit_voice_session.dart';
 import '../../core/voice/voice_session.dart';
@@ -242,13 +241,9 @@ class VoiceDevicesNotifier extends AsyncNotifier<VoiceDevices> {
     final hwSub = lk.Hardware.instance.onDeviceChange.stream.listen(
       (_) => scheduleRefresh(),
     );
-    final nativeSub = VoiceAudioBridge.onDevicesChanged.listen(
-      (_) => scheduleRefresh(),
-    );
     ref.onDispose(() {
       _debounce?.cancel();
       unawaited(hwSub.cancel());
-      unawaited(nativeSub.cancel());
     });
     return LiveKitVoiceSession.devices();
   }
@@ -1019,14 +1014,6 @@ class VoiceController extends Notifier<VoiceState> {
             }
             if (!completer.isCompleted) completer.complete(false);
             continue;
-          }
-        } else {
-          final workspace = ref.read(workspaceRepositoryProvider);
-          if (workspace != null && !workspace.isDemo) {
-            await VoiceAudioBridge.switchDevice(
-              input: input,
-              id: id,
-            ).catchError((Object _) => false);
           }
         }
         if (identical(_activeDeviceCompleter[input], completer)) {

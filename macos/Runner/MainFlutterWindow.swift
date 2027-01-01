@@ -1,7 +1,5 @@
 import AVFoundation
-import AudioToolbox
 import Cocoa
-import CoreAudio
 import FlutterMacOS
 import UniformTypeIdentifiers
 import WebKit
@@ -46,31 +44,10 @@ private final class PikoNativeMicTester {
   private var smoothedLevel: Float = 0
   private var lastEmitTime: CFAbsoluteTime = 0
   private var pendingBuffers = 0
-  private var activeInputId = ""
-  private var activeOutputId = ""
   private weak var channel: FlutterMethodChannel?
-
-  var isRunning: Bool {
-    stateLock.lock()
-    defer { stateLock.unlock() }
-    return engine != nil
-  }
 
   init(channel: FlutterMethodChannel?) {
     self.channel = channel
-  }
-
-  func attach(channel: FlutterMethodChannel) {
-    stateLock.lock()
-    self.channel = channel
-    stateLock.unlock()
-  }
-
-  func currentConfig() -> (inputId: String, outputId: String, inputGain: Double, outputGain: Double, loopback: Bool)? {
-    stateLock.lock()
-    defer { stateLock.unlock() }
-    guard engine != nil else { return nil }
-    return (activeInputId, activeOutputId, Double(inputGain), Double(outputGain), loopback)
   }
 
   func update(inputGain: Double, outputGain: Double, loopback: Bool) {
@@ -88,26 +65,15 @@ private final class PikoNativeMicTester {
   }
 
   func start(
-    inputId: String,
-    outputId: String,
     inputGain: Double,
     outputGain: Double,
     loopback: Bool,
-    resolveDeviceID: @escaping (String, Bool) -> AudioDeviceID?,
     completion: @escaping (FlutterError?) -> Void
   ) {
     let status = AVCaptureDevice.authorizationStatus(for: .audio)
     switch status {
     case .authorized:
-      startAuthorized(
-        inputId: inputId,
-        outputId: outputId,
-        inputGain: inputGain,
-        outputGain: outputGain,
-        loopback: loopback,
-        resolveDeviceID: resolveDeviceID,
-        completion: completion
-      )
+      startAuthorized(inputGain: inputGain, outputGain: outputGain, loopback: loopback, completion: completion)
     case .notDetermined:
       AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
         guard let self = self else { return }
@@ -121,15 +87,7 @@ private final class PikoNativeMicTester {
           }
           return
         }
-        self.startAuthorized(
-          inputId: inputId,
-          outputId: outputId,
-          inputGain: inputGain,
-          outputGain: outputGain,
-          loopback: loopback,
-          resolveDeviceID: resolveDeviceID,
-          completion: completion
-        )
+        self.startAuthorized(inputGain: inputGain, outputGain: outputGain, loopback: loopback, completion: completion)
       }
     default:
       DispatchQueue.main.async {
@@ -143,12 +101,9 @@ private final class PikoNativeMicTester {
   }
 
   private func startAuthorized(
-    inputId: String,
-    outputId: String,
     inputGain: Double,
     outputGain: Double,
     loopback: Bool,
-    resolveDeviceID: @escaping (String, Bool) -> AudioDeviceID?,
     completion: @escaping (FlutterError?) -> Void
   ) {
     queue.async { [weak self] in
@@ -157,35 +112,12 @@ private final class PikoNativeMicTester {
 
       let engine = AVAudioEngine()
       let inputNode = engine.inputNode
-      let outputNode = engine.outputNode
-
-      if !inputId.isEmpty, var deviceID = resolveDeviceID(inputId, true), let inputUnit = inputNode.audioUnit {
-        AudioUnitSetProperty(
-          inputUnit,
-          kAudioOutputUnitProperty_CurrentDevice,
-          kAudioUnitScope_Global,
-          0,
-          &deviceID,
-          UInt32(MemoryLayout<AudioDeviceID>.size)
-        )
-      }
-      if !outputId.isEmpty, var deviceID = resolveDeviceID(outputId, false), let outputUnit = outputNode.audioUnit {
-        AudioUnitSetProperty(
-          outputUnit,
-          kAudioOutputUnitProperty_CurrentDevice,
-          kAudioUnitScope_Global,
-          0,
-          &deviceID,
-          UInt32(MemoryLayout<AudioDeviceID>.size)
-        )
-      }
-
       let format = inputNode.outputFormat(forBus: 0)
       guard format.sampleRate > 0 && format.channelCount > 0 else {
         DispatchQueue.main.async {
           completion(FlutterError(
             code: "device_unavailable",
-            message: "The selected microphone is unavailable or reports an invalid audio format.",
+            message: "The microphone is unavailable or reports an invalid audio format.",
             details: nil
           ))
         }
@@ -206,8 +138,6 @@ private final class PikoNativeMicTester {
       self.smoothedLevel = 0
       self.lastEmitTime = 0
       self.pendingBuffers = 0
-      self.activeInputId = inputId
-      self.activeOutputId = outputId
       self.engine = engine
       self.playerNode = player
       self.stateLock.unlock()
@@ -220,9 +150,7 @@ private final class PikoNativeMicTester {
         engine.prepare()
         try engine.start()
         player.play()
-        DispatchQueue.main.async {
-          completion(nil)
-        }
+        DispatchQueue.main.async { completion(nil) }
       } catch {
         self.stopLocked()
         DispatchQueue.main.async {
@@ -336,190 +264,21 @@ private final class PikoNativeMicTester {
   }
 }
 
+/// Minimal macOS bridge for capabilities not exposed in livekit_client / flutter_webrtc:
+/// capture-stage input gain, standalone local mic monitor, and desktop thumbnail conversion.
 private final class PikoVoiceAudioBridge {
   private let captureGain = PikoVoiceCaptureGain()
   private var gainAttached = false
-  private var testPlayer: AVAudioPlayer?
-  private let audioQueue = DispatchQueue(label: "dev.piko.voice-audio.devices", qos: .userInitiated)
-  private weak var channel: FlutterMethodChannel?
-  private var micTester: PikoNativeMicTester
+  private let workQueue = DispatchQueue(label: "dev.piko.voice-audio.work", qos: .userInitiated)
+  private let micTester: PikoNativeMicTester
   private var appIconCache: [pid_t: Data] = [:]
-  private var listenerBlocks: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
-  private var deviceNotifyWorkItem: DispatchWorkItem?
 
   init(channel: FlutterMethodChannel? = nil) {
-    self.channel = channel
     self.micTester = PikoNativeMicTester(channel: channel)
-    if channel != nil {
-      installCoreAudioListeners()
-    }
-  }
-
-  func attach(channel: FlutterMethodChannel) {
-    self.channel = channel
-    self.micTester.attach(channel: channel)
-    if listenerBlocks.isEmpty {
-      installCoreAudioListeners()
-    }
   }
 
   deinit {
-    removeCoreAudioListeners()
     micTester.stop()
-  }
-
-  private func installCoreAudioListeners() {
-    let systemObject = AudioObjectID(kAudioObjectSystemObject)
-    let selectors: [AudioObjectPropertySelector] = [
-      kAudioHardwarePropertyDevices,
-      kAudioHardwarePropertyDefaultInputDevice,
-      kAudioHardwarePropertyDefaultOutputDevice,
-    ]
-    for selector in selectors {
-      var address = AudioObjectPropertyAddress(
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain
-      )
-      let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-        self?.handleCoreAudioPropertyChange(selector: selector)
-      }
-      let status = AudioObjectAddPropertyListenerBlock(systemObject, &address, audioQueue, block)
-      if status == noErr {
-        listenerBlocks.append((address, block))
-      }
-    }
-  }
-
-  private func removeCoreAudioListeners() {
-    let systemObject = AudioObjectID(kAudioObjectSystemObject)
-    for (var address, block) in listenerBlocks {
-      AudioObjectRemovePropertyListenerBlock(systemObject, &address, audioQueue, block)
-    }
-    listenerBlocks.removeAll()
-  }
-
-  private func handleCoreAudioPropertyChange(selector: AudioObjectPropertySelector) {
-    if let config = micTester.currentConfig(),
-       (selector == kAudioHardwarePropertyDefaultInputDevice && config.inputId.isEmpty) ||
-         (selector == kAudioHardwarePropertyDefaultOutputDevice && config.outputId.isEmpty) {
-      micTester.start(
-        inputId: config.inputId,
-        outputId: config.outputId,
-        inputGain: config.inputGain,
-        outputGain: config.outputGain,
-        loopback: config.loopback,
-        resolveDeviceID: { [weak self] id, input in
-          self?.resolveCoreAudioDeviceID(matching: id, input: input)
-        },
-        completion: { _ in }
-      )
-    }
-    deviceNotifyWorkItem?.cancel()
-    let work = DispatchWorkItem { [weak self] in
-      self?.channel?.invokeMethod("onDevicesChanged", arguments: nil)
-    }
-    deviceNotifyWorkItem = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-  }
-
-  private func defaultCoreAudioDeviceName(input: Bool) -> String? {
-    var address = AudioObjectPropertyAddress(
-      mSelector: input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain
-    )
-    var deviceID = AudioDeviceID(kAudioObjectUnknown)
-    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-    guard AudioObjectGetPropertyData(
-      AudioObjectID(kAudioObjectSystemObject),
-      &address,
-      0,
-      nil,
-      &size,
-      &deviceID
-    ) == noErr, deviceID != kAudioObjectUnknown else {
-      return nil
-    }
-    return coreAudioDeviceStringProperty(deviceID: deviceID, selector: kAudioObjectPropertyName)
-  }
-
-  private func coreAudioDeviceStringProperty(
-    deviceID: AudioDeviceID,
-    selector: AudioObjectPropertySelector
-  ) -> String? {
-    var address = AudioObjectPropertyAddress(
-      mSelector: selector,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain
-    )
-    var value: Unmanaged<CFString>?
-    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-    guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &value) == noErr,
-          let unmanaged = value else {
-      return nil
-    }
-    let string = unmanaged.takeRetainedValue() as String
-    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? nil : trimmed
-  }
-
-  private func coreAudioDeviceHasStreams(deviceID: AudioDeviceID, input: Bool) -> Bool {
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioDevicePropertyStreams,
-      mScope: input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain
-    )
-    var size: UInt32 = 0
-    return AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr && size > 0
-  }
-
-  private func resolveCoreAudioDeviceID(matching id: String, input: Bool) -> AudioDeviceID? {
-    guard !id.isEmpty else { return nil }
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwarePropertyDevices,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain
-    )
-    var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(
-      AudioObjectID(kAudioObjectSystemObject),
-      &address,
-      0,
-      nil,
-      &size
-    ) == noErr, size > 0 else {
-      return nil
-    }
-    let count = Int(size) / MemoryLayout<AudioDeviceID>.size
-    var devices = [AudioDeviceID](repeating: AudioDeviceID(kAudioObjectUnknown), count: count)
-    guard AudioObjectGetPropertyData(
-      AudioObjectID(kAudioObjectSystemObject),
-      &address,
-      0,
-      nil,
-      &size,
-      &devices
-    ) == noErr else {
-      return nil
-    }
-    let candidates = devices.filter { coreAudioDeviceHasStreams(deviceID: $0, input: input) }
-    for deviceID in candidates {
-      if let uid = coreAudioDeviceStringProperty(deviceID: deviceID, selector: kAudioDevicePropertyDeviceUID),
-         uid == id {
-        return deviceID
-      }
-      if String(deviceID) == id {
-        return deviceID
-      }
-    }
-    for deviceID in candidates {
-      if let name = coreAudioDeviceStringProperty(deviceID: deviceID, selector: kAudioObjectPropertyName),
-         name == id {
-        return deviceID
-      }
-    }
-    return nil
   }
 
   private func convertThumbnailToJPEG(_ tiffData: Data, maxSize: NSSize = NSSize(width: 360, height: 202)) -> Data? {
@@ -682,42 +441,6 @@ private final class PikoVoiceAudioBridge {
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
-    case "ensureMicrophonePermission":
-      let status = AVCaptureDevice.authorizationStatus(for: .audio)
-      switch status {
-      case .authorized:
-        result(true)
-      case .notDetermined:
-        AVCaptureDevice.requestAccess(for: .audio) { granted in
-          DispatchQueue.main.async { result(granted) }
-        }
-      default:
-        result(false)
-      }
-    case "listDevices":
-      guard let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule else {
-        result(nil)
-        return
-      }
-      audioQueue.async { [weak self] in
-        guard let self = self else { return }
-        let microphones = deviceModule.inputDevices
-          .filter { !$0.isDefault && !$0.deviceId.isEmpty }
-          .map { ["id": $0.deviceId, "label": $0.name] }
-        let speakers = deviceModule.outputDevices
-          .filter { !$0.isDefault && !$0.deviceId.isEmpty }
-          .map { ["id": $0.deviceId, "label": $0.name] }
-        let defaultMic = self.defaultCoreAudioDeviceName(input: true)
-        let defaultSpeaker = self.defaultCoreAudioDeviceName(input: false)
-        DispatchQueue.main.async {
-          result([
-            "microphones": microphones,
-            "speakers": speakers,
-            "defaultMicrophone": defaultMic as Any,
-            "defaultSpeaker": defaultSpeaker as Any,
-          ])
-        }
-      }
     case "setInputGain":
       guard let gain = call.arguments as? Double, gain.isFinite, (0...2).contains(gain) else {
         result(FlutterError(code: "invalid_gain", message: "Expected microphone gain between 0 and 2.", details: nil))
@@ -733,96 +456,18 @@ private final class PikoVoiceAudioBridge {
         gainAttached = false
       }
       result(nil)
-    case "switchDevice":
-      guard let args = call.arguments as? [String: Any],
-            let input = args["input"] as? Bool,
-            let id = args["id"] as? String
-      else {
-        result(FlutterError(code: "device_unavailable", message: "The voice audio device is unavailable.", details: nil))
-        return
-      }
-      audioQueue.async { [weak self] in
-        guard let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule else {
-          DispatchQueue.main.async {
-            result(FlutterError(code: "device_unavailable", message: "The voice audio device is unavailable.", details: nil))
-          }
-          return
-        }
-        let switched: Bool
-        let current = input ? deviceModule.inputDevice : deviceModule.outputDevice
-        if id.isEmpty {
-          if current.isDefault {
-            switched = true
-          } else {
-            let target = RTCIODevice.defaultDevice(with: input ? .input : .output)
-            if input {
-              deviceModule.inputDevice = target
-            } else {
-              deviceModule.outputDevice = target
-            }
-            switched = true
-          }
-        } else {
-          let devices = input ? deviceModule.inputDevices : deviceModule.outputDevices
-          let device = devices.first { !$0.isDefault && $0.deviceId == id }
-            ?? devices.first { $0.deviceId == id }
-          if !current.isDefault && current.deviceId == id {
-            switched = true
-          } else if let target = device {
-            // Use the property setter on audioQueue (matching flutter_webrtc's
-            // selectAudioInput/selectAudioOutput) because trySet* returns false
-            // during AVAudioEngine route transitions on macOS.
-            if input {
-              deviceModule.inputDevice = target
-            } else {
-              deviceModule.outputDevice = target
-            }
-            switched = true
-          } else {
-            NSLog("[PikoVoice] switchDevice failed: %@ id=%@ not found among %lu devices", input ? "input" : "output", id, devices.count)
-            switched = false
-          }
-        }
-        if switched, let self = self, let config = self.micTester.currentConfig() {
-          self.micTester.start(
-            inputId: input ? id : config.inputId,
-            outputId: input ? config.outputId : id,
-            inputGain: config.inputGain,
-            outputGain: config.outputGain,
-            loopback: config.loopback,
-            resolveDeviceID: { [weak self] devId, isIn in
-              self?.resolveCoreAudioDeviceID(matching: devId, input: isIn)
-            },
-            completion: { _ in }
-          )
-        }
-        DispatchQueue.main.async {
-          if switched {
-            result(true)
-          } else {
-            result(FlutterError(code: "device_unavailable", message: "Could not switch audio devices.", details: nil))
-          }
-        }
-      }
     case "startMicTest":
       guard let args = call.arguments as? [String: Any] else {
         result(FlutterError(code: "invalid_arguments", message: "Expected microphone test settings.", details: nil))
         return
       }
-      let inputId = args["inputId"] as? String ?? ""
-      let outputId = args["outputId"] as? String ?? ""
       let inputGain = args["inputGain"] as? Double ?? 1.0
       let outputGain = args["outputGain"] as? Double ?? 1.0
       let loopback = args["loopback"] as? Bool ?? false
       micTester.start(
-        inputId: inputId,
-        outputId: outputId,
         inputGain: inputGain,
         outputGain: outputGain,
         loopback: loopback,
-        resolveDeviceID: { [weak self] id, input in
-          self?.resolveCoreAudioDeviceID(matching: id, input: input)
-        },
         completion: { error in
           if let error = error {
             result(error)
@@ -842,51 +487,17 @@ private final class PikoVoiceAudioBridge {
       micTester.update(inputGain: inputGain, outputGain: outputGain, loopback: loopback)
       result(nil)
     case "stopMicTest":
-      micTester.stop {
-        result(nil)
-      }
+      micTester.stop { result(nil) }
     case "enrichDesktopSources":
       guard let rawSources = call.arguments as? [[String: Any]] else {
         result([])
         return
       }
-      audioQueue.async { [weak self] in
+      workQueue.async { [weak self] in
         guard let self = self else { return }
         let enriched = self.enrichDesktopSources(rawSources)
-        DispatchQueue.main.async {
-          result(enriched)
-        }
+        DispatchQueue.main.async { result(enriched) }
       }
-    case "stopMicTestRecording":
-      guard let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule else {
-        result(nil)
-        return
-      }
-      audioQueue.async {
-        if deviceModule.isRecording { _ = deviceModule.stopRecording() }
-        DispatchQueue.main.async { result(nil) }
-      }
-    case "playTestSample":
-      guard let wav = call.arguments as? FlutterStandardTypedData else {
-        result(FlutterError(code: "invalid_sample", message: "Expected an audio sample.", details: nil))
-        return
-      }
-      do {
-        testPlayer?.stop()
-        let player = try AVAudioPlayer(data: wav.data)
-        testPlayer = player
-        if !player.play() {
-          result(FlutterError(code: "playback_failed", message: "Could not play the microphone sample.", details: nil))
-        } else {
-          result(nil)
-        }
-      } catch {
-        result(FlutterError(code: "playback_failed", message: "Could not open the microphone sample.", details: nil))
-      }
-    case "stopTestSample":
-      testPlayer?.stop()
-      testPlayer = nil
-      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
