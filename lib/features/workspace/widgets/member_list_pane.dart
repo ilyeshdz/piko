@@ -54,7 +54,6 @@ class _MemberListPaneState extends State<MemberListPane> {
   Map<String, YapinProfile>? _cachedProfiles;
   String? _cachedQuery;
   List<String>? _cachedRemoteHits;
-  bool _cachedIsLoading = false;
   List<_MemberListEntry> _cachedEntries = const <_MemberListEntry>[];
   int _cachedFilteredCount = 0;
   final Set<String> _profileRequests = <String>{};
@@ -162,11 +161,11 @@ class _MemberListPaneState extends State<MemberListPane> {
         identical(_cachedPresence, state.presenceByUser) &&
         identical(_cachedRoles, rolesList) &&
         identical(_cachedMemberRoles, memberRolesMap) &&
-        identical(_cachedNicknames, nicknames) &&
-        identical(_cachedProfiles, state.profiles) &&
+        (_query.isEmpty ||
+            (identical(_cachedNicknames, nicknames) &&
+                identical(_cachedProfiles, state.profiles))) &&
         _cachedQuery == _query &&
-        identical(_cachedRemoteHits, _remoteHitIds) &&
-        _cachedIsLoading == isLoading;
+        identical(_cachedRemoteHits, _remoteHitIds);
 
     if (!cacheValid) {
       final baseIds = <String>{...rawMemberIds, ..._remoteHitIds}.toList();
@@ -246,10 +245,6 @@ class _MemberListPaneState extends State<MemberListPane> {
           entries.add(
             _MemberRowEntry(
               uid: uid,
-              name:
-                  nicknames[uid] ??
-                  state.profiles[uid]?.effectiveName ??
-                  (isLoading ? 'Loading member…' : 'Member'),
               status: state.presenceByUser[uid],
               roleColor: roleColor,
             ),
@@ -261,14 +256,7 @@ class _MemberListPaneState extends State<MemberListPane> {
         entries.add(_MemberHeaderEntry('Online—${onlineNoRole.length}'));
         for (final uid in onlineNoRole) {
           entries.add(
-            _MemberRowEntry(
-              uid: uid,
-              name:
-                  nicknames[uid] ??
-                  state.profiles[uid]?.effectiveName ??
-                  (isLoading ? 'Loading member…' : 'Member'),
-              status: state.presenceByUser[uid],
-            ),
+            _MemberRowEntry(uid: uid, status: state.presenceByUser[uid]),
           );
         }
         entries.add(const _MemberSpacerEntry(12));
@@ -276,17 +264,7 @@ class _MemberListPaneState extends State<MemberListPane> {
       if (offline.isNotEmpty) {
         entries.add(_MemberHeaderEntry('Offline—${offline.length}'));
         for (final uid in offline) {
-          entries.add(
-            _MemberRowEntry(
-              uid: uid,
-              name:
-                  nicknames[uid] ??
-                  state.profiles[uid]?.effectiveName ??
-                  (isLoading ? 'Loading member…' : 'Member'),
-              status: 'off',
-              dimmed: true,
-            ),
-          );
+          entries.add(_MemberRowEntry(uid: uid, status: 'off', dimmed: true));
         }
       }
 
@@ -295,11 +273,10 @@ class _MemberListPaneState extends State<MemberListPane> {
       _cachedPresence = state.presenceByUser;
       _cachedRoles = rolesList;
       _cachedMemberRoles = memberRolesMap;
-      _cachedNicknames = nicknames;
-      _cachedProfiles = state.profiles;
+      _cachedNicknames = _query.isEmpty ? null : nicknames;
+      _cachedProfiles = _query.isEmpty ? null : state.profiles;
       _cachedQuery = _query;
       _cachedRemoteHits = _remoteHitIds;
-      _cachedIsLoading = isLoading;
       _cachedEntries = entries;
       _cachedFilteredCount = memberIds.length;
     }
@@ -394,14 +371,16 @@ class _MemberListPaneState extends State<MemberListPane> {
                       ),
                       _MemberRowEntry(
                         :final uid,
-                        :final name,
                         :final status,
                         :final roleColor,
                         :final dimmed,
                       ) =>
                         _buildMemberRow(
                           uid: uid,
-                          name: name,
+                          name:
+                              nicknames[uid] ??
+                              state.profiles[uid]?.effectiveName ??
+                              (isLoading ? 'Loading member…' : 'Member'),
                           status: status,
                           roleColor: roleColor,
                           dimmed: dimmed,
@@ -474,14 +453,12 @@ class _MemberSpacerEntry extends _MemberListEntry {
 class _MemberRowEntry extends _MemberListEntry {
   const _MemberRowEntry({
     required this.uid,
-    required this.name,
     required this.status,
     this.roleColor,
     this.dimmed = false,
   });
 
   final String uid;
-  final String name;
   final String? status;
   final Color? roleColor;
   final bool dimmed;

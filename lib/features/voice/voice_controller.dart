@@ -339,7 +339,10 @@ class VoiceController extends Notifier<VoiceState> {
         );
       }
       final call = state.call;
-      if (call == null) return;
+      // Message, presence and typing updates cannot change voice access.
+      if (call == null || previous?.visibilityInputs == next.visibilityInputs) {
+        return;
+      }
       final channel = _channelIn(next, call.channelId);
       if (channel == null || !_canJoin(next, channel)) {
         unawaited(

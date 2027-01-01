@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 
 import '../core/keyboard/keybind_registry.dart';
@@ -31,9 +32,11 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    unawaited(DesktopTrayRuntime.instance.initialize(
-      keepInTray: () => ref.read(settingsControllerProvider).minimizeToTray,
-    ));
+    unawaited(
+      DesktopTrayRuntime.instance.initialize(
+        keepInTray: () => ref.read(settingsControllerProvider).minimizeToTray,
+      ),
+    );
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_handleZoomKey);
   }
@@ -46,7 +49,13 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   }
 
   bool _handleZoomKey(KeyEvent event) {
-    if (!mounted) return false;
+    if (!mounted || event is! KeyDownEvent) return false;
+    final keyboard = HardwareKeyboard.instance;
+    if (defaultTargetPlatform == TargetPlatform.macOS
+        ? !keyboard.isMetaPressed
+        : !keyboard.isControlPressed) {
+      return false;
+    }
     final controller = ref.read(settingsControllerProvider.notifier);
     void change(int delta) => controller.setAppZoom(
       ref.read(settingsControllerProvider).appZoom + delta,
