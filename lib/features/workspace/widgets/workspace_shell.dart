@@ -282,9 +282,18 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     }
   }
 
+  Record? _badgeInputs;
+  Map<String, int> _badgeCounts = const {};
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(workspaceControllerProvider);
+    final badgeInputs = (state.visibilityInputs, state.mentionsByChannel);
+    if (_badgeInputs != badgeInputs) {
+      _badgeCounts = state.notificationCounts();
+      _badgeInputs = badgeInputs;
+    }
+    final badges = _badgeCounts;
     final controller = ref.read(workspaceControllerProvider.notifier);
     final openChannel = ref.read(workspaceChannelNavigationProvider);
     final settings = ref.watch(settingsControllerProvider);
@@ -759,8 +768,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                           mutedChannelIds: state.mutedChannelIds,
                           activeChannelId: state.activeChannelId,
                           unreadForServer: state.unreadCountForServer,
-                          notificationCountForServer:
-                              state.notificationCountForServer,
+                          notificationCountForServer: (id) => badges[id] ?? 0,
                           unreadForDms: state.unreadCountForDms,
                           favoriteCount: settings.favoriteChannelIds.length,
                           isDemo: state.isDemo,

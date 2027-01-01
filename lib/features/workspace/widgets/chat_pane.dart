@@ -1492,6 +1492,68 @@ class _ChatPaneState extends State<ChatPane> {
     _focusComposer();
   }
 
+  Record? _historyInputs;
+  List<(YapinMessage?, YapinChannel?)> _history = const [];
+  Map<String, List<YapinChannel>> _threadsByStarter = const {};
+  Set<String> _threadedMessageIds = const {};
+  Map<String, YapinMessage> _replyTargets = const {};
+
+  static DateTime entryTime((YapinMessage?, YapinChannel?) entry) =>
+      entry.$1?.createdAt ?? entry.$2!.threadCreatedAt!;
+
+  void _updateHistory(WorkspaceState state, YapinChannel? channel) {
+    final inputs = (
+      channel,
+      state.activeMessages,
+      state.messageSearchQuery,
+      state.messageSearchQuery.isEmpty ? null : state.profiles,
+      state.visibilityInputs,
+      state.participatedThreadIds,
+    );
+    if (_historyInputs == inputs) return;
+
+    final messages = state.filteredActiveMessages;
+    final threadsByStarter = <String, List<YapinChannel>>{};
+    final threadedMessageIds = <String>{};
+    final standaloneThreads = <YapinChannel>[];
+    if (channel?.kind == 'text') {
+      for (final thread in state.channels) {
+        if (!thread.isThread || thread.parentId != channel!.id) continue;
+        final starter = thread.starterMessageId;
+        if (starter != null && starter.isNotEmpty) {
+          threadedMessageIds.add(starter);
+        }
+        if (!state.shouldShowThread(thread)) continue;
+        if (starter != null && starter.isNotEmpty) {
+          threadsByStarter.putIfAbsent(starter, () => []).add(thread);
+        } else if (thread.threadCreatedAt != null &&
+            state.messageSearchQuery.trim().isEmpty) {
+          standaloneThreads.add(thread);
+        }
+      }
+    }
+    final history = <(YapinMessage?, YapinChannel?)>[
+      for (final message in messages) (message, null),
+      for (final thread in standaloneThreads) (null, thread),
+    ];
+    if (standaloneThreads.isNotEmpty) {
+      history.sort((a, b) {
+        final time = entryTime(a).compareTo(entryTime(b));
+        return time != 0
+            ? time
+            : (a.$1?.id ?? a.$2!.id).compareTo(b.$1?.id ?? b.$2!.id);
+      });
+    }
+
+    _historyInputs = inputs;
+    _history = history;
+    _threadsByStarter = threadsByStarter;
+    _threadedMessageIds = threadedMessageIds;
+    _replyTargets = state.activeMessages.any((row) => row.replyToId != null)
+        ? {for (final row in state.activeMessages) row.id: row}
+        : const {};
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
@@ -1529,42 +1591,11 @@ class _ChatPaneState extends State<ChatPane> {
       }
     }
     _composerController.mentionLabels = mentionLabels;
-    final allMessages = state.activeMessages;
-    final messages = state.filteredActiveMessages;
-    final threadsByStarter = <String, List<YapinChannel>>{};
-    final threadedMessageIds = <String>{};
-    final standaloneThreads = <YapinChannel>[];
-    if (channel?.kind == 'text') {
-      for (final thread in state.channels) {
-        if (!thread.isThread || thread.parentId != channel!.id) continue;
-        final starter = thread.starterMessageId;
-        if (starter != null && starter.isNotEmpty) {
-          threadedMessageIds.add(starter);
-        }
-        if (!state.shouldShowThread(thread)) continue;
-        if (starter != null && starter.isNotEmpty) {
-          threadsByStarter.putIfAbsent(starter, () => []).add(thread);
-        } else if (thread.threadCreatedAt != null &&
-            state.messageSearchQuery.trim().isEmpty) {
-          standaloneThreads.add(thread);
-        }
-      }
-    }
-    final history = <(YapinMessage?, YapinChannel?)>[
-      for (final message in messages) (message, null),
-      for (final thread in standaloneThreads) (null, thread),
-    ];
-    DateTime entryTime((YapinMessage?, YapinChannel?) entry) =>
-        entry.$1?.createdAt ?? entry.$2!.threadCreatedAt!;
-    if (standaloneThreads.isNotEmpty) {
-      history.sort((a, b) {
-        final time = entryTime(a).compareTo(entryTime(b));
-        return time != 0
-            ? time
-            : (a.$1?.id ?? a.$2!.id).compareTo(b.$1?.id ?? b.$2!.id);
-      });
-    }
-
+    _updateHistory(state, channel);
+    final history = _history;
+    final threadsByStarter = _threadsByStarter;
+    final threadedMessageIds = _threadedMessageIds;
+    final replyTargets = _replyTargets;
     final isLoading =
         channel != null && state.loadingChannels.contains(channel.id);
     final hasMore =
@@ -1738,13 +1769,8 @@ class _ChatPaneState extends State<ChatPane> {
                                     unreadBannerCount > 0 &&
                                     msgIndex == 0;
 
-                                final replyTarget = message.replyToId != null
-                                    ? allMessages
-                                          .where(
-                                            (m) => m.id == message.replyToId,
-                                          )
-                                          .firstOrNull
-                                    : null;
+                                final replyTarget =
+                                    replyTargets[message.replyToId];
                                 final isJumpTarget =
                                     message.id == _pendingJumpMessageId;
 

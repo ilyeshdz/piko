@@ -209,6 +209,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   Map<String, List<YapinChannelOverride>> channelOverridesFixture =
       const <String, List<YapinChannelOverride>>{};
   Set<String> lastTopics = <String>{};
+  Completer<void>? readBarrier;
   final List<String> markedRead = <String>[];
   final List<String> sentPresences = <String>[];
   final List<Map<String, dynamic>> reactionCalls = <Map<String, dynamic>>[];
@@ -491,6 +492,7 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
   @override
   Future<void> markRead(String channelId) async {
     markedRead.add(channelId);
+    await readBarrier?.future;
   }
 
   @override
@@ -1194,6 +1196,28 @@ void main() {
     expect(state.activeMessages, hasLength(123));
     expect(state.hasMoreByChannel['c1'], isFalse);
     expect(fakeRepo.messageCursors, hasLength(3));
+
+    fakeRepo.messageFixture = List.generate(
+      450,
+      (i) => YapinMessage(
+        id: 'older-$i',
+        channelId: 'c1',
+        authorId: 'u-2',
+        content: 'Old message',
+        createdAt: DateTime.utc(2025, 1, 1, 0, i),
+      ),
+    );
+    final controller = container.read(workspaceControllerProvider.notifier);
+    await controller.loadMessages('c1', older: true, limit: 450);
+    expect(
+      container.read(workspaceControllerProvider).activeMessages.first.id,
+      'older-0',
+    );
+    await controller.selectChannel('c2');
+    expect(
+      container.read(workspaceControllerProvider).messagesByChannel['c1'],
+      hasLength(120),
+    );
   });
 
   test(
@@ -1700,6 +1724,87 @@ void main() {
       expect(state.activeMessages.last.content, 'live hello');
       expect(state.reactionsByMessage['m-live-1']?.single.emoji, '❤️');
       expect(state.membersByServer['s1'], <String>['u-me']);
+    },
+  );
+
+  test(
+    'live traffic respects retention and coalesces in-flight reads',
+    () async {
+      final repo = _FakeWorkspaceRepo();
+      final container = ProviderContainer.test(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(repo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+      repo.markedRead.clear();
+      repo.readBarrier = Completer<void>();
+      void insert(String channel, int i) {
+        repo.eventCtrl.add(
+          RtMessageEvent(
+            operation: 'INSERT',
+            record: {
+              'id': '$channel-$i',
+              'channel_id': channel,
+              'author_id': channel == 'c1' ? 'u-2' : 'u-me',
+              'content': 'message $i',
+              'created_at': DateTime.utc(2027, 1, 1, 0, 0, i).toIso8601String(),
+            },
+          ),
+        );
+      }
+
+      for (var i = 0; i < 450; i++) {
+        insert('c1', i);
+      }
+      for (var i = 0; i < 140; i++) {
+        insert('c2', i);
+      }
+      await _pumpMicrotasks();
+      var snapshot = container.read(workspaceControllerProvider);
+      expect(snapshot.activeMessages, hasLength(400));
+      expect(snapshot.activeMessages.first.id, 'c1-50');
+      expect(snapshot.messagesByChannel['c2'], hasLength(120));
+      expect(snapshot.hasMoreByChannel['c2'], isTrue);
+      expect(repo.markedRead, ['c1']);
+      repo.readBarrier!.complete();
+      await _pumpMicrotasks();
+      expect(repo.markedRead, ['c1', 'c1']);
+      for (var i = 0; i < 40; i++) {
+        insert('other-$i', i);
+      }
+      await _pumpMicrotasks();
+      snapshot = container.read(workspaceControllerProvider);
+      expect(
+        snapshot.messagesByChannel,
+        hasLength(WorkspaceController.maxCachedChannels),
+      );
+      expect(snapshot.activeMessages.last.id, 'c1-449');
+      expect(snapshot.hasMoreByChannel.containsKey('c2'), isFalse);
+      const typing = RtTypingEvent(
+        channelId: 'c1',
+        userId: 'u-2',
+        username: 'Alex',
+      );
+      const presence = RtPresenceEvent(
+        full: false,
+        rows: [
+          {'uid': 'u-2', 'st': 'online'},
+        ],
+      );
+      repo.eventCtrl
+        ..add(typing)
+        ..add(presence);
+      await _pumpMicrotasks();
+      snapshot = container.read(workspaceControllerProvider);
+      repo.eventCtrl
+        ..add(typing)
+        ..add(presence);
+      await _pumpMicrotasks();
+      expect(container.read(workspaceControllerProvider), same(snapshot));
     },
   );
 

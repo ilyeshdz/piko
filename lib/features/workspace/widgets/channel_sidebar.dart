@@ -1759,8 +1759,22 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     );
   }
 
-  Widget _buildServerChannels(BuildContext context, String serverId) {
-    final colors = context.pikoColors;
+  Record? _treeInputs;
+  Map<String?, List<YapinChannel>> _roots = const {};
+  Map<String, List<YapinChannel>> _threads = const {};
+  List<ChannelCategory> _categories = const [];
+
+  void _updateChannelTree(String serverId) {
+    final state = widget.state;
+    final inputs = (
+      serverId,
+      state.visibilityInputs,
+      state.categories,
+      state.participatedThreadIds,
+      state.channelFilter,
+      widget.hideMutedChannels ? state.mutedChannelIds : null,
+    );
+    if (inputs == _treeInputs) return;
     final channels = widget.state.channelsForServer(serverId).where((c) {
       return !widget.hideMutedChannels ||
           !widget.state.mutedChannelIds.contains(c.id);
@@ -1786,7 +1800,8 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         !channel.isThread &&
         (matchingIds.contains(channel.id) ||
             (threads[channel.id]?.isNotEmpty ?? false)) &&
-        widget.state.canViewChannel(channel) &&
+        (matchingIds.contains(channel.id) ||
+            widget.state.canViewChannel(channel)) &&
         (!widget.hideMutedChannels ||
             !widget.state.mutedChannelIds.contains(channel.id));
     final roots =
@@ -1794,13 +1809,26 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
             .where((c) => c.serverId == serverId && isRoot(c))
             .toList()
           ..sort((a, b) => a.position.compareTo(b.position));
-    final uncategorized = roots.where((c) => c.categoryId == null).toList();
+    _roots = {};
+    for (final channel in roots) {
+      (_roots[channel.categoryId] ??= []).add(channel);
+    }
+    _categories = categories;
+    _threads = threads;
+    _treeInputs = inputs;
+  }
+
+  Widget _buildServerChannels(BuildContext context, String serverId) {
+    final colors = context.pikoColors;
+    _updateChannelTree(serverId);
+    final threads = _threads;
 
     final entries = <(ChannelCategory?, YapinChannel?, bool)>[
-      for (final ch in uncategorized) (null, ch, false),
+      for (final ch in _roots[null] ?? const <YapinChannel>[])
+        (null, ch, false),
     ];
-    for (final cat in categories) {
-      final catChannels = roots.where((c) => c.categoryId == cat.id).toList();
+    for (final cat in _categories) {
+      final catChannels = _roots[cat.id] ?? const <YapinChannel>[];
       final collapsed = _collapsedCategories.contains(cat.id);
       entries.add((cat, null, collapsed));
       if (!collapsed) {
@@ -1828,7 +1856,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
                 serverId,
                 entries,
                 widget.state.channelsForServer(serverId),
-                categories,
+                _categories,
                 oldIndex,
                 newIndex,
               )

@@ -216,8 +216,8 @@ class YapinRealtimeClient {
         final rows = <Map<String, dynamic>>[];
         if (rawRows is List) {
           for (final item in rawRows) {
-            if (item is Map) {
-              rows.add(Map<String, dynamic>.from(item));
+            if (item is Map<String, dynamic>) {
+              rows.add(item);
             } else if (item is List && item.length >= 2) {
               rows.add(<String, dynamic>{
                 'uid': item[0]?.toString() ?? '',
@@ -277,19 +277,19 @@ class YapinRealtimeClient {
   void _dispatchEventFrame(Map<String, dynamic> frame) {
     final eventName = frame['event'];
     final rawPayload = frame['payload'];
-    if (eventName is! String || rawPayload is! Map) {
+    if (eventName is! String || rawPayload is! Map<String, dynamic>) {
       _eventController.add(RtUnknownEvent(type: 'event', raw: frame));
       return;
     }
 
-    final payload = Map<String, dynamic>.from(rawPayload);
+    final payload = rawPayload;
     final topic = frame['topic'] is String ? frame['topic'] as String : null;
     final op = (payload['operation'] ?? payload['event_type'] ?? '').toString();
-    final record = payload['record'] is Map
-        ? Map<String, dynamic>.from(payload['record'] as Map)
+    final record = payload['record'] is Map<String, dynamic>
+        ? payload['record'] as Map<String, dynamic>
         : null;
-    final oldRecord = payload['old_record'] is Map
-        ? Map<String, dynamic>.from(payload['old_record'] as Map)
+    final oldRecord = payload['old_record'] is Map<String, dynamic>
+        ? payload['old_record'] as Map<String, dynamic>
         : null;
 
     switch (eventName) {
@@ -419,17 +419,17 @@ class YapinRealtimeClient {
     try {
       if (data is String) {
         final parsed = jsonDecode(data);
-        if (parsed is Map) return Map<String, dynamic>.from(parsed);
+        if (parsed is Map<String, dynamic>) return parsed;
         return null;
       }
       if (data is Uint8List) {
         final parsed = WireV2Decoder.decode(data);
-        if (parsed is Map) return Map<String, dynamic>.from(parsed);
+        if (parsed is Map<String, dynamic>) return parsed;
         return null;
       }
       if (data is List<int>) {
         final parsed = WireV2Decoder.decode(Uint8List.fromList(data));
-        if (parsed is Map) return Map<String, dynamic>.from(parsed);
+        if (parsed is Map<String, dynamic>) return parsed;
         return null;
       }
     } on FormatException {

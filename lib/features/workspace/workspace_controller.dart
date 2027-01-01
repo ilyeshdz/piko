@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart' show windowManager;
@@ -34,6 +35,7 @@ import '../../core/repositories/workspace_repository.dart';
 import '../auth/auth_controller.dart';
 import '../settings/settings_controller.dart';
 import 'widgets/rich_text_renderer.dart';
+import 'message_history.dart';
 import 'workspace_state.dart';
 
 final workspaceRepositoryProvider = Provider<WorkspaceRepository?>((ref) {
@@ -115,6 +117,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
   final Map<String, Timer> _serverMuteTimers = <String, Timer>{};
+  final Set<String> _reading = {};
+  final Set<String> _readAgain = {};
   final List<String> _recentChannelIds = <String>[];
   final List<String> _recentServerMemberLists = <String>[];
   final Set<String> _loadedHistoryChannels = <String>{};
@@ -173,6 +177,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
   void _cancelSubscriptions() {
     ++_generation;
+    _reading.clear();
+    _readAgain.clear();
     _eventSub?.cancel();
     _eventSub = null;
     _connSub?.cancel();
@@ -201,12 +207,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
 
       final cache = ref.read(pikoCacheStoreProvider);
-      final cachedProfiles = await cache.getCachedProfiles();
-      final cachedEmojis = await cache.getCachedEmojis();
-      if (gen != _generation) return;
-
-      final payload = await repo.bootstrap();
-      if (gen != _generation) return;
+      // Start the network request alongside independent disk reads.
+      final (payload, mergedProfiles, mergedEmojis) = await (
+        repo.bootstrap(),
+        cache.getCachedProfiles(),
+        cache.getCachedEmojis(),
+      ).wait;
+      if (!ref.mounted || gen != _generation) return;
       unawaited(cache.putProfiles(payload.profiles.values));
       if (payload.emojis.isNotEmpty) {
         unawaited(
@@ -214,14 +221,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         );
       }
 
-      final mergedProfiles = Map<String, YapinProfile>.from(cachedProfiles);
       for (final entry in payload.profiles.entries) {
         final existing = mergedProfiles[entry.key];
         mergedProfiles[entry.key] = existing != null
             ? existing.mergeWith(entry.value)
             : entry.value;
       }
-      final mergedEmojis = Map<String, YapinEmoji>.from(cachedEmojis);
       for (final emoji in payload.emojis) {
         mergedEmojis[emoji.id] = emoji;
       }
@@ -384,13 +389,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
       if (initialChannelId != null) {
         await loadMessages(initialChannelId);
+        if (!ref.mounted || gen != _generation) return;
       }
       if (initialServerId != null) {
         unawaited(_hydrateServerMembers(initialServerId, gen));
         unawaited(_loadServerCommands(initialServerId, gen));
       }
     } on Object catch (err) {
-      if (gen != _generation) return;
+      if (!ref.mounted || gen != _generation) return;
       state = state.copyWith(
         isBootstrapping: false,
         errorMessage: err.toString(),
@@ -3388,66 +3394,93 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     state = state.copyWith(profiles: next);
   }
 
-  void _touchAndPruneChannelCache(String activeChannelId) {
+  void _touchAndPruneChannelCache(String channelId, {int? requestedRows}) {
     _recentChannelIds
-      ..remove(activeChannelId)
-      ..add(activeChannelId);
+      ..remove(channelId)
+      ..add(channelId);
+    final next = _boundedHistory(state, requestedRows: requestedRows);
+    if (!identical(next, state)) state = next;
+  }
 
-    final nextMessages = Map<String, List<YapinMessage>>.from(
-      state.messagesByChannel,
+  /// Apply the same budget to live traffic and completed page requests.
+  /// Only explicit navigation promotes a channel over recently viewed ones.
+  WorkspaceState _boundedHistory(
+    WorkspaceState snapshot, {
+    int? requestedRows,
+  }) {
+    final active = snapshot.activeChannelId;
+    _recentChannelIds.removeWhere(
+      (id) => !snapshot.messagesByChannel.containsKey(id),
     );
-    var changed = false;
-
-    while (_recentChannelIds.length > maxCachedChannels) {
-      final oldest = _recentChannelIds.removeAt(0);
-      if (oldest != activeChannelId && nextMessages.remove(oldest) != null) {
-        _loadedHistoryChannels.remove(oldest);
-        changed = true;
-      }
-    }
-
-    // Trim long scrollbacks to keep RAM flat, including the active channel.
-    for (final entry in nextMessages.entries.toList()) {
-      final limit = entry.key == activeChannelId
-          ? maxMessagesPerActiveChannel
+    // Explicit scrollback can extend the active window. Live updates keep
+    // its size stable, and switching away restores the inactive budget.
+    final activeRows = requestedRows ?? state.activeMessages.length;
+    final activeLimit = activeRows > maxMessagesPerActiveChannel
+        ? activeRows
+        : maxMessagesPerActiveChannel;
+    final histories = snapshot.messagesByChannel;
+    Map<String, List<YapinMessage>>? changed;
+    Map<String, bool>? more;
+    final removed = <String>{};
+    for (final entry in histories.entries) {
+      final limit = entry.key == active
+          ? activeLimit
           : maxMessagesPerInactiveChannel;
-      if (entry.value.length > limit) {
-        nextMessages[entry.key] = entry.value.sublist(
-          entry.value.length - limit,
-        );
-        if (entry.key == activeChannelId) {
-          // Dropped older rows can be fetched again via "Load older".
-          state = state.copyWith(
-            hasMoreByChannel: Map<String, bool>.from(state.hasMoreByChannel)
-              ..[activeChannelId] = true,
-          );
+      if (entry.value.length <= limit) continue;
+      final rows = entry.value;
+      var drop = rows.length - limit;
+      // Preserve recoverable local sends, even if they temporarily exceed
+      // the budget. The cursor must still refer to a server message.
+      final kept = <YapinMessage>[];
+      for (final row in rows) {
+        if (drop > 0 && row.sendStatus == MessageSendStatus.sent) {
+          removed.add(row.id);
+          drop--;
+        } else {
+          kept.add(row);
         }
-        changed = true;
+      }
+      if (kept.length == rows.length) continue;
+      (changed ??= Map.of(histories))[entry.key] = kept;
+      (more ??= Map.of(snapshot.hasMoreByChannel))[entry.key] = true;
+    }
+    if (histories.length > maxCachedChannels) {
+      // Background-only channels have lower priority than visited histories.
+      final candidates = [
+        ...histories.keys.where((id) => !_recentChannelIds.contains(id)),
+        ..._recentChannelIds,
+      ];
+      for (final id in candidates) {
+        if ((changed ?? histories).length <= maxCachedChannels) break;
+        final rows = (changed ?? histories)[id];
+        if (id == active ||
+            rows == null ||
+            rows.any((m) => m.sendStatus != MessageSendStatus.sent)) {
+          continue;
+        }
+        removed.addAll(rows.map((m) => m.id));
+        (changed ??= Map.of(histories)).remove(id);
+        (more ??= Map.of(snapshot.hasMoreByChannel)).remove(id);
+        _recentChannelIds.remove(id);
+        _loadedHistoryChannels.remove(id);
       }
     }
-
-    if (!changed) return;
-
-    final aliveMessageIds = <String>{};
-    for (final list in nextMessages.values) {
-      for (final msg in list) {
-        aliveMessageIds.add(msg.id);
+    if (changed == null) return snapshot;
+    Map<String, T> prune<T>(Map<String, T> source) {
+      if (!removed.any(source.containsKey)) return source;
+      final next = Map.of(source);
+      for (final id in removed) {
+        next.remove(id);
       }
+      return next;
     }
-    final nextReactions = Map<String, List<YapinReaction>>.from(
-      state.reactionsByMessage,
-    )..removeWhere((mid, _) => !aliveMessageIds.contains(mid));
-    final nextPolls = Map<String, YapinPoll>.from(state.pollsByMessageId)
-      ..removeWhere((mid, _) => !aliveMessageIds.contains(mid));
-    final nextEphemeral = Map<String, List<YapinInteractionReply>>.from(
-      state.ephemeralRepliesByMessage,
-    )..removeWhere((mid, _) => !aliveMessageIds.contains(mid));
 
-    state = state.copyWith(
-      messagesByChannel: nextMessages,
-      reactionsByMessage: nextReactions,
-      pollsByMessageId: nextPolls,
-      ephemeralRepliesByMessage: nextEphemeral,
+    return snapshot.copyWith(
+      messagesByChannel: changed,
+      hasMoreByChannel: more,
+      reactionsByMessage: prune(snapshot.reactionsByMessage),
+      pollsByMessageId: prune(snapshot.pollsByMessageId),
+      ephemeralRepliesByMessage: prune(snapshot.ephemeralRepliesByMessage),
     );
   }
 
@@ -3463,8 +3496,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final gen = _generation;
     final existing =
         state.messagesByChannel[channelId] ?? const <YapinMessage>[];
-    final before = older && existing.isNotEmpty
-        ? existing.first.createdAt
+    final before = older
+        ? existing
+              .where((row) => row.sendStatus == MessageSendStatus.sent)
+              .firstOrNull
+              ?.createdAt
         : null;
 
     final loading = Set<String>.from(state.loadingChannels)..add(channelId);
@@ -3480,7 +3516,9 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
       _loadedHistoryChannels.add(channelId);
 
-      final profiles = Map<String, YapinProfile>.from(state.profiles);
+      final profiles = page.profiles.isEmpty
+          ? state.profiles
+          : Map.of(state.profiles);
       for (final p in page.profiles) {
         final prevProfile = profiles[p.id];
         profiles[p.id] = prevProfile != null ? prevProfile.mergeWith(p) : p;
@@ -3488,7 +3526,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
       final currentList =
           state.messagesByChannel[channelId] ?? const <YapinMessage>[];
-      final merged = _mergeMessages(currentList, page.messages);
+      final merged = mergeMessages(currentList, page.messages);
 
       final reactions = Map<String, List<YapinReaction>>.from(
         state.reactionsByMessage,
@@ -3529,7 +3567,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         loadingChannels: nextLoading,
       );
       _pruneProfilesIfNeeded();
-      _touchAndPruneChannelCache(state.activeChannelId ?? channelId);
+      if (state.activeChannelId == channelId) {
+        _touchAndPruneChannelCache(
+          channelId,
+          requestedRows: older ? merged.length : currentList.length,
+        );
+      } else {
+        state = _boundedHistory(state);
+      }
 
       final texts = <String>[
         for (final m in page.messages) ...<String>[
@@ -5050,13 +5095,31 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
       _clearTyping(msg.channelId, msg.authorId);
       if (msg.channelId == state.activeChannelId) {
-        unawaited(_repo?.markRead(msg.channelId).catchError((_) {}));
+        unawaited(_markLiveRead(msg.channelId));
       } else {
         final unread = Map<String, int>.from(state.unreadByChannel);
         unread[msg.channelId] = (unread[msg.channelId] ?? 0) + 1;
         state = state.copyWith(unreadByChannel: unread);
       }
     }
+  }
+
+  // The RPC marks everything through server time. Never issue a queued
+  // follow-up after the user has left the conversation.
+  Future<void> _markLiveRead(String channelId) async {
+    final repo = _repo;
+    if (repo == null) return;
+    if (!_reading.add(channelId)) {
+      _readAgain.add(channelId);
+      return;
+    }
+    final gen = _generation;
+    do {
+      await repo.markRead(channelId).catchError((_) {});
+      if (!ref.mounted || gen != _generation) return;
+    } while (_readAgain.remove(channelId) &&
+        state.activeChannelId == channelId);
+    _reading.remove(channelId);
   }
 
   Future<void> _notifyForMessage(YapinMessage message) async {
@@ -5105,9 +5168,24 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           data['super_reaction'] == true ||
           data['type'] == 'super';
       if (id.isNotEmpty) {
-        final next = <String, List<YapinReaction>>{};
-        for (final entry in state.reactionsByMessage.entries) {
-          next[entry.key] = entry.value.where((r) => r.id != id).toList();
+        final reactions = state.reactionsByMessage;
+        final key = msgId.isNotEmpty
+            ? msgId
+            : reactions.keys
+                  .where(
+                    (key) =>
+                        reactions[key]!.any((reaction) => reaction.id == id),
+                  )
+                  .firstOrNull;
+        final rows = reactions[key];
+        if (key == null || rows == null) return;
+        final index = rows.indexWhere((reaction) => reaction.id == id);
+        if (index < 0) return;
+        final next = Map.of(reactions);
+        if (rows.length == 1) {
+          next[key] = const <YapinReaction>[];
+        } else {
+          next[key] = List.of(rows)..removeAt(index);
         }
         state = state.copyWith(reactionsByMessage: next);
         return;
@@ -5132,6 +5210,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
     final reaction = YapinReaction.fromJson(event.record);
     if (reaction.messageId.isEmpty || reaction.emoji.isEmpty) return;
+    // Pages supply authoritative reactions for unloaded histories.
+    if (!state.reactionsByMessage.containsKey(reaction.messageId) &&
+        !state.messagesByChannel.values.any(
+          (rows) => rows.any((row) => row.id == reaction.messageId),
+        )) {
+      return;
+    }
     final current = List<YapinReaction>.from(
       state.reactionsByMessage[reaction.messageId] ?? const <YapinReaction>[],
     );
@@ -5163,6 +5248,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         event.username ??
         state.profiles[event.userId]?.effectiveName ??
         'Someone';
+    final timerKey = '${event.channelId}:${event.userId}';
+    _typingTimers[timerKey]?.cancel();
+    _typingTimers[timerKey] = Timer(const Duration(seconds: 6), () {
+      _clearTyping(event.channelId, event.userId);
+    });
+    if (state.typingByChannel[event.channelId]?[event.userId] == display) {
+      return;
+    }
     final byChannel = Map<String, Map<String, String>>.from(
       state.typingByChannel,
     );
@@ -5171,12 +5264,6 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     )..[event.userId] = display;
     byChannel[event.channelId] = users;
     state = state.copyWith(typingByChannel: byChannel);
-
-    final timerKey = '${event.channelId}:${event.userId}';
-    _typingTimers[timerKey]?.cancel();
-    _typingTimers[timerKey] = Timer(const Duration(seconds: 6), () {
-      _clearTyping(event.channelId, event.userId);
-    });
   }
 
   void _clearTyping(String channelId, String userId) {
@@ -5197,22 +5284,22 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   }
 
   void _handlePresenceEvent(RtPresenceEvent event) {
-    final next = event.full
-        ? <String, String>{}
-        : Map<String, String>.from(state.presenceByUser);
+    Map<String, String>? next = event.full ? {} : null;
     for (final row in event.rows) {
       final uid = (row['uid'] ?? row['user_id'] ?? '').toString();
       final status = (row['st'] ?? row['status'] ?? 'off').toString();
-      if (uid.isNotEmpty) {
-        next[uid] = status;
+      if (uid.isNotEmpty && (next ?? state.presenceByUser)[uid] != status) {
+        (next ??= Map.of(state.presenceByUser))[uid] = status;
       }
     }
+    if (next == null) return;
     if (event.full && !next.containsKey(state.currentUserId)) {
       final prevSelf = state.presenceByUser[state.currentUserId];
       if (prevSelf != null) {
         next[state.currentUserId] = prevSelf;
       }
     }
+    if (event.full && mapEquals(next, state.presenceByUser)) return;
     state = state.copyWith(presenceByUser: next);
   }
 
@@ -5228,15 +5315,17 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   void _upsertMessage(YapinMessage message) {
     final current =
         state.messagesByChannel[message.channelId] ?? const <YapinMessage>[];
-    final updated = _mergeMessages(current, <YapinMessage>[message]);
+    final updated = mergeMessages(current, <YapinMessage>[message]);
     final nextMap = Map<String, List<YapinMessage>>.from(
       state.messagesByChannel,
     )..[message.channelId] = updated;
-    state = state.copyWith(
-      messagesByChannel: nextMap,
-      participatedThreadIds: _isOwnThreadMessage(message)
-          ? {...state.participatedThreadIds, message.channelId}
-          : null,
+    state = _boundedHistory(
+      state.copyWith(
+        messagesByChannel: nextMap,
+        participatedThreadIds: _isOwnThreadMessage(message)
+            ? {...state.participatedThreadIds, message.channelId}
+            : null,
+      ),
     );
   }
 
@@ -5254,17 +5343,5 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       messagesByChannel: nextMap,
       reactionsByMessage: nextReactions,
     );
-  }
-
-  List<YapinMessage> _mergeMessages(
-    List<YapinMessage> existing,
-    List<YapinMessage> incoming,
-  ) {
-    final byId = <String, YapinMessage>{for (final m in existing) m.id: m};
-    for (final m in incoming) {
-      byId[m.id] = m;
-    }
-    return byId.values.toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
   }
 }

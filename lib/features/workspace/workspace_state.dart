@@ -285,9 +285,11 @@ class WorkspaceState {
 
   int unreadCountForServer(String serverId) {
     if (mutedServerIds.contains(serverId)) return 0;
+    if (unreadByChannel.isEmpty) return 0;
     var total = 0;
     for (final c in channels) {
       if (c.serverId == serverId &&
+          unreadByChannel.containsKey(c.id) &&
           !mutedChannelIds.contains(c.id) &&
           canViewChannel(c)) {
         total += unreadByChannel[c.id] ?? 0;
@@ -296,20 +298,36 @@ class WorkspaceState {
     return total;
   }
 
-  /// Yapin shows server rail notification badges for unread mentions/replies,
-  /// while ordinary unread messages remain visible in the channel list.
-  /// Mention totals come from the backend unread feed and include replies.
-  int notificationCountForServer(String serverId) {
-    var total = 0;
+  // Every input to canViewChannel. Snapshots share immutable collections
+  // across unrelated changes (messages, presence, typing and voice).
+  Record get visibilityInputs => (
+    currentUserId,
+    servers,
+    channels,
+    rolesByServer,
+    memberRolesByServer,
+    channelOverridesByServer,
+    featureFlagsByKey,
+  );
+
+  /// Count mentions and replies for the whole rail in one pass. Ordinary
+  /// unread messages and thread mentions don't contribute to these badges.
+  Map<String, int> notificationCounts() {
+    if (mentionsByChannel.isEmpty) return const {};
+    final totals = <String, int>{};
     for (final channel in channels) {
-      if (channel.serverId == serverId &&
-          !channel.isThread &&
-          canViewChannel(channel)) {
-        total += mentionsByChannel[channel.id] ?? 0;
+      final sid = channel.serverId;
+      if (sid == null || channel.isThread) continue;
+      final count = mentionsByChannel[channel.id] ?? 0;
+      if (count != 0 && canViewChannel(channel)) {
+        totals[sid] = (totals[sid] ?? 0) + count;
       }
     }
-    return total;
+    return totals;
   }
+
+  int notificationCountForServer(String serverId) =>
+      notificationCounts()[serverId] ?? 0;
 
   YapinServer? _serverById(String serverId) {
     for (final s in servers) {
