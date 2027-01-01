@@ -38,15 +38,12 @@ int main(int argc, char **argv) {
 
 class RusageHelper:
   def __init__(self):
-    self._tmpdir = None
-    self.binary = "/tmp/piko-rusage"
-    if not (os.path.exists(self.binary) and os.access(self.binary, os.X_OK)):
-      self._tmpdir = tempfile.TemporaryDirectory(prefix="piko_rusage_")
-      c_path = os.path.join(self._tmpdir.name, "rusage.c")
-      self.binary = os.path.join(self._tmpdir.name, "rusage")
-      with open(c_path, "w", encoding="utf-8") as fh:
-        fh.write(RUSAGE_C)
-      subprocess.run(["clang", "-O2", c_path, "-o", self.binary], check=True)
+    self._tmpdir = tempfile.TemporaryDirectory(prefix="piko_rusage_")
+    c_path = os.path.join(self._tmpdir.name, "rusage.c")
+    self.binary = os.path.join(self._tmpdir.name, "rusage")
+    with open(c_path, "w", encoding="utf-8") as fh:
+      fh.write(RUSAGE_C)
+    subprocess.run(["clang", "-O2", c_path, "-o", self.binary], check=True)
 
   def read(self, pids):
     if not pids:
