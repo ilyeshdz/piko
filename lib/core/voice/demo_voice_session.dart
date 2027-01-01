@@ -1,4 +1,5 @@
 import '../network/yapin_voice_api.dart';
+import 'voice_audio_preferences.dart';
 import 'voice_session.dart';
 
 class DemoVoiceSession implements VoiceSession {
@@ -15,6 +16,9 @@ class DemoVoiceSession implements VoiceSession {
     required String inputId,
     required String outputId,
   }) async {}
+
+  @override
+  Future<void> setAudioPreferences(VoiceAudioPreferences preferences) async {}
 
   @override
   Future<void> setMicrophone(bool enabled) async {}

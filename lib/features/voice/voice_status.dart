@@ -22,6 +22,14 @@ class VoiceStatusBar extends StatelessWidget {
     final connected = call.phase == VoicePhase.connected;
     final status = switch (call.phase) {
       VoicePhase.connecting => 'Connecting to voice',
+      VoicePhase.connected when call.pushToTalk && !call.effectiveMuted =>
+        'Transmitting',
+      VoicePhase.connected
+          when call.pushToTalk &&
+              !call.muted &&
+              !call.deafened &&
+              call.canSpeak =>
+        'Push-to-talk ready',
       VoicePhase.connected =>
         call.canSpeak ? 'Voice connected' : 'Listening only',
       VoicePhase.reconnecting => 'Reconnecting to voice',

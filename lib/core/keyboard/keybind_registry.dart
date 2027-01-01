@@ -8,6 +8,7 @@ class PikoKeybind {
     required this.category,
     required this.key,
     required this.action,
+    this.onRelease,
     this.primary = false,
     this.shift = false,
     this.alt = false,
@@ -19,6 +20,7 @@ class PikoKeybind {
   final bool shift;
   final bool alt;
   final VoidCallback action;
+  final VoidCallback? onRelease;
 }
 
 /// A small, composable shortcut dispatcher. Features register their bindings
@@ -29,11 +31,18 @@ class KeybindRegistry {
   final List<PikoKeybind> bindings;
 
   bool handle(KeyEvent event, {Set<KeybindCategory>? categories}) {
-    if (event is! KeyDownEvent) return false;
+    if (event is! KeyDownEvent && event is! KeyUpEvent) return false;
     final keyboard = HardwareKeyboard.instance;
     final isMac = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
     for (final binding in bindings) {
       if (categories != null && !categories.contains(binding.category)) {
+        continue;
+      }
+      if (event is KeyUpEvent) {
+        if (event.logicalKey == binding.key && binding.onRelease != null) {
+          binding.onRelease!();
+          return true;
+        }
         continue;
       }
       final primaryDown = isMac

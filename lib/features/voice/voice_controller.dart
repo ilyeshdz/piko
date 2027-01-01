@@ -24,6 +24,8 @@ class VoiceCall {
     this.phase = VoicePhase.connecting,
     this.canSpeak = false,
     this.busy = false,
+    this.pushToTalk = false,
+    this.talking = false,
   });
 
   final String serverId;
@@ -34,8 +36,11 @@ class VoiceCall {
   final VoicePhase phase;
   final bool canSpeak;
   final bool busy;
+  final bool pushToTalk;
+  final bool talking;
 
-  bool get effectiveMuted => muted || deafened || !canSpeak;
+  bool get effectiveMuted =>
+      muted || deafened || !canSpeak || (pushToTalk && !talking);
   bool get canChangeAudio => phase == VoicePhase.connected && !busy;
 
   VoiceCall copyWith({
@@ -44,6 +49,8 @@ class VoiceCall {
     VoicePhase? phase,
     bool? canSpeak,
     bool? busy,
+    bool? pushToTalk,
+    bool? talking,
   }) => VoiceCall(
     serverId: serverId,
     channelId: channelId,
@@ -53,6 +60,8 @@ class VoiceCall {
     phase: phase ?? this.phase,
     canSpeak: canSpeak ?? this.canSpeak,
     busy: busy ?? this.busy,
+    pushToTalk: pushToTalk ?? this.pushToTalk,
+    talking: talking ?? this.talking,
   );
 }
 
@@ -161,6 +170,8 @@ class VoiceController extends Notifier<VoiceState> {
   Timer? _retry;
   Timer? _presenceRetry;
   Future<void> _cleanup = Future.value();
+  Future<void> _preferenceUpdates = Future.value();
+  bool _talkHeld = false;
   int _generation = 0;
   int _retries = 0;
   Uri? _lastServer;
@@ -204,6 +215,29 @@ class VoiceController extends Notifier<VoiceState> {
           next.hasChannelPermission(channel, 'speak')) {
         _speakPermission(true);
       }
+    });
+    ref.listen(settingsControllerProvider.select((state) => state.voiceAudio), (
+      _,
+      audio,
+    ) {
+      final session = _session;
+      if (session != null) {
+        _preferenceUpdates = _preferenceUpdates.then((_) async {
+          if (!ref.mounted || _session != session) return;
+          try {
+            await session.setAudioPreferences(audio);
+          } on Object {
+            if (ref.mounted && _session == session) {
+              state = state.withCall(
+                state.call,
+                message: 'Could not apply the new audio settings.',
+              );
+            }
+          }
+        });
+      }
+      if (!audio.pushToTalk) _talkHeld = false;
+      _syncPushToTalk();
     });
     ref.onDispose(() {
       ++_generation;
@@ -268,6 +302,7 @@ class VoiceController extends Notifier<VoiceState> {
     _retry?.cancel();
     _clearPresence();
     _lastServer = null;
+    _talkHeld = false;
     _retries = 0;
     final settings = ref.read(settingsControllerProvider);
     state = state.withCall(
@@ -280,6 +315,7 @@ class VoiceController extends Notifier<VoiceState> {
         ),
         muted: settings.joinVoiceMuted || settings.micMuted,
         deafened: settings.deafened,
+        pushToTalk: settings.voiceAudio.pushToTalk,
       ),
     );
     await _closeSession();
@@ -304,6 +340,8 @@ class VoiceController extends Notifier<VoiceState> {
           _onMedia(session, event, generation);
         }
       });
+      await session.setAudioPreferences(settings.voiceAudio);
+      if (!_current(generation) || _session != session) return;
       await session.connect(
         ticket,
         deafened: call.deafened,
@@ -317,6 +355,7 @@ class VoiceController extends Notifier<VoiceState> {
         canSpeak: allowed,
         muted: allowed ? call.muted : true,
         phase: VoicePhase.connected,
+        pushToTalk: ref.read(settingsControllerProvider).voiceAudio.pushToTalk,
       );
       final startMicrophone = !active.effectiveMuted;
       _retries = 0;
@@ -328,7 +367,10 @@ class VoiceController extends Notifier<VoiceState> {
         message: state.message,
       );
       _publishPresence();
-      if (!startMicrophone) return;
+      if (!startMicrophone) {
+        _syncPushToTalk();
+        return;
+      }
 
       var started = false;
       try {
@@ -347,6 +389,7 @@ class VoiceController extends Notifier<VoiceState> {
             : 'Could not start your microphone. You can still listen.',
       );
       _publishPresence();
+      _syncPushToTalk();
     } on Object catch (error) {
       if (!_current(generation)) return;
       if (call.phase == VoicePhase.reconnecting &&
@@ -438,6 +481,31 @@ class VoiceController extends Notifier<VoiceState> {
     });
   }
 
+  void setTalking(bool held) {
+    final call = state.call;
+    if (call == null || !call.pushToTalk) return;
+    _talkHeld = held;
+    // A key-up can arrive while WebRTC is still bringing up the microphone.
+    if (!held && call.busy && !call.muted && !call.deafened) {
+      final session = _session;
+      if (session != null) {
+        unawaited(session.setMicrophone(false).catchError((Object _) {}));
+      }
+    }
+    _syncPushToTalk();
+  }
+
+  void _syncPushToTalk() {
+    final call = state.call;
+    if (call == null || !call.canChangeAudio) return;
+    final enabled = ref.read(settingsControllerProvider).voiceAudio.pushToTalk;
+    final talking = enabled && _talkHeld;
+    if (enabled == call.pushToTalk && talking == call.talking) return;
+    unawaited(
+      _changeAudio(call, call.copyWith(pushToTalk: enabled, talking: talking)),
+    );
+  }
+
   Future<void> toggleMicrophone() async {
     final call = state.call;
     if (call == null || !call.canChangeAudio || !call.canSpeak) return;
@@ -464,6 +532,8 @@ class VoiceController extends Notifier<VoiceState> {
         busy: true,
         muted: muting ? next.muted : previous.muted,
         deafened: previous.deafened || deafening,
+        pushToTalk: next.effectiveMuted ? next.pushToTalk : previous.pushToTalk,
+        talking: next.effectiveMuted ? next.talking : previous.talking,
       ),
     );
     try {
@@ -477,7 +547,8 @@ class VoiceController extends Notifier<VoiceState> {
       await Future.wait([?microphone, ?deafen]);
       if (!_current(generation) || _session != session) return;
       final current = state.call!;
-      if (!current.canSpeak && !next.effectiveMuted) {
+      final released = next.pushToTalk && !_talkHeld;
+      if ((!current.canSpeak || released) && !next.effectiveMuted) {
         await session.setMicrophone(false);
         if (!_current(generation) || _session != session) return;
       }
@@ -486,6 +557,8 @@ class VoiceController extends Notifier<VoiceState> {
           busy: false,
           muted: next.muted || !current.canSpeak,
           deafened: next.deafened,
+          pushToTalk: next.pushToTalk,
+          talking: next.talking && !released,
         ),
       );
     } on Object {
@@ -502,11 +575,14 @@ class VoiceController extends Notifier<VoiceState> {
           busy: false,
           muted: previous.muted,
           deafened: previous.deafened,
+          pushToTalk: previous.pushToTalk,
+          talking: previous.talking,
         ),
         message: 'Could not change your microphone or speaker state.',
       );
     }
     _publishPresence();
+    if (state.message == null) _syncPushToTalk();
   }
 
   Future<bool> selectDevice({required bool input, required String id}) async {
@@ -538,6 +614,7 @@ class VoiceController extends Notifier<VoiceState> {
     ++_generation;
     _retry?.cancel();
     _lastServer = null;
+    _talkHeld = false;
     _clearPresence();
     state = state.withCall(null, message: message);
     await _closeSession();

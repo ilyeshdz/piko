@@ -56,11 +56,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   StreamSubscription<void>? _openSettingsSub;
   bool _isQuickSwitcherOpen = false;
   bool _isSettingsOpen = false;
+  late final AppLifecycleListener _voiceFocus;
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+    _voiceFocus = AppLifecycleListener(onInactive: () {
+      if (mounted) ref.read(voiceControllerProvider.notifier).setTalking(false);
+    });
     _openSettingsSub = ref
         .read(windowBridgeProvider)
         .onOpenSettings
@@ -70,6 +74,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    _voiceFocus.dispose();
     _openSettingsSub?.cancel();
     _searchFocusNode.dispose();
     _voiceShortcutTrigger.dispose();
@@ -91,7 +96,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   }
 
   bool _handleKeyEvent(KeyEvent event) {
-    if (event is! KeyDownEvent || !mounted) return false;
+    if (!mounted || (event is! KeyDownEvent && event is! KeyUpEvent)) return false;
 
     final key = event.logicalKey;
     final keybindOverrides = ref
@@ -102,7 +107,19 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           keybindOverrides[id] ?? fallback.keyId,
         ) ??
         fallback;
+    final call = ref.read(voiceControllerProvider).call;
+    void talk(bool held) =>
+        ref.read(voiceControllerProvider.notifier).setTalking(held);
     final registry = KeybindRegistry(<PikoKeybind>[
+      if (call?.pushToTalk == true &&
+          (event is KeyUpEvent || (!_isSettingsOpen && !_isQuickSwitcherOpen)))
+        PikoKeybind(
+          category: KeybindCategory.voice,
+          key: keyFor('pushToTalk', LogicalKeyboardKey.backquote),
+          action: () => talk(true),
+          onRelease: () => talk(false),
+        ),
+
       PikoKeybind(
         category: KeybindCategory.navigation,
         key: keyFor('quickSwitcher', LogicalKeyboardKey.keyK),
@@ -146,6 +163,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         ),
     ]);
     if (registry.handle(event)) return true;
+    if (event is KeyUpEvent) return false;
     final primary = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
         ? HardwareKeyboard.instance.isMetaPressed
         : HardwareKeyboard.instance.isControlPressed;
@@ -867,6 +885,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                   state: state,
                   presenceStatus: settings.presenceStatus,
                   micMuted: voice?.effectiveMuted ?? settings.micMuted,
+                  micActionMuted: voice == null ? settings.micMuted : voice.muted || voice.deafened,
                   deafened: voice?.deafened ?? settings.deafened,
                   onTapProfile: openSelfCard,
                   onToggleMic: voice == null || (voice.canChangeAudio && voice.canSpeak)
@@ -1144,6 +1163,7 @@ class _SharedUserFooterBar extends StatefulWidget {
     required this.state,
     required this.presenceStatus,
     required this.micMuted,
+    required this.micActionMuted,
     required this.deafened,
     required this.onTapProfile,
     required this.onToggleMic,
@@ -1154,6 +1174,7 @@ class _SharedUserFooterBar extends StatefulWidget {
   final WorkspaceState state;
   final String presenceStatus;
   final bool micMuted;
+  final bool micActionMuted;
   final bool deafened;
   final VoidCallback onTapProfile;
   final VoidCallback? onToggleMic;
@@ -1269,7 +1290,7 @@ class _SharedUserFooterBarState extends State<_SharedUserFooterBar> {
             icon: widget.micMuted
                 ? LucideIcons.micOff
                 : LucideIcons.mic,
-            tooltip: widget.micMuted
+            tooltip: widget.micActionMuted
                 ? 'Unmute microphone'
                 : 'Mute microphone',
             shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'M'],

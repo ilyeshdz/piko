@@ -6,6 +6,9 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../network/yapin_http_client.dart';
 import '../network/yapin_voice_api.dart';
+import '../platform/voice_audio_bridge.dart';
+import 'voice_audio_preferences.dart';
+import 'voice_capture_options.dart';
 import 'voice_session.dart';
 import 'yapin_voice_keys.dart';
 
@@ -47,6 +50,10 @@ class LiveKitVoiceSession implements VoiceSession {
   bool _ready = false;
   String _inputId = '';
   Future<void>? _inputChange;
+  bool _microphoneRequested = false;
+  VoiceAudioPreferences _audioPreferences = const VoiceAudioPreferences();
+  final _appliedVolumes = <lk.RemoteAudioTrack, double>{};
+  Timer? _normalizationTick;
 
   @override
   Stream<VoiceMediaEvent> get events => _events.stream;
@@ -150,9 +157,26 @@ class LiveKitVoiceSession implements VoiceSession {
               !_deafened &&
               event.publication.encryptionType != lk.EncryptionType.kNone &&
               _hasPeerKey(event.participant);
+          unawaited(
+            _applyPlaybackVolume(
+              event.participant,
+              event.publication.source,
+              track,
+            ),
+          );
         }
       })
+      ..on<lk.TrackUnsubscribedEvent>((event) {
+        final track = event.track;
+        if (track is lk.RemoteAudioTrack) _appliedVolumes.remove(track);
+      })
       ..on<lk.ActiveSpeakersChangedEvent>((event) {
+        if (_audioPreferences.normalizeVoices) {
+          _normalizationTick ??= Timer(const Duration(milliseconds: 350), () {
+            _normalizationTick = null;
+            unawaited(_updatePlaybackVolumes());
+          });
+        }
         _emit(
           VoiceMediaEvent(
             speakers: {for (final p in event.speakers) p.identity},
@@ -443,7 +467,96 @@ class LiveKitVoiceSession implements VoiceSession {
   }
 
   @override
+  Future<void> setAudioPreferences(VoiceAudioPreferences preferences) async {
+    if (_closed) return;
+    final previous = _audioPreferences;
+    _audioPreferences = preferences;
+    if (previous.inputVolume != preferences.inputVolume) {
+      await VoiceAudioBridge.setInputGain(preferences.inputVolume / 100);
+    }
+    if (_closed) return;
+    if (previous.outputVolume != preferences.outputVolume ||
+        previous.normalizeVoices != preferences.normalizeVoices) {
+      await _updatePlaybackVolumes(smooth: false);
+    }
+    if (_closed) return;
+    final track = _room?.localParticipant
+        ?.getTrackPublicationBySource(lk.TrackSource.microphone)
+        ?.track;
+    if (track is! lk.LocalAudioTrack) return;
+    final options = voiceCaptureOptions(preferences, inputId: _inputId);
+    final processingChanged =
+        previous.useAutomaticGain != preferences.useAutomaticGain ||
+        previous.useEchoCancellation != preferences.useEchoCancellation ||
+        previous.useNoiseSuppression != preferences.useNoiseSuppression;
+    track.currentOptions = options;
+    if (processingChanged &&
+        (!track.muted || (previous.pushToTalk && track.isActive))) {
+      try {
+        // The SDK exposes this hook to update capture without a track restart.
+        // ignore: experimental_member_use
+        await track.setAudioProcessingOptions(options.processing);
+      } on Object {
+        _emit(
+          const VoiceMediaEvent(
+            message: 'Mute and unmute to apply the new microphone processing.',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _updatePlaybackVolumes({bool smooth = true}) async {
+    final room = _room;
+    if (_closed || room == null) return;
+    await Future.wait([
+      for (final peer in room.remoteParticipants.values)
+        for (final publication in peer.audioTrackPublications)
+          if (publication.track case final lk.RemoteAudioTrack track)
+            _applyPlaybackVolume(
+              peer,
+              publication.source,
+              track,
+              smooth: smooth,
+            ),
+    ]);
+  }
+
+  Future<void> _applyPlaybackVolume(
+    lk.RemoteParticipant peer,
+    lk.TrackSource source,
+    lk.RemoteAudioTrack track, {
+    bool smooth = false,
+  }) async {
+    if (_closed) return;
+    final base = _audioPreferences.outputVolume / 100;
+    final level = peer.audioLevel;
+    final previous = _appliedVolumes[track];
+    final normalize =
+        _audioPreferences.normalizeVoices &&
+        source == lk.TrackSource.microphone;
+    final boost = normalize && level >= 0.015
+        ? (0.12 / level).clamp(1.0, 2.0)
+        : 1.0;
+    final target = (base * boost).clamp(0.0, 2.0);
+    final next = smooth && normalize && previous != null && base > 0
+        ? (previous + (target - previous) * 0.4)
+        : target;
+    if (previous != null && (previous - next).abs() < 0.025 && next != 0) {
+      return;
+    }
+    if (previous == next) return;
+    _appliedVolumes[track] = next;
+    try {
+      await rtc.Helper.setVolume(next, track.mediaStreamTrack);
+    } on Object {
+      if (_appliedVolumes[track] == next) _appliedVolumes.remove(track);
+    }
+  }
+
+  @override
   Future<void> setMicrophone(bool enabled) async {
+    _microphoneRequested = enabled;
     final inputChange = _inputChange;
     if (enabled && inputChange != null) {
       // Opening the microphone must use the route that the device switch settled on.
@@ -459,12 +572,31 @@ class LiveKitVoiceSession implements VoiceSession {
               .enabled =
           false;
     }
-    await local.setMicrophoneEnabled(
-      enabled,
-      audioCaptureOptions: lk.AudioCaptureOptions(
-        deviceId: _inputId.isEmpty ? null : _inputId,
-      ),
-    );
+    final options = voiceCaptureOptions(_audioPreferences, inputId: _inputId);
+    if (enabled &&
+        _audioPreferences.pushToTalk &&
+        local.getTrackPublicationBySource(lk.TrackSource.microphone) == null) {
+      if (!_microphoneRequested) return;
+      final track = await lk.LocalAudioTrack.create(options);
+      if (_closed || !_microphoneRequested || !canSpeak) {
+        await track.dispose();
+        return;
+      }
+      try {
+        await local.publishAudioTrack(track);
+      } on Object {
+        await track.dispose();
+        rethrow;
+      }
+      if (!_microphoneRequested) {
+        track.mediaStreamTrack.enabled = false;
+        await local.setMicrophoneEnabled(false, audioCaptureOptions: options);
+        return;
+      }
+    } else {
+      if (enabled && !_microphoneRequested) return;
+      await local.setMicrophoneEnabled(enabled, audioCaptureOptions: options);
+    }
     if (enabled && !_closed && !local.isMicrophoneEnabled()) {
       throw const YapinApiException('The microphone did not start.');
     }
@@ -513,7 +645,8 @@ class LiveKitVoiceSession implements VoiceSession {
       throw const YapinApiException('That audio device is unavailable.');
     }
     if (input) {
-      final change = room.setAudioInputDevice(device).then((_) {
+      final selected = device;
+      final change = _routeDevice(room, selected, input: true).then((_) {
         if (_closed) return;
         _inputId = id;
         final track = room.localParticipant
@@ -523,7 +656,7 @@ class LiveKitVoiceSession implements VoiceSession {
           // The desktop audio device changed without replacing this track.
           // Keep the new route when the SDK restarts capture after unmute.
           track.currentOptions = track.currentOptions.copyWith(
-            deviceId: device!.deviceId,
+            deviceId: selected.deviceId,
           );
         }
       });
@@ -534,7 +667,30 @@ class LiveKitVoiceSession implements VoiceSession {
         if (identical(_inputChange, change)) _inputChange = null;
       }
     } else {
-      await room.setAudioOutputDevice(device);
+      await _routeDevice(room, device, input: false);
+    }
+  }
+
+  Future<void> _routeDevice(
+    lk.Room room,
+    lk.MediaDevice device, {
+    required bool input,
+  }) async {
+    if (await VoiceAudioBridge.switchDevice(
+      input: input,
+      id: device.deviceId,
+    )) {
+      if (input) {
+        lk.Hardware.instance.selectedAudioInput = device;
+      } else {
+        lk.Hardware.instance.selectedAudioOutput = device;
+      }
+    } else if (!_closed) {
+      if (input) {
+        await room.setAudioInputDevice(device);
+      } else {
+        await room.setAudioOutputDevice(device);
+      }
     }
   }
 
@@ -544,6 +700,8 @@ class LiveKitVoiceSession implements VoiceSession {
     _closed = true;
     _rotateTimer?.cancel();
     _activateTimer?.cancel();
+    _normalizationTick?.cancel();
+    _appliedVolumes.clear();
     try {
       await _listener?.dispose();
       await _room?.disconnect();
@@ -552,7 +710,13 @@ class LiveKitVoiceSession implements VoiceSession {
         await _room?.dispose();
       } finally {
         await _keyProvider?.keyProvider.dispose();
-        await _events.close();
+        try {
+          if (_audioPreferences.inputVolume != 100) {
+            await VoiceAudioBridge.setInputGain(1);
+          }
+        } finally {
+          await _events.close();
+        }
       }
     }
   }

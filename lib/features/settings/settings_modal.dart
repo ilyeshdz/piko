@@ -2410,6 +2410,14 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
             alt: false,
           ),
           (
+            id: 'pushToTalk',
+            label: 'Hold to talk',
+            category: 'Voice',
+            fallback: LogicalKeyboardKey.backquote,
+            shift: false,
+            alt: false,
+          ),
+          (
             id: 'voiceRecording',
             label: 'Toggle voice recording',
             category: 'Voice',
@@ -2559,7 +2567,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
                                 : Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: <Widget>[
-                                      PikoKeycap(primary),
+                                      if (bind.id != 'pushToTalk') PikoKeycap(primary),
                                       if (bind.shift) ...<Widget>[
                                         const SizedBox(width: 3),
                                         const PikoKeycap('⇧'),

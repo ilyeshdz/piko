@@ -1,4 +1,5 @@
 import '../network/yapin_voice_api.dart';
+import 'voice_audio_preferences.dart';
 
 enum VoiceMediaStatus { reconnecting, connected, disconnected }
 
@@ -34,6 +35,7 @@ abstract interface class VoiceSession {
     required String inputId,
     required String outputId,
   });
+  Future<void> setAudioPreferences(VoiceAudioPreferences preferences);
   Future<void> setMicrophone(bool enabled);
   Future<void> setDeafened(bool deafened);
   Future<void> setDevice({required bool input, required String id});

@@ -9,9 +9,11 @@ import 'package:piko/core/models/server.dart';
 import 'package:piko/core/network/yapin_voice_api.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
+import 'package:piko/core/voice/voice_audio_preferences.dart';
 import 'package:piko/core/voice/voice_session.dart';
 import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/features/voice/voice_controller.dart';
+import 'package:piko/features/voice/voice_settings.dart';
 import 'package:piko/features/workspace/widgets/workspace_shell.dart';
 import 'package:piko/features/workspace/workspace_controller.dart';
 import 'package:piko/features/workspace/workspace_state.dart';
@@ -69,6 +71,7 @@ class _Repository extends DemoWorkspaceRepository {
 class _Session implements VoiceSession {
   final stream = StreamController<VoiceMediaEvent>.broadcast();
   final actions = <Object>[];
+  final appliedAudio = <VoiceAudioPreferences>[];
   bool failMicrophone = false;
   Completer<void>? microphoneChange;
   Completer<void>? deviceChange;
@@ -86,6 +89,10 @@ class _Session implements VoiceSession {
   }) async {
     actions.add(('connect', deafened, inputId, outputId));
   }
+
+  @override
+  Future<void> setAudioPreferences(VoiceAudioPreferences preferences) async =>
+      appliedAudio.add(preferences);
 
   @override
   Future<void> setMicrophone(bool enabled) async {
@@ -262,6 +269,83 @@ void main() {
     expect(state.call, same(call));
     expect(state.speakers, {'peer'});
   });
+
+  test(
+    'push-to-talk starts muted and releases even while capture is starting',
+    () async {
+      final repo = _Repository();
+      final container = _container(repo);
+      final settings = container.read(settingsControllerProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      settings.setVoiceAudio(const VoiceAudioPreferences(pushToTalk: true));
+      final controller = container.read(voiceControllerProvider.notifier);
+      await controller.join(_channel);
+      expect(repo.session.actions, [('connect', false, '', '')]);
+      expect(
+        container.read(voiceControllerProvider).call?.effectiveMuted,
+        isTrue,
+      );
+
+      repo.session.microphoneChange = Completer<void>();
+      controller.setTalking(true);
+      expect(repo.session.actions.last, ('mic', true));
+      controller.setTalking(false);
+      expect(repo.session.actions.last, ('mic', false));
+      repo.session.microphoneChange!.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        container.read(voiceControllerProvider).call?.effectiveMuted,
+        isTrue,
+      );
+      expect(repo.reports.last, ('lounge', true, false));
+      await controller.leave();
+    },
+  );
+
+  testWidgets(
+    'voice settings apply new volume and processing options to an active session',
+    (tester) async {
+      final repo = _Repository();
+      final container = _container(repo);
+      final controller = container.read(voiceControllerProvider.notifier);
+      unawaited(controller.join(_channel));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.oled),
+            home: const Scaffold(
+              body: SingleChildScrollView(child: VoiceSettingsPane()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final volume = tester.widget<PikoSlider>(
+        find.byWidgetPredicate(
+          (widget) => widget is PikoSlider && widget.label == 'Output volume',
+        ),
+      );
+      volume.onChanged!(140);
+      await tester.pump();
+      expect(repo.session.appliedAudio.last.outputVolume, 140);
+
+      final processing = find.byType(PikoDropdown<VoiceProcessing>);
+      await tester.ensureVisible(processing);
+      await tester.pumpAndSettle();
+      await tester.tap(processing);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Direct input').last);
+      await tester.pumpAndSettle();
+      final audio = repo.session.appliedAudio.last;
+      expect(audio.processing, VoiceProcessing.direct);
+      expect(audio.useEchoCancellation, isFalse);
+      expect(audio.useNoiseSuppression, isFalse);
+      expect(audio.useAutomaticGain, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('clicking the workspace voice channel joins and disconnects', (
     tester,

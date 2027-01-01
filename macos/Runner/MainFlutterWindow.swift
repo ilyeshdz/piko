@@ -3,6 +3,118 @@ import Cocoa
 import FlutterMacOS
 import UniformTypeIdentifiers
 import WebKit
+import WebRTC
+import flutter_webrtc
+
+private final class PikoVoiceCaptureGain: NSObject, ExternalAudioProcessingDelegate {
+  private let lock = NSLock()
+  private var gain: Float = 1
+
+  func update(_ value: Float) {
+    lock.lock()
+    gain = value
+    lock.unlock()
+  }
+
+  func audioProcessingInitialize(withSampleRate sampleRateHz: Int, channels: Int) {}
+  func audioProcessingRelease() {}
+
+  func audioProcessingProcess(_ audioBuffer: RTCAudioBuffer) {
+    lock.lock()
+    let multiplier = gain
+    lock.unlock()
+    guard multiplier != 1 else { return }
+    for channel in 0..<audioBuffer.channels {
+      let samples = audioBuffer.rawBuffer(forChannel: channel)
+      for frame in 0..<audioBuffer.frames {
+        samples[frame] = min(32767, max(-32768, samples[frame] * multiplier))
+      }
+    }
+  }
+}
+
+private final class PikoVoiceAudioBridge {
+  private let captureGain = PikoVoiceCaptureGain()
+  private var gainAttached = false
+  private var testPlayer: AVAudioPlayer?
+  private let audioQueue = DispatchQueue(label: "dev.piko.voice-audio.devices", qos: .userInitiated)
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "setInputGain":
+      guard let gain = call.arguments as? Double, gain.isFinite, (0...2).contains(gain) else {
+        result(FlutterError(code: "invalid_gain", message: "Expected microphone gain between 0 and 2.", details: nil))
+        return
+      }
+      captureGain.update(Float(gain))
+      let mixer = AudioManager.sharedInstance().capturePostProcessingAdapter
+      if gain != 1 && !gainAttached {
+        mixer.addProcessing(captureGain)
+        gainAttached = true
+      } else if gain == 1 && gainAttached {
+        mixer.removeProcessing(captureGain)
+        gainAttached = false
+      }
+      result(nil)
+    case "switchDevice":
+      guard let args = call.arguments as? [String: Any],
+            let input = args["input"] as? Bool,
+            let id = args["id"] as? String,
+            let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule
+      else {
+        result(FlutterError(code: "device_unavailable", message: "The voice audio device is unavailable.", details: nil))
+        return
+      }
+      audioQueue.async {
+        let devices = input ? deviceModule.inputDevices : deviceModule.outputDevices
+        let device = devices.first { $0.deviceId == id }
+        let current = input ? deviceModule.inputDevice : deviceModule.outputDevice
+        let switched = current.deviceId == id || (device.map {
+          input ? deviceModule.trySetInputDevice($0) : deviceModule.trySetOutputDevice($0)
+        } ?? false)
+        DispatchQueue.main.async {
+          if switched {
+            result(true)
+          } else {
+            result(FlutterError(code: "device_unavailable", message: "Could not switch audio devices.", details: nil))
+          }
+        }
+      }
+    case "stopMicTestRecording":
+      guard let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule else {
+        result(nil)
+        return
+      }
+      audioQueue.async {
+        if deviceModule.isRecording { _ = deviceModule.stopRecording() }
+        DispatchQueue.main.async { result(nil) }
+      }
+    case "playTestSample":
+      guard let wav = call.arguments as? FlutterStandardTypedData else {
+        result(FlutterError(code: "invalid_sample", message: "Expected an audio sample.", details: nil))
+        return
+      }
+      do {
+        testPlayer?.stop()
+        let player = try AVAudioPlayer(data: wav.data)
+        testPlayer = player
+        if !player.play() {
+          result(FlutterError(code: "playback_failed", message: "Could not play the microphone sample.", details: nil))
+        } else {
+          result(nil)
+        }
+      } catch {
+        result(FlutterError(code: "playback_failed", message: "Could not open the microphone sample.", details: nil))
+      }
+    case "stopTestSample":
+      testPlayer?.stop()
+      testPlayer = nil
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+}
 
 class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var browserBridge: PikoNativeBrowserBridge?
@@ -10,6 +122,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var mediaBridge: PikoNativeMediaBridge?
   private var windowChannel: FlutterMethodChannel?
   private var mediaChannel: FlutterMethodChannel?
+  private var voiceAudioChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -35,6 +148,11 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     let messenger = flutterViewController.engine.binaryMessenger
+
+    let voiceAudio = PikoVoiceAudioBridge()
+    let voiceChannel = FlutterMethodChannel(name: "dev.piko/voice-audio", binaryMessenger: messenger)
+    voiceChannel.setMethodCallHandler(voiceAudio.handle)
+    self.voiceAudioChannel = voiceChannel
 
     let winChannel = FlutterMethodChannel(
       name: "dev.piko/window",

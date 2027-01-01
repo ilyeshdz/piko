@@ -8,7 +8,7 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 
 ### Added
 
-- Join encrypted server voice channels with microphone and speaker selection, mute and deafen controls, speaking indicators, and automatic reconnection.
+- Join encrypted server voice channels with mute, deafen, speaking indicators, and automatic reconnection. Voice & Audio includes device selection, volume, microphone processing, push-to-talk, and a local microphone test on macOS.
 - Configure server notifications by message level, suppress @everyone and role mentions, and mute a server for a chosen duration from its menu.
 - Windows and Linux now use Piko's integrated titlebar by default, with window dragging, double-click to maximize or restore, and minimize, maximize, and close controls.
 - Settings → Appearance → Window can switch to the native titlebar immediately on Windows, Linux, and macOS. Piko remembers your choice.
