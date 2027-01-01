@@ -23,6 +23,7 @@ import '../auth/auth_controller.dart';
 import '../updates/update_controller.dart';
 import '../workspace/widgets/message_formatters.dart';
 import '../workspace/widgets/composer_media_picker.dart';
+import '../workspace/widgets/server_member_profile_dialog.dart';
 import '../workspace/workspace_controller.dart';
 import 'settings_controller.dart';
 import 'privacy_settings_controller.dart';

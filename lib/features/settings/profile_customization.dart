@@ -170,6 +170,49 @@ extension _ProfileCustomization on _SettingsModalState {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            PikoSettingsSection(
+              title: 'Profile type',
+              child: PikoDropdown<String>(
+                value: '__global_profile__',
+                items: <String>[
+                  '__global_profile__',
+                  ...ref
+                      .read(workspaceControllerProvider)
+                      .servers
+                      .map((s) => s.id),
+                ],
+                labelBuilder: (id) {
+                  if (id == '__global_profile__') return 'Global profile';
+                  return ref
+                          .read(workspaceControllerProvider)
+                          .servers
+                          .where((server) => server.id == id)
+                          .map((server) => server.name)
+                          .firstOrNull ??
+                      'Server';
+                },
+                onChanged: (id) {
+                  if (id == '__global_profile__') return;
+                  final server = ref
+                      .read(workspaceControllerProvider)
+                      .servers
+                      .where((server) => server.id == id)
+                      .firstOrNull;
+                  if (server != null) {
+                    ServerMemberProfileDialog.show(context, server);
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Your global profile is visible everywhere unless you set a profile for a specific community.',
+              style: TextStyle(
+                color: context.pikoColors.textSecondary,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 20),
             if (_saveError != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
