@@ -1805,6 +1805,46 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'PikoInput pauses TextField TickerMode when inactive while keeping focus',
+    (tester) async {
+      final focusNode = FocusNode();
+      addTearDown(() {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        focusNode.dispose();
+      });
+      await tester.pumpWidget(
+        _wrap(PikoInput(focusNode: focusNode, hintText: 'Message')),
+      );
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      TickerMode tickerModeForField() => tester.widget<TickerMode>(
+        find
+            .ancestor(
+              of: find.byType(TextField),
+              matching: find.byType(TickerMode),
+            )
+            .first,
+      );
+
+      expect(tickerModeForField().enabled, isTrue);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+      expect(tickerModeForField().enabled, isFalse);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+      expect(tickerModeForField().enabled, isTrue);
+    },
+  );
 }
 
 void _ignoreEmoji(String? _) {}

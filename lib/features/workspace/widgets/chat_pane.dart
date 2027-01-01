@@ -273,6 +273,8 @@ class _ChatPaneState extends State<ChatPane> {
   void _focusComposer() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || widget.state.activeChannel?.isTextLike != true) return;
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
       _composerFocus.requestFocus();
     });
   }
@@ -1492,6 +1494,12 @@ class _ChatPaneState extends State<ChatPane> {
     _focusComposer();
   }
 
+  static final RegExp _typedMentionTokens = RegExp(
+    r'<@!?([0-9a-fA-F-]{36})>|<#([0-9a-fA-F-]{36})>|<@&([0-9a-fA-F-]{36})>',
+  );
+
+  Record? _threadCacheInputs;
+  List<YapinChannel> _standaloneThreads = const [];
   Record? _historyInputs;
   List<(YapinMessage?, YapinChannel?)> _history = const [];
   Map<String, List<YapinChannel>> _threadsByStarter = const {};
@@ -1502,36 +1510,50 @@ class _ChatPaneState extends State<ChatPane> {
       entry.$1?.createdAt ?? entry.$2!.threadCreatedAt!;
 
   void _updateHistory(WorkspaceState state, YapinChannel? channel) {
-    final inputs = (
-      channel,
-      state.activeMessages,
-      state.messageSearchQuery,
-      state.messageSearchQuery.isEmpty ? null : state.profiles,
+    final searchEmpty = state.messageSearchQuery.trim().isEmpty;
+    final threadInputs = (
+      channel?.id,
+      channel?.kind,
       state.visibilityInputs,
       state.participatedThreadIds,
+      searchEmpty,
+    );
+    if (_threadCacheInputs != threadInputs) {
+      final threadsByStarter = <String, List<YapinChannel>>{};
+      final threadedMessageIds = <String>{};
+      final standaloneThreads = <YapinChannel>[];
+      if (channel?.kind == 'text') {
+        for (final thread in state.channels) {
+          if (!thread.isThread || thread.parentId != channel!.id) continue;
+          final starter = thread.starterMessageId;
+          if (starter != null && starter.isNotEmpty) {
+            threadedMessageIds.add(starter);
+          }
+          if (!state.shouldShowThread(thread)) continue;
+          if (starter != null && starter.isNotEmpty) {
+            threadsByStarter.putIfAbsent(starter, () => []).add(thread);
+          } else if (thread.threadCreatedAt != null && searchEmpty) {
+            standaloneThreads.add(thread);
+          }
+        }
+      }
+      _threadCacheInputs = threadInputs;
+      _threadsByStarter = threadsByStarter;
+      _threadedMessageIds = threadedMessageIds;
+      _standaloneThreads = standaloneThreads;
+    }
+
+    final inputs = (
+      channel?.id,
+      state.activeMessages,
+      state.messageSearchQuery,
+      searchEmpty ? null : state.profiles,
+      _threadCacheInputs,
     );
     if (_historyInputs == inputs) return;
 
     final messages = state.filteredActiveMessages;
-    final threadsByStarter = <String, List<YapinChannel>>{};
-    final threadedMessageIds = <String>{};
-    final standaloneThreads = <YapinChannel>[];
-    if (channel?.kind == 'text') {
-      for (final thread in state.channels) {
-        if (!thread.isThread || thread.parentId != channel!.id) continue;
-        final starter = thread.starterMessageId;
-        if (starter != null && starter.isNotEmpty) {
-          threadedMessageIds.add(starter);
-        }
-        if (!state.shouldShowThread(thread)) continue;
-        if (starter != null && starter.isNotEmpty) {
-          threadsByStarter.putIfAbsent(starter, () => []).add(thread);
-        } else if (thread.threadCreatedAt != null &&
-            state.messageSearchQuery.trim().isEmpty) {
-          standaloneThreads.add(thread);
-        }
-      }
-    }
+    final standaloneThreads = _standaloneThreads;
     final history = <(YapinMessage?, YapinChannel?)>[
       for (final message in messages) (message, null),
       for (final thread in standaloneThreads) (null, thread),
@@ -1545,13 +1567,18 @@ class _ChatPaneState extends State<ChatPane> {
       });
     }
 
+    final neededReplyIds = <String>{
+      for (final row in state.activeMessages)
+        if (row.replyToId != null) row.replyToId!,
+    };
     _historyInputs = inputs;
     _history = history;
-    _threadsByStarter = threadsByStarter;
-    _threadedMessageIds = threadedMessageIds;
-    _replyTargets = state.activeMessages.any((row) => row.replyToId != null)
-        ? {for (final row in state.activeMessages) row.id: row}
-        : const {};
+    _replyTargets = neededReplyIds.isEmpty
+        ? const {}
+        : {
+            for (final row in state.activeMessages)
+              if (neededReplyIds.contains(row.id)) row.id: row,
+          };
   }
 
   @override
@@ -1568,26 +1595,24 @@ class _ChatPaneState extends State<ChatPane> {
     }
     _composerController.emojiUrls = _cachedEmojiUrls;
     final mentionLabels = <String, String>{};
-    final typedMentionTokens = RegExp(
-      r'<@!?([0-9a-fA-F-]{36})>|<#([0-9a-fA-F-]{36})>|<@&([0-9a-fA-F-]{36})>',
-    );
-    for (final match in typedMentionTokens.allMatches(
-      _composerController.text,
-    )) {
-      final raw = match.group(0)!;
-      if (match.group(1) case final userId?) {
-        final profile = state.profiles[userId];
-        if (profile != null) mentionLabels[raw] = '@${profile.effectiveName}';
-      } else if (match.group(2) case final channelId?) {
-        final channel = state.channels
-            .where((candidate) => candidate.id == channelId)
-            .firstOrNull;
-        if (channel?.name case final name?) mentionLabels[raw] = '#$name';
-      } else if (match.group(3) case final roleId?) {
-        final role = state.rolesByServer[state.activeServerId]
-            ?.where((candidate) => candidate.id == roleId)
-            .firstOrNull;
-        if (role != null) mentionLabels[raw] = '@${role.name}';
+    final composerText = _composerController.text;
+    if (composerText.contains('<')) {
+      for (final match in _typedMentionTokens.allMatches(composerText)) {
+        final raw = match.group(0)!;
+        if (match.group(1) case final userId?) {
+          final profile = state.profiles[userId];
+          if (profile != null) mentionLabels[raw] = '@${profile.effectiveName}';
+        } else if (match.group(2) case final channelId?) {
+          final channel = state.channels
+              .where((candidate) => candidate.id == channelId)
+              .firstOrNull;
+          if (channel?.name case final name?) mentionLabels[raw] = '#$name';
+        } else if (match.group(3) case final roleId?) {
+          final role = state.rolesByServer[state.activeServerId]
+              ?.where((candidate) => candidate.id == roleId)
+              .firstOrNull;
+          if (role != null) mentionLabels[raw] = '@${role.name}';
+        }
       }
     }
     _composerController.mentionLabels = mentionLabels;
