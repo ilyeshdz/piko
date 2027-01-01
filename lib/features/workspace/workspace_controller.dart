@@ -15,6 +15,7 @@ import '../../core/models/message.dart';
 import '../../core/models/media_picker.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/server.dart';
+import '../../core/models/server_member_profile.dart';
 import '../../core/models/server_event.dart';
 import '../../core/models/server_onboarding.dart';
 import '../../core/models/server_template.dart';
@@ -1524,6 +1525,54 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       if (!ref.mounted) return;
       _patchServer(serverId, (s) => s.copyWith(bannerPath: path));
     });
+  }
+
+  Future<YapinServerMemberProfile?> fetchMyServerProfile(
+    String serverId,
+  ) async {
+    final repo = _repo;
+    if (repo == null) throw const YapinApiException('Not connected.');
+    final profile = await repo.fetchMyServerProfile(serverId);
+    if (!ref.mounted) return null;
+    return profile;
+  }
+
+  Future<String> uploadMyServerProfileImage(
+    PickedLocalFile file, {
+    required bool avatar,
+  }) async {
+    final repo = _repo;
+    if (repo == null) throw const YapinApiException('Not connected.');
+    final path = await repo.uploadMediaAsset(
+      bucket: avatar ? 'avatars' : 'banners',
+      localPath: file.path,
+      name: file.name,
+      mime: file.mime,
+    );
+    if (!ref.mounted) throw const YapinApiException('Upload was interrupted.');
+    return path;
+  }
+
+  Future<String?> saveMyServerProfile(
+    String serverId,
+    YapinServerMemberProfile profile,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return 'Not connected.';
+    if (_serverById(serverId) == null) {
+      return 'This server is no longer available.';
+    }
+    try {
+      await repo.updateMyServerProfile(serverId, profile);
+      if (!ref.mounted) return null;
+      return null;
+    } on StateError catch (err) {
+      return err.message;
+    } on YapinApiException catch (err) {
+      return err.message;
+    } on Object catch (err) {
+      return err.toString();
+    }
   }
 
   Future<String?> saveServerDiscovery(

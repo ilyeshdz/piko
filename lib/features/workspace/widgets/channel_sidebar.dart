@@ -18,6 +18,7 @@ import 'server_menu_actions.dart';
 import 'server_nickname_dialog.dart';
 import 'server_events_dialog.dart';
 import 'server_settings_dialog.dart';
+import 'server_member_profile_dialog.dart';
 import 'server_links_bar.dart';
 
 class ChannelSidebar extends ConsumerStatefulWidget {
@@ -231,6 +232,7 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
               widget.onSetServerMuteDuration?.call(server.id, minutes),
           onOpenSettings: () =>
               ServerSettingsDialog.show(context: context, server: server),
+          onEditProfile: () => ServerMemberProfileDialog.show(context, server),
           onLeave: () => widget.onLeaveServer(server.id),
         ),
         const PikoMenuEntry.divider(),

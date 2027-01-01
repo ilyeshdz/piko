@@ -26,6 +26,7 @@ List<PikoMenuEntry> serverMenuActions({
   required ValueChanged<bool> onSetQuietRoles,
   required ValueChanged<int?> onSetMuteDuration,
   required VoidCallback onOpenSettings,
+  required VoidCallback onEditProfile,
   required VoidCallback onEvents,
   required VoidCallback onChangeNickname,
   required VoidCallback onLeave,
@@ -43,6 +44,11 @@ List<PikoMenuEntry> serverMenuActions({
         icon: LucideIcons.settings,
         onTap: onOpenSettings,
       ),
+    PikoMenuEntry(
+      label: 'Edit server profile',
+      icon: LucideIcons.userRoundPen,
+      onTap: onEditProfile,
+    ),
     if (eventsEnabled)
       PikoMenuEntry(
         label: 'Events',

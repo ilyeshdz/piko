@@ -4,6 +4,8 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 
 ## [Unreleased]
 
+- Edit a different avatar, banner, decoration, profile effect, and About Me for each server.
+
 ### Added
 
 - Configure server notifications by message level, suppress @everyone and role mentions, and mute a server for a chosen duration from its menu.

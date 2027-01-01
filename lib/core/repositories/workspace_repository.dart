@@ -17,6 +17,7 @@ import '../models/yapin_privacy_settings.dart';
 import '../models/yapin_notification_preferences.dart';
 import '../models/yapin_authorized_app.dart';
 import '../models/server.dart';
+import '../models/server_member_profile.dart';
 import '../models/server_notification_settings.dart';
 import '../models/server_event.dart';
 import '../models/server_onboarding.dart';
@@ -132,6 +133,11 @@ abstract class WorkspaceRepository {
     YapinNameStyle? nameStyle,
     String? nameBanner,
   });
+  Future<YapinServerMemberProfile?> fetchMyServerProfile(String serverId);
+  Future<void> updateMyServerProfile(
+    String serverId,
+    YapinServerMemberProfile profile,
+  );
 
   Future<void> markRead(String channelId);
   Future<void> noteDevice(String deviceId);
@@ -949,6 +955,60 @@ class LiveYapinRepository implements WorkspaceRepository {
       return YapinProfile.fromJson(Map<String, dynamic>.from(rows));
     }
     throw const YapinApiException('No profile row returned by server.');
+  }
+
+  @override
+  Future<YapinServerMemberProfile?> fetchMyServerProfile(
+    String serverId,
+  ) async {
+    final raw = await httpClient.rpc(
+      'server_profiles_of',
+      params: <String, dynamic>{
+        'sids': <String>[serverId],
+      },
+    );
+    if (raw is! List) return null;
+    for (final item in raw) {
+      if (item is List &&
+          item.length > 1 &&
+          item[0]?.toString() == serverId &&
+          item[1]?.toString() == currentUserId) {
+        return YapinServerMemberProfile.fromServerRow(item);
+      }
+      if (item is Map &&
+          item['server_id']?.toString() == serverId &&
+          item['user_id']?.toString() == currentUserId) {
+        return YapinServerMemberProfile.fromJson(
+          Map<String, dynamic>.from(item),
+        );
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> updateMyServerProfile(
+    String serverId,
+    YapinServerMemberProfile profile,
+  ) async {
+    await httpClient.rpc(
+      'set_server_profile2',
+      params: <String, dynamic>{
+        'sid': serverId,
+        's_deco': profile.avatarDeco,
+        's_effect': profile.profileEffect,
+        'a_path': profile.avatarPath,
+        'a_x': profile.avatarX,
+        'a_y': profile.avatarY,
+        'a_zoom': profile.avatarZoom,
+        'a_rot': profile.avatarRot,
+        'b_path': profile.bannerPath,
+        'b_x': profile.bannerX,
+        'b_y': profile.bannerY,
+        'b_zoom': profile.bannerZoom,
+        'new_bio': profile.bio,
+      },
+    );
   }
 
   @override
@@ -4673,6 +4733,22 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
     );
     _profiles[demoUserId] = updated;
     return updated;
+  }
+
+  final Map<String, YapinServerMemberProfile> _serverMemberProfiles =
+      <String, YapinServerMemberProfile>{};
+
+  @override
+  Future<YapinServerMemberProfile?> fetchMyServerProfile(
+    String serverId,
+  ) async => _serverMemberProfiles[serverId];
+
+  @override
+  Future<void> updateMyServerProfile(
+    String serverId,
+    YapinServerMemberProfile profile,
+  ) async {
+    _serverMemberProfiles[serverId] = profile;
   }
 
   @override

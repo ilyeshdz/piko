@@ -20,6 +20,7 @@ void main() {
         canSuppressMentions: true,
         canInvite: true,
         canOpenSettings: true,
+        onEditProfile: () => calls.add('profile'),
         eventsEnabled: true,
         canChangeNickname: true,
         onChangeNickname: () => calls.add('nickname'),
@@ -37,12 +38,13 @@ void main() {
       for (final label in <String>[
         'Invite people',
         'Server settings',
+        'Edit server profile',
         'Mark as read',
         'Leave server',
       ]) {
         actions.singleWhere((entry) => entry.label == label).onTap!();
       }
-      expect(calls, <String>['invite', 'settings', 'read', 'leave']);
+      expect(calls, <String>['invite', 'settings', 'profile', 'read', 'leave']);
       final notifications = actions.singleWhere(
         (entry) => entry.label == 'Notifications',
       );
@@ -83,6 +85,7 @@ void main() {
       onSetQuietRoles: (_) {},
       onSetMuteDuration: (_) {},
       onOpenSettings: () {},
+      onEditProfile: () {},
       onLeave: () {},
     );
     expect(
