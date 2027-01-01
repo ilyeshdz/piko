@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -29,6 +30,36 @@ class YapinVoiceKeys {
       List.generate(length, (_) => secure.nextInt(256)),
     );
   }
+
+  static Future<YapinVoiceKeys> generate() => Isolate.run(YapinVoiceKeys.new);
+
+  Future<Uint8List> wrapInBackground({
+    required Uint8List key,
+    required int index,
+    required String from,
+    required String to,
+    required String peerKey,
+    required bool resend,
+  }) => Isolate.run(
+    () => wrap(
+      key: key,
+      index: index,
+      from: from,
+      to: to,
+      peerKey: peerKey,
+      resend: resend,
+    ),
+  );
+
+  Future<({int index, Uint8List key, String peerKey, bool resend})>
+  unwrapInBackground(
+    List<int> data, {
+    required String from,
+    required String to,
+    required String? advertisedKey,
+  }) => Isolate.run(
+    () => unwrap(data, from: from, to: to, advertisedKey: advertisedKey),
+  );
 
   Uint8List wrap({
     required Uint8List key,

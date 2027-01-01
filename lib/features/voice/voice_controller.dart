@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/channel.dart';
@@ -23,7 +24,6 @@ class VoiceCall {
     this.phase = VoicePhase.connecting,
     this.canSpeak = false,
     this.busy = false,
-    this.speakers = const {},
   });
 
   final String serverId;
@@ -34,7 +34,6 @@ class VoiceCall {
   final VoicePhase phase;
   final bool canSpeak;
   final bool busy;
-  final Set<String> speakers;
 
   bool get effectiveMuted => muted || deafened || !canSpeak;
   bool get canChangeAudio => phase == VoicePhase.connected && !busy;
@@ -45,7 +44,6 @@ class VoiceCall {
     VoicePhase? phase,
     bool? canSpeak,
     bool? busy,
-    Set<String>? speakers,
   }) => VoiceCall(
     serverId: serverId,
     channelId: channelId,
@@ -55,21 +53,66 @@ class VoiceCall {
     phase: phase ?? this.phase,
     canSpeak: canSpeak ?? this.canSpeak,
     busy: busy ?? this.busy,
-    speakers: speakers ?? this.speakers,
   );
 }
 
+typedef VoiceDeviceChange = ({bool input, String id});
+
 class VoiceState {
-  const VoiceState({this.call, this.rosters = const {}, this.message});
+  const VoiceState({
+    this.call,
+    this.rosters = const {},
+    this.speakers = const {},
+    this.pendingDevice,
+    this.message,
+  });
 
   final VoiceCall? call;
   final Map<String, List<RtVoiceMember>> rosters;
+  final Set<String> speakers;
+  final VoiceDeviceChange? pendingDevice;
   final String? message;
 
-  VoiceState withCall(VoiceCall? call, {String? message}) =>
-      VoiceState(call: call, rosters: rosters, message: message);
+  VoiceState withCall(VoiceCall? call, {String? message}) {
+    final sameCall = call != null && call.channelId == this.call?.channelId;
+    return VoiceState(
+      call: call,
+      rosters: rosters,
+      speakers: sameCall && call.phase == VoicePhase.connected
+          ? speakers
+          : const {},
+      pendingDevice: sameCall ? pendingDevice : null,
+      message: message,
+    );
+  }
+
+  VoiceState withSpeakers(Set<String> speakers) =>
+      setEquals(this.speakers, speakers)
+      ? this
+      : VoiceState(
+          call: call,
+          rosters: rosters,
+          speakers: Set.unmodifiable(speakers),
+          pendingDevice: pendingDevice,
+          message: message,
+        );
+
+  VoiceState withPendingDevice(VoiceDeviceChange? change) => VoiceState(
+    call: call,
+    rosters: rosters,
+    speakers: speakers,
+    pendingDevice: change,
+    message: message,
+  );
 
   VoiceState withRoster(String serverId, List<RtVoiceMember> members) {
+    final previous = rosters[serverId] ?? const <RtVoiceMember>[];
+    if (previous.length == members.length &&
+        Iterable<int>.generate(members.length).every(
+          (i) => _memberStatus(previous[i]) == _memberStatus(members[i]),
+        )) {
+      return this;
+    }
     final next = {...rosters};
     if (members.isEmpty) {
       next.remove(serverId);
@@ -79,9 +122,21 @@ class VoiceState {
     return VoiceState(
       call: call,
       rosters: Map.unmodifiable(next),
+      speakers: speakers,
+      pendingDevice: pendingDevice,
       message: message,
     );
   }
+
+  static (String, String, bool, bool, bool) _memberStatus(
+    RtVoiceMember member,
+  ) => (
+    member.userId,
+    member.channelId,
+    member.muted,
+    member.deafened,
+    member.sharing,
+  );
 }
 
 final voiceDevicesProvider = FutureProvider.autoDispose<VoiceDevices>((ref) {
@@ -127,7 +182,12 @@ class VoiceController extends Notifier<VoiceState> {
           next.connectionState != RealtimeConnectionState.connected &&
           state.rosters.isNotEmpty) {
         final current = state;
-        state = VoiceState(call: current.call, message: current.message);
+        state = VoiceState(
+          call: current.call,
+          speakers: current.speakers,
+          pendingDevice: current.pendingDevice,
+          message: current.message,
+        );
       }
       final call = state.call;
       if (call == null) return;
@@ -319,13 +379,15 @@ class VoiceController extends Notifier<VoiceState> {
       VoiceMediaStatus.reconnecting => VoicePhase.reconnecting,
       _ => call.phase,
     };
-    final next = call.copyWith(
-      phase: phase,
-      speakers: event.speakers == null
-          ? null
-          : Set.unmodifiable(event.speakers!),
-    );
-    state = state.withCall(next, message: event.message ?? state.message);
+    final next = phase == call.phase ? call : call.copyWith(phase: phase);
+    if (!identical(next, call) || event.message != null) {
+      state = state.withCall(next, message: event.message ?? state.message);
+    }
+    final speakers = event.speakers;
+    if (speakers != null && phase == VoicePhase.connected) {
+      final updated = state.withSpeakers(speakers);
+      if (!identical(updated, state)) state = updated;
+    }
     if (event.canSpeak != null) _speakPermission(_canSpeak(session, next));
     if (event.status == VoiceMediaStatus.connected) _publishPresence();
   }
@@ -364,12 +426,9 @@ class VoiceController extends Notifier<VoiceState> {
     }
     final delay = Duration(seconds: 1 << _retries++);
     state = state.withCall(
-      call.copyWith(
-        phase: VoicePhase.reconnecting,
-        busy: false,
-        speakers: const {},
-      ),
+      call.copyWith(phase: VoicePhase.reconnecting, busy: false),
     );
+    state = state.withPendingDevice(null);
     final cleanup = _closeSession();
     _retry?.cancel();
     _retry = Timer(delay, () async {
@@ -398,16 +457,25 @@ class VoiceController extends Notifier<VoiceState> {
     final session = _session;
     final generation = _generation;
     if (session == null) return;
-    state = state.withCall(previous.copyWith(busy: true));
+    final muting = next.effectiveMuted && !previous.effectiveMuted;
+    final deafening = next.deafened && !previous.deafened;
+    state = state.withCall(
+      previous.copyWith(
+        busy: true,
+        muted: muting ? next.muted : previous.muted,
+        deafened: previous.deafened || deafening,
+      ),
+    );
     try {
-      if (previous.effectiveMuted != next.effectiveMuted) {
-        await session.setMicrophone(!next.effectiveMuted);
-        if (!_current(generation) || _session != session) return;
-      }
-      if (previous.deafened != next.deafened) {
-        await session.setDeafened(next.deafened);
-        if (!_current(generation) || _session != session) return;
-      }
+      final microphone = previous.effectiveMuted != next.effectiveMuted
+          ? session.setMicrophone(!next.effectiveMuted)
+          : null;
+      final deafen = previous.deafened != next.deafened
+          ? session.setDeafened(next.deafened)
+          : null;
+      if (muting || deafening) _publishPresence();
+      await Future.wait([?microphone, ?deafen]);
+      if (!_current(generation) || _session != session) return;
       final current = state.call!;
       if (!current.canSpeak && !next.effectiveMuted) {
         await session.setMicrophone(false);
@@ -430,7 +498,11 @@ class VoiceController extends Notifier<VoiceState> {
         return;
       }
       state = state.withCall(
-        state.call!.copyWith(busy: false),
+        state.call!.copyWith(
+          busy: false,
+          muted: previous.muted,
+          deafened: previous.deafened,
+        ),
         message: 'Could not change your microphone or speaker state.',
       );
     }
@@ -440,19 +512,21 @@ class VoiceController extends Notifier<VoiceState> {
   Future<bool> selectDevice({required bool input, required String id}) async {
     final session = _session;
     final call = state.call;
-    if (call != null && !call.canChangeAudio) return false;
+    if (state.pendingDevice != null || (call != null && !call.canChangeAudio)) {
+      return false;
+    }
     if (session != null) {
-      state = state.withCall(call?.copyWith(busy: true));
+      state = state.withPendingDevice((input: input, id: id));
       try {
         await session.setDevice(input: input, id: id);
       } on Object {
-        if (ref.mounted && _session == session) {
-          state = state.withCall(state.call?.copyWith(busy: false));
-        }
         return false;
+      } finally {
+        if (ref.mounted && _session == session) {
+          state = state.withPendingDevice(null);
+        }
       }
       if (!ref.mounted || _session != session) return false;
-      state = state.withCall(state.call?.copyWith(busy: false));
     }
     ref
         .read(settingsControllerProvider.notifier)

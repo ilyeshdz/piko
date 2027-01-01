@@ -70,6 +70,8 @@ class _Session implements VoiceSession {
   final stream = StreamController<VoiceMediaEvent>.broadcast();
   final actions = <Object>[];
   bool failMicrophone = false;
+  Completer<void>? microphoneChange;
+  Completer<void>? deviceChange;
 
   @override
   bool get canSpeak => true;
@@ -89,6 +91,7 @@ class _Session implements VoiceSession {
   Future<void> setMicrophone(bool enabled) async {
     if (enabled && failMicrophone) throw StateError('permission denied');
     actions.add(('mic', enabled));
+    await microphoneChange?.future;
   }
 
   @override
@@ -96,8 +99,10 @@ class _Session implements VoiceSession {
       actions.add(('deafen', deafened));
 
   @override
-  Future<void> setDevice({required bool input, required String id}) async =>
-      actions.add(('device', input, id));
+  Future<void> setDevice({required bool input, required String id}) async {
+    actions.add(('device', input, id));
+    await deviceChange?.future;
+  }
 
   @override
   Future<void> close() async {
@@ -214,6 +219,49 @@ void main() {
       await controller.leave();
     },
   );
+
+  test('mute responds during slow device routing and device failures keep preferences', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    await controller.join(_channel);
+    repo.session.deviceChange = Completer<void>();
+    repo.session.microphoneChange = Completer<void>();
+
+    final switching = controller.selectDevice(input: true, id: 'alternate-mic');
+    expect(container.read(voiceControllerProvider).pendingDevice, (
+      input: true,
+      id: 'alternate-mic',
+    ));
+    final muting = controller.toggleMicrophone();
+    expect(repo.session.actions.last, ('mic', false));
+    expect(
+      container.read(voiceControllerProvider).call?.effectiveMuted,
+      isTrue,
+    );
+    expect(repo.reports.last, ('lounge', true, false));
+
+    repo.session.microphoneChange!.complete();
+    await muting;
+    expect(container.read(voiceControllerProvider).pendingDevice, isNotNull);
+    repo.session.deviceChange!.completeError(StateError('device removed'));
+    expect(await switching, isFalse);
+    expect(container.read(voiceControllerProvider).pendingDevice, isNull);
+    expect(container.read(settingsControllerProvider).voiceInputId, isEmpty);
+  });
+
+  test('speaker events keep call controls stable', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    await controller.join(_channel);
+    final call = container.read(voiceControllerProvider).call;
+    repo.session.stream.add(const VoiceMediaEvent(speakers: {'peer'}));
+    await Future<void>.delayed(Duration.zero);
+    final state = container.read(voiceControllerProvider);
+    expect(state.call, same(call));
+    expect(state.speakers, {'peer'});
+  });
 
   testWidgets('clicking the workspace voice channel joins and disconnects', (
     tester,

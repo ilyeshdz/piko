@@ -2159,15 +2159,15 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     final activeServer = widget.state.activeServer;
     final isRules = activeServer?.rulesChannelId == channel.id;
 
-    final voice = channel.isVoice
-        ? ref.watch(voiceControllerProvider.select((state) => state.call))
-        : null;
+    final joined = channel.isVoice && ref.watch(
+      voiceControllerProvider.select((state) => state.call?.channelId == channel.id),
+    );
     final row = _ChannelRow(
       label: channel.resolveTitle(
         widget.state.currentUserId,
         widget.state.profiles,
       ),
-      selected: channel.isVoice ? voice?.channelId == channel.id : selected,
+      selected: channel.isVoice ? joined : selected,
       unreadCount: unread,
       isVoice: channel.isVoice,
       muted: widget.state.mutedChannelIds.contains(channel.id),
@@ -2200,11 +2200,13 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
         for (final member in members)
           Padding(
             padding: const EdgeInsets.fromLTRB(26, 2, 8, 2),
-            child: Builder(builder: (context) {
+            child: Consumer(builder: (context, ref, _) {
               final profile = widget.state.profiles[member.userId];
               final name = profile?.effectiveName ?? 'Voice participant';
-              final speaking = !member.muted && !member.deafened &&
-                  voice?.channelId == channel.id && voice!.speakers.contains(member.userId);
+              final speaking = !member.muted && !member.deafened && joined &&
+                  ref.watch(voiceControllerProvider.select(
+                    (state) => state.speakers.contains(member.userId),
+                  ));
               final status = speaking ? 'Speaking' : member.deafened ? 'Deafened' : member.muted ? 'Muted' : null;
               return Semantics(
                 label: status == null ? name : '$name, $status',

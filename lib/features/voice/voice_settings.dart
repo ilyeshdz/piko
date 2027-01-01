@@ -12,11 +12,13 @@ class VoiceSettingsPane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsControllerProvider);
-    final call = ref.watch(
-      voiceControllerProvider.select((state) => state.call),
+    final canChangeDevice = ref.watch(
+      voiceControllerProvider.select(
+        (state) =>
+            state.pendingDevice == null && (state.call?.canChangeAudio ?? true),
+      ),
     );
     final devices = ref.watch(voiceDevicesProvider);
-    final canChangeDevice = call == null || call.canChangeAudio;
     final value = devices.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,17 +98,25 @@ class _VoiceDeviceField extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pendingId = ref.watch(
+      voiceControllerProvider.select(
+        (state) => state.pendingDevice?.input == input
+            ? state.pendingDevice?.id
+            : null,
+      ),
+    );
+    final displayedId = pendingId ?? selectedId;
     final labels = {
       '': 'System default',
       for (final item in devices) item.id: item.label,
     };
-    if (selectedId.isNotEmpty && !labels.containsKey(selectedId)) {
-      labels[selectedId] = 'Saved device unavailable';
+    if (displayedId.isNotEmpty && !labels.containsKey(displayedId)) {
+      labels[displayedId] = 'Saved device unavailable';
     }
     return PikoSettingsField(
-      label: label,
+      label: pendingId == null ? label : '$label (switching…)',
       child: PikoDropdown<String>(
-        value: selectedId,
+        value: displayedId,
         items: labels.keys.toList(),
         labelBuilder: (id) => labels[id]!,
         onChanged: enabled

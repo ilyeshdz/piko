@@ -46,6 +46,7 @@ class LiveKitVoiceSession implements VoiceSession {
   bool _listenOnly = false;
   bool _ready = false;
   String _inputId = '';
+  Future<void>? _inputChange;
 
   @override
   Stream<VoiceMediaEvent> get events => _events.stream;
@@ -87,7 +88,8 @@ class LiveKitVoiceSession implements VoiceSession {
     }
     if (_closed) return;
     _listenOnly = ticket.serverMuted || ticket.stage == 'listener';
-    _exchange = YapinVoiceKeys();
+    _exchange = await YapinVoiceKeys.generate();
+    if (_closed) return;
     _key = YapinVoiceKeys.randomBytes(YapinVoiceKeys.keyLength);
     final options = rtc.KeyProviderOptions(
       sharedKey: false,
@@ -271,14 +273,15 @@ class LiveKitVoiceSession implements VoiceSession {
   Future<void> _updateSubscriptions(lk.RemoteParticipant peer) async {
     if (_closed) return;
     for (final publication in peer.audioTrackPublications) {
-      final enabled =
-          !_deafened &&
+      final allowed =
           _hasPeerKey(peer) &&
           publication.encryptionType != lk.EncryptionType.kNone;
-      publication.track?.mediaStreamTrack.enabled = enabled;
+      final track = publication.track?.mediaStreamTrack;
+      final audible = allowed && !_deafened;
+      if (track != null && track.enabled != audible) track.enabled = audible;
       try {
-        if (enabled && !publication.subscribed) await publication.subscribe();
-        if (!enabled && publication.subscribed) await publication.unsubscribe();
+        if (audible && !publication.subscribed) await publication.subscribe();
+        if (!allowed && publication.subscribed) await publication.unsubscribe();
       } on Object {
         // LiveKit restores subscriptions after reconnect.
       }
@@ -296,12 +299,19 @@ class LiveKitVoiceSession implements VoiceSession {
     final local = _room?.localParticipant;
     if (peer == null || local == null) return;
     try {
-      final envelope = _exchange.unwrap(
+      final advertisedKey = peer.attributes['e2ee'];
+      final envelope = await _exchange.unwrapInBackground(
         event.data,
         from: peer.identity,
         to: local.identity,
-        advertisedKey: peer.attributes['e2ee'],
+        advertisedKey: advertisedKey,
       );
+      if (_closed ||
+          _room?.remoteParticipants[peer.identity] != peer ||
+          (peer.attributes['e2ee'] != null &&
+              peer.attributes['e2ee'] != envelope.peerKey)) {
+        return;
+      }
       await _keyProvider!.setRawKey(
         envelope.key,
         participantId: peer.identity,
@@ -330,15 +340,21 @@ class LiveKitVoiceSession implements VoiceSession {
     if (!request && _sentKeys[peer.identity] == version) return;
     _sentKeys[peer.identity] = version;
     try {
+      final data = await _exchange.wrapInBackground(
+        key: key,
+        index: version.$2,
+        from: local.identity,
+        to: peer.identity,
+        peerKey: peerKey,
+        resend: request,
+      );
+      if (_closed ||
+          _sentKeys[peer.identity] != version ||
+          _room?.remoteParticipants[peer.identity] != peer) {
+        return;
+      }
       await local.publishData(
-        _exchange.wrap(
-          key: key,
-          index: version.$2,
-          from: local.identity,
-          to: peer.identity,
-          peerKey: peerKey,
-          resend: request,
-        ),
+        data,
         reliable: true,
         destinationIdentities: [peer.identity],
         topic: YapinVoiceKeys.topic,
@@ -428,8 +444,21 @@ class LiveKitVoiceSession implements VoiceSession {
 
   @override
   Future<void> setMicrophone(bool enabled) async {
+    final inputChange = _inputChange;
+    if (enabled && inputChange != null) {
+      // Opening the microphone must use the route that the device switch settled on.
+      await inputChange.catchError((Object _) {});
+    }
     final local = _room?.localParticipant;
     if (_closed || local == null || (enabled && !canSpeak)) return;
+    if (!enabled) {
+      local
+              .getTrackPublicationBySource(lk.TrackSource.microphone)
+              ?.track
+              ?.mediaStreamTrack
+              .enabled =
+          false;
+    }
     await local.setMicrophoneEnabled(
       enabled,
       audioCaptureOptions: lk.AudioCaptureOptions(
@@ -446,15 +475,23 @@ class LiveKitVoiceSession implements VoiceSession {
     final room = _room;
     if (_closed || room == null) return;
     _deafened = deafened;
-    await Future.wait(room.remoteParticipants.values.map(_updateSubscriptions));
-    if (_closed) return;
-    try {
-      await room.localParticipant?.setAttributes({
-        'deafened': deafened ? '1' : '',
-      });
-    } on Object {
-      // Local playback stays in the requested state if signaling is interrupted.
+    if (deafened) {
+      for (final peer in room.remoteParticipants.values) {
+        for (final publication in peer.audioTrackPublications) {
+          publication.track?.mediaStreamTrack.enabled = false;
+        }
+      }
     }
+    await Future.wait(room.remoteParticipants.values.map(_updateSubscriptions));
+    if (_closed || _deafened != deafened) return;
+    final attributes = room.localParticipant?.setAttributes({
+      'deafened': deafened ? '1' : '',
+    });
+    unawaited(
+      attributes?.catchError((Object _) {
+        // Playback is gated locally even while signaling is interrupted.
+      }),
+    );
   }
 
   @override
@@ -462,24 +499,40 @@ class LiveKitVoiceSession implements VoiceSession {
     final room = _room;
     if (_closed || room == null) return;
     final kind = input ? 'audioinput' : 'audiooutput';
-    final devices = await lk.Hardware.instance.enumerateDevices(type: kind);
-    if (_closed) return;
-    final device = id.isEmpty
-        ? devices.where((device) => device.deviceId == 'default').firstOrNull ??
-              devices.firstOrNull
-        : devices.where((device) => device.deviceId == id).firstOrNull;
+    lk.MediaDevice? device;
+    if (id.isEmpty) {
+      final devices = await lk.Hardware.instance.enumerateDevices(type: kind);
+      if (_closed) return;
+      device =
+          devices.where((device) => device.deviceId == 'default').firstOrNull ??
+          devices.firstOrNull;
+    } else {
+      device = lk.MediaDevice(id, '', kind, null);
+    }
     if (device == null) {
       throw const YapinApiException('That audio device is unavailable.');
     }
     if (input) {
-      final track =
-          room.localParticipant?.audioTrackPublications.firstOrNull?.track;
-      if (track != null) {
-        await track.setDeviceId(device.deviceId);
-      } else {
-        await room.setAudioInputDevice(device);
+      final change = room.setAudioInputDevice(device).then((_) {
+        if (_closed) return;
+        _inputId = id;
+        final track = room.localParticipant
+            ?.getTrackPublicationBySource(lk.TrackSource.microphone)
+            ?.track;
+        if (track is lk.LocalAudioTrack) {
+          // The desktop audio device changed without replacing this track.
+          // Keep the new route when the SDK restarts capture after unmute.
+          track.currentOptions = track.currentOptions.copyWith(
+            deviceId: device!.deviceId,
+          );
+        }
+      });
+      _inputChange = change;
+      try {
+        await change;
+      } finally {
+        if (identical(_inputChange, change)) _inputChange = null;
       }
-      _inputId = id;
     } else {
       await room.setAudioOutputDevice(device);
     }

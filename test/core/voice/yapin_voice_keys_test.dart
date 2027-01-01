@@ -51,6 +51,48 @@ void main() {
     );
   });
 
+  test('background key work preserves wire compatibility', () async {
+    final workerPeer = await YapinVoiceKeys.generate();
+    final foregroundPeer = YapinVoiceKeys();
+    final key = YapinVoiceKeys.randomBytes(YapinVoiceKeys.keyLength);
+    final backgroundPacket = await workerPeer.wrapInBackground(
+      key: key,
+      index: 3,
+      from: 'worker',
+      to: 'foreground',
+      peerKey: foregroundPeer.publicKey,
+      resend: false,
+    );
+    expect(
+      foregroundPeer
+          .unwrap(
+            backgroundPacket,
+            from: 'worker',
+            to: 'foreground',
+            advertisedKey: workerPeer.publicKey,
+          )
+          .key,
+      key,
+    );
+
+    final foregroundPacket = foregroundPeer.wrap(
+      key: key,
+      index: 7,
+      from: 'foreground',
+      to: 'worker',
+      peerKey: workerPeer.publicKey,
+    );
+    expect(
+      (await workerPeer.unwrapInBackground(
+        foregroundPacket,
+        from: 'foreground',
+        to: 'worker',
+        advertisedKey: foregroundPeer.publicKey,
+      )).index,
+      7,
+    );
+  });
+
   test('rejects a public key that disagrees with participant attributes', () {
     final alice = YapinVoiceKeys();
     final bob = YapinVoiceKeys();
