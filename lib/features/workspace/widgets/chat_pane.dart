@@ -282,7 +282,7 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   String? get _emojiQuery {
-    if (_editingMessage != null || _slashDismissed) return null;
+    if (_slashDismissed) return null;
     final value = _composerController.text;
     final caret = _composerController.selection.extentOffset;
     if (caret < 0 || caret > value.length) return null;
@@ -292,7 +292,7 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   String? get _mentionQuery {
-    if (_editingMessage != null || _slashDismissed) return null;
+    if (_slashDismissed) return null;
     final value = _composerController.text;
     final caret = _composerController.selection.extentOffset;
     if (caret < 0 || caret > value.length) return null;
@@ -302,7 +302,7 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   String? get _channelQuery {
-    if (_editingMessage != null || _slashDismissed) return null;
+    if (_slashDismissed) return null;
     final value = _composerController.text;
     final caret = _composerController.selection.extentOffset;
     if (caret < 0 || caret > value.length) return null;
@@ -1467,6 +1467,7 @@ class _ChatPaneState extends State<ChatPane> {
     setState(() {
       _editingMessage = null;
       _replyingTo = message;
+      _composerController.clear();
     });
     _focusComposer();
   }
@@ -1479,6 +1480,9 @@ class _ChatPaneState extends State<ChatPane> {
       _composerController.selection = TextSelection.collapsed(
         offset: message.content.length,
       );
+      _slashDismissed = false;
+      _mentionSelectedIndex = 0;
+      _emojiSelectedIndex = 0;
     });
     _focusComposer();
   }
@@ -1769,6 +1773,39 @@ class _ChatPaneState extends State<ChatPane> {
                                           ),
                                           child: _MessageRow(
                                             message: message,
+                                            isEditing:
+                                                _editingMessage?.id ==
+                                                message.id,
+                                            editController: _composerController,
+                                            editFocusNode: _composerFocus,
+                                            editMentionSuggestions:
+                                                _editingMessage?.id ==
+                                                    message.id
+                                                ? _mentionSuggestions
+                                                : const <
+                                                    _MentionComposeChoice
+                                                  >[],
+                                            editMentionSelectedIndex:
+                                                _mentionSelectedIndex,
+                                            editEmojiSuggestions:
+                                                _editingMessage?.id ==
+                                                    message.id
+                                                ? _emojiSuggestions
+                                                : const <_EmojiComposeChoice>[],
+                                            editEmojiSelectedIndex:
+                                                _emojiSelectedIndex,
+                                            onPickEditMention:
+                                                _pickMentionSuggestion,
+                                            onPickEditEmoji:
+                                                _pickEmojiSuggestion,
+                                            onEditChanged: _onComposerChanged,
+                                            onSubmitEdit: _submit,
+                                            onCancelEdit: () {
+                                              setState(() {
+                                                _editingMessage = null;
+                                                _composerController.clear();
+                                              });
+                                            },
                                             grouped: grouped,
                                             compact: widget.compactMode,
                                             groupSpacing: ref
@@ -1916,16 +1953,17 @@ class _ChatPaneState extends State<ChatPane> {
                     ? state.activeTypingUsers
                     : const <String>[],
               ),
-              if (channel != null && channel.isTextLike)
+              if (channel != null &&
+                  channel.isTextLike &&
+                  _editingMessage == null)
                 _Composer(
                   plusButtonKey: _plusButtonKey,
                   controller: _composerController,
                   focusNode: _composerFocus,
-                  placeholder: _editingMessage != null
-                      ? 'Edit message...'
-                      : 'Message ${channel.isDm ? '' : '#'}${channel.resolveTitle(state.currentUserId, state.profiles)}',
+                  placeholder:
+                      'Message ${channel.isDm ? '' : '#'}${channel.resolveTitle(state.currentUserId, state.profiles)}',
                   replyingTo: _replyingTo,
-                  editingMessage: _editingMessage,
+                  editingMessage: null,
                   state: state,
                   canSend: _canSendInActiveChannel,
                   sendRestrictionReason: widget.state
@@ -1950,8 +1988,12 @@ class _ChatPaneState extends State<ChatPane> {
                           onPickCommand: _pickSlashCommand,
                         )
                       : null,
-                  emojiSuggestions: _emojiSuggestions,
-                  mentionSuggestions: _mentionSuggestions,
+                  emojiSuggestions: _editingMessage == null
+                      ? _emojiSuggestions
+                      : const <_EmojiComposeChoice>[],
+                  mentionSuggestions: _editingMessage == null
+                      ? _mentionSuggestions
+                      : const <_MentionComposeChoice>[],
                   mentionSelectedIndex: _mentionSelectedIndex,
                   onPickMentionSuggestion: _pickMentionSuggestion,
                   emojiSelectedIndex: _emojiSelectedIndex,
@@ -2850,9 +2892,123 @@ class _HistoryThreadEntry extends StatelessWidget {
   }
 }
 
+class _InlineMessageEditor extends StatelessWidget {
+  const _InlineMessageEditor({
+    required this.controller,
+    required this.focusNode,
+    required this.mentionSuggestions,
+    required this.mentionSelectedIndex,
+    required this.emojiSuggestions,
+    required this.emojiSelectedIndex,
+    required this.onPickMention,
+    required this.onPickEmoji,
+    required this.onChanged,
+    required this.onSubmit,
+    required this.onCancel,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final List<_MentionComposeChoice> mentionSuggestions;
+  final int mentionSelectedIndex;
+  final List<_EmojiComposeChoice> emojiSuggestions;
+  final int emojiSelectedIndex;
+  final ValueChanged<_MentionComposeChoice> onPickMention;
+  final ValueChanged<_EmojiComposeChoice> onPickEmoji;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSubmit;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (mentionSuggestions.isNotEmpty)
+          _MentionAutocompleteMenu(
+            choices: mentionSuggestions,
+            selectedIndex: mentionSelectedIndex.clamp(
+              0,
+              mentionSuggestions.length - 1,
+            ),
+            onPick: onPickMention,
+          )
+        else if (emojiSuggestions.isNotEmpty)
+          _EmojiAutocompleteMenu(
+            emojis: emojiSuggestions,
+            selectedIndex: emojiSelectedIndex.clamp(
+              0,
+              emojiSuggestions.length - 1,
+            ),
+            onPick: onPickEmoji,
+          ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: colors.composerBg,
+            borderRadius: BorderRadius.circular(PikoRadii.sm),
+            border: Border.all(color: colors.border),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              Expanded(
+                child: PikoInput(
+                  controller: controller,
+                  focusNode: focusNode,
+                  minLines: 1,
+                  maxLines: 8,
+                  isDense: true,
+                  borderless: true,
+                  fontSize: 14,
+                  textHeight: 1.35,
+                  hintText: 'Edit message...',
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 7,
+                  ),
+                  onChanged: onChanged,
+                ),
+              ),
+              PikoIconButton(
+                icon: LucideIcons.check,
+                tooltip: 'Save edit',
+                color: colors.accent,
+                size: 30,
+                iconSize: 17,
+                onPressed: onSubmit,
+              ),
+              PikoIconButton(
+                icon: LucideIcons.x,
+                tooltip: 'Cancel edit',
+                size: 30,
+                iconSize: 17,
+                onPressed: onCancel,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _MessageRow extends StatefulWidget {
   const _MessageRow({
     required this.message,
+    required this.isEditing,
+    required this.editController,
+    required this.editFocusNode,
+    required this.editMentionSuggestions,
+    required this.editMentionSelectedIndex,
+    required this.editEmojiSuggestions,
+    required this.editEmojiSelectedIndex,
+    required this.onPickEditMention,
+    required this.onPickEditEmoji,
+    required this.onEditChanged,
+    required this.onSubmitEdit,
+    required this.onCancelEdit,
     required this.grouped,
     required this.compact,
     required this.groupSpacing,
@@ -2892,6 +3048,18 @@ class _MessageRow extends StatefulWidget {
   });
 
   final YapinMessage message;
+  final bool isEditing;
+  final TextEditingController editController;
+  final FocusNode editFocusNode;
+  final List<_MentionComposeChoice> editMentionSuggestions;
+  final int editMentionSelectedIndex;
+  final List<_EmojiComposeChoice> editEmojiSuggestions;
+  final int editEmojiSelectedIndex;
+  final ValueChanged<_MentionComposeChoice> onPickEditMention;
+  final ValueChanged<_EmojiComposeChoice> onPickEditEmoji;
+  final ValueChanged<String> onEditChanged;
+  final VoidCallback onSubmitEdit;
+  final VoidCallback onCancelEdit;
   final bool grouped;
   final bool compact;
   final double groupSpacing;
@@ -3278,7 +3446,24 @@ class _MessageRowState extends State<_MessageRow> {
                                   ],
                                 ),
                               ),
-                            if (msg.content.trim().isNotEmpty)
+                            if (widget.isEditing)
+                              _InlineMessageEditor(
+                                controller: widget.editController,
+                                focusNode: widget.editFocusNode,
+                                mentionSuggestions:
+                                    widget.editMentionSuggestions,
+                                mentionSelectedIndex:
+                                    widget.editMentionSelectedIndex,
+                                emojiSuggestions: widget.editEmojiSuggestions,
+                                emojiSelectedIndex:
+                                    widget.editEmojiSelectedIndex,
+                                onPickMention: widget.onPickEditMention,
+                                onPickEmoji: widget.onPickEditEmoji,
+                                onChanged: widget.onEditChanged,
+                                onSubmit: widget.onSubmitEdit,
+                                onCancel: widget.onCancelEdit,
+                              )
+                            else if (msg.content.trim().isNotEmpty)
                               Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: <Widget>[
