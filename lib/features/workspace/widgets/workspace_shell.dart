@@ -701,6 +701,23 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                               ),
                           canChangeServerNickname: (sid) =>
                               state.hasPermission(sid, 'change_nickname'),
+                          serverNotificationLevels:
+                              state.serverNotificationLevels,
+                          serverQuietEveryoneIds: state.serverQuietEveryoneIds,
+                          serverQuietRoleIds: state.serverQuietRoleIds,
+                          serverMuteUntil: state.serverMuteUntil,
+                          canSuppressMentionsForServer: (sid) =>
+                              state.isDemo ||
+                              state.isFeatureFlagEnabled(
+                                'notify_suppress',
+                                serverId: sid,
+                              ),
+                          onSetServerNotificationLevel:
+                              controller.setServerNotificationLevel,
+                          onSetServerNotificationSuppression:
+                              controller.setServerNotificationSuppression,
+                          onSetServerMuteDuration:
+                              controller.setServerMuteDuration,
                           onSelectDms: () => controller.selectServer(null),
                           onSelectDmChannel: (cid) =>
                               controller.selectChannel(cid),
@@ -791,6 +808,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                             onToggleHideMutedChannels:
                                 settingsCtrl.toggleHideMutedChannels,
                             onToggleServerMuted: controller.toggleServerMuted,
+                            onSetServerNotificationLevel:
+                                controller.setServerNotificationLevel,
+                            onSetServerNotificationSuppression:
+                                controller.setServerNotificationSuppression,
+                            onSetServerMuteDuration:
+                                controller.setServerMuteDuration,
                             onLeaveServer: controller.leaveServer,
                             onOpenExternalLink: (url) =>
                                 _openExternalLink(context, url),

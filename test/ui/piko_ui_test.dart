@@ -92,6 +92,33 @@ void main() {
     expect(selected, 'friends');
   });
 
+  testWidgets('PikoMenuList renders notification descriptions and selection', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const PikoMenuList(
+          entries: <PikoMenuEntry>[
+            PikoMenuEntry(
+              label: 'Only @mentions',
+              description: 'Pings for @you, your roles and replies',
+              checked: true,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.text('Only @mentions'), findsOneWidget);
+    expect(find.text('Pings for @you, your roles and replies'), findsOneWidget);
+    expect(
+      tester
+          .widgetList<Semantics>(find.byType(Semantics))
+          .any((node) => node.properties.checked == true),
+      isTrue,
+    );
+  });
+
   testWidgets('PikoButton handles variants, loading, and disabled states', (
     tester,
   ) async {
@@ -1310,7 +1337,8 @@ void main() {
     expect(actions, ['minimize']);
     await tester.tap(find.bySemanticsLabel('Restore window'));
     await tester.tap(find.bySemanticsLabel('Close window'));
-    final dragArea = tester.getTopLeft(find.byType(PikoWindowTitleBar)) +
+    final dragArea =
+        tester.getTopLeft(find.byType(PikoWindowTitleBar)) +
         const Offset(120, 15);
     await tester.tapAt(dragArea);
     await tester.pump(const Duration(milliseconds: 50));

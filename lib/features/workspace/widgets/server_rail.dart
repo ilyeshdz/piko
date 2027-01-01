@@ -59,6 +59,14 @@ class ServerRail extends StatelessWidget {
     this.canOpenServerSettings,
     this.eventsEnabledForServer,
     this.canChangeServerNickname,
+    this.serverNotificationLevels = const <String, String>{},
+    this.serverQuietEveryoneIds = const <String>{},
+    this.serverQuietRoleIds = const <String>{},
+    this.serverMuteUntil = const <String, DateTime>{},
+    this.onSetServerNotificationLevel,
+    this.onSetServerNotificationSuppression,
+    this.onSetServerMuteDuration,
+    this.canSuppressMentionsForServer,
   });
 
   final List<YapinServer> servers;
@@ -84,6 +92,20 @@ class ServerRail extends StatelessWidget {
   final bool Function(String serverId)? canOpenServerSettings;
   final bool Function(String serverId)? eventsEnabledForServer;
   final bool Function(String serverId)? canChangeServerNickname;
+  final Map<String, String> serverNotificationLevels;
+  final Set<String> serverQuietEveryoneIds;
+  final Set<String> serverQuietRoleIds;
+  final Map<String, DateTime> serverMuteUntil;
+  final void Function(String serverId, String? level)?
+  onSetServerNotificationLevel;
+  final void Function(
+    String serverId, {
+    required bool everyone,
+    required bool roles,
+  })?
+  onSetServerNotificationSuppression;
+  final void Function(String serverId, int? minutes)? onSetServerMuteDuration;
+  final bool Function(String serverId)? canSuppressMentionsForServer;
   final VoidCallback onSelectDms;
   final VoidCallback onSelectFavorites;
   final VoidCallback onSelectDiscover;
@@ -276,6 +298,12 @@ class ServerRail extends StatelessWidget {
           server: server,
           isOwner: isOwner,
           isMuted: isMuted,
+          notificationLevel: serverNotificationLevels[server.id] ?? 'mentions',
+          quietEveryone: serverQuietEveryoneIds.contains(server.id),
+          quietRoles: serverQuietRoleIds.contains(server.id),
+          mutedUntil: serverMuteUntil[server.id],
+          canSuppressMentions:
+              canSuppressMentionsForServer?.call(server.id) ?? false,
           canInvite: canInviteServer?.call(server.id) ?? false,
           canOpenSettings: canOpenServerSettings?.call(server.id) ?? false,
           eventsEnabled: eventsEnabledForServer?.call(server.id) ?? false,
@@ -285,6 +313,21 @@ class ServerRail extends StatelessWidget {
           onInvite: () => onInvitePeople(server.id),
           onMarkRead: () => onMarkServerRead(server.id),
           onToggleMute: () => onToggleMuteServer(server.id),
+          onSetNotificationLevel: (level) =>
+              onSetServerNotificationLevel?.call(server.id, level),
+          onSetQuietEveryone: (value) =>
+              onSetServerNotificationSuppression?.call(
+                server.id,
+                everyone: value,
+                roles: serverQuietRoleIds.contains(server.id),
+              ),
+          onSetQuietRoles: (value) => onSetServerNotificationSuppression?.call(
+            server.id,
+            everyone: serverQuietEveryoneIds.contains(server.id),
+            roles: value,
+          ),
+          onSetMuteDuration: (minutes) =>
+              onSetServerMuteDuration?.call(server.id, minutes),
           onOpenSettings: () =>
               ServerSettingsDialog.show(context: context, server: server),
           onLeave: () => onLeaveServer(server.id),

@@ -174,6 +174,100 @@ void main() {
   });
 
   test(
+    'server notification choices use Yapin notification RPC contracts',
+    () async {
+      final muteUntil = DateTime.now().add(const Duration(hours: 1)).toUtc();
+      final adapter = _FakeAdapter((options) async {
+        if (options.path.endsWith('/rpc/my_notify_settings')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{
+              'server_id': 's-1',
+              'channel_id': null,
+              'level': 'none',
+            },
+          ]);
+        }
+        if (options.path.endsWith('/notify_quiet')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{
+              'server_id': 's-1',
+              'quiet_everyone': true,
+              'quiet_roles': false,
+            },
+          ]);
+        }
+        if (options.path.endsWith('/server_mutes')) {
+          return _jsonBody(<dynamic>[
+            <String, dynamic>{
+              'server_id': 's-1',
+              'muted_until': muteUntil.toIso8601String(),
+            },
+          ]);
+        }
+        if (options.path.endsWith('/rpc/set_server_mute')) {
+          return _jsonBody(muteUntil.toIso8601String());
+        }
+        return _jsonBody(<String, dynamic>{});
+      });
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      final repo = LiveYapinRepository(
+        httpClient: YapinHttpClient(
+          dio: dio,
+          getAccessToken: () => 'tok',
+          refreshAccessToken: () async => null,
+          useHetznerProxy: false,
+        ),
+        realtimeClient: YapinRealtimeClient(),
+        currentUserId: 'u-1',
+      );
+      addTearDown(repo.dispose);
+
+      final settings = await repo.fetchServerNotificationSettings();
+      await repo.setServerNotificationLevel('s-1', 'all');
+      await repo.setServerNotificationSuppression(
+        's-1',
+        everyone: false,
+        roles: true,
+      );
+      final until = await repo.setServerMuteDuration('s-1', 60);
+
+      expect(settings.levels['s-1'], 'none');
+      expect(settings.quietEveryone, contains('s-1'));
+      expect(settings.quietRoles, isEmpty);
+      expect(settings.mutedUntil['s-1'], isNotNull);
+      expect(until, isNotNull);
+      expect(
+        adapter.requests
+            .singleWhere(
+              (request) => request.uri.path.endsWith('/rpc/set_notify_level'),
+            )
+            .body,
+        <String, dynamic>{'sid': 's-1', 'cid': null, 'lvl': 'all'},
+      );
+      expect(
+        adapter.requests
+            .where(
+              (request) => request.uri.path.endsWith('/rpc/set_notify_quiet'),
+            )
+            .map((request) => request.body),
+        <Object?>[
+          <String, dynamic>{'sid': 's-1', 'every': false},
+          <String, dynamic>{'sid': 's-1', 'roles': true},
+        ],
+      );
+      expect(
+        adapter.requests
+            .singleWhere(
+              (request) => request.uri.path.endsWith('/rpc/set_server_mute'),
+            )
+            .body,
+        <String, dynamic>{'sid': 's-1', 'mins': 60},
+      );
+    },
+  );
+
+  test(
     'privacy settings reuse Yapin profile and read receipt contracts',
     () async {
       final adapter = _FakeAdapter((options) async => _jsonBody(<dynamic>[]));

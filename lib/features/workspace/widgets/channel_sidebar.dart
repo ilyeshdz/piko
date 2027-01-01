@@ -45,6 +45,9 @@ class ChannelSidebar extends ConsumerStatefulWidget {
     this.onAddGroupMembers,
     this.onLeaveGroup,
     this.onOpenExternalLink,
+    this.onSetServerNotificationLevel,
+    this.onSetServerNotificationSuppression,
+    this.onSetServerMuteDuration,
   });
 
   final WorkspaceState state;
@@ -69,6 +72,15 @@ class ChannelSidebar extends ConsumerStatefulWidget {
   final ValueChanged<YapinChannel>? onAddGroupMembers;
   final ValueChanged<String>? onLeaveGroup;
   final ValueChanged<String>? onOpenExternalLink;
+  final void Function(String serverId, String? level)?
+  onSetServerNotificationLevel;
+  final void Function(
+    String serverId, {
+    required bool everyone,
+    required bool roles,
+  })?
+  onSetServerNotificationSuppression;
+  final void Function(String serverId, int? minutes)? onSetServerMuteDuration;
 
   @override
   ChannelSidebarState createState() => ChannelSidebarState();
@@ -168,6 +180,19 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
           server: server,
           isOwner: isOwner,
           isMuted: isMuted,
+          notificationLevel:
+              widget.state.serverNotificationLevels[server.id] ?? 'mentions',
+          quietEveryone: widget.state.serverQuietEveryoneIds.contains(
+            server.id,
+          ),
+          quietRoles: widget.state.serverQuietRoleIds.contains(server.id),
+          mutedUntil: widget.state.serverMuteUntil[server.id],
+          canSuppressMentions:
+              widget.state.isDemo ||
+              widget.state.isFeatureFlagEnabled(
+                'notify_suppress',
+                serverId: server.id,
+              ),
           canInvite: widget.state.hasPermission(server.id, 'create_invite'),
           canOpenSettings: canManage,
           eventsEnabled:
@@ -186,6 +211,24 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
               InviteServerDialog.show(context: context, server: server),
           onMarkRead: () => widget.onMarkServerRead(server.id),
           onToggleMute: () => widget.onToggleServerMuted(server.id),
+          onSetNotificationLevel: (level) =>
+              widget.onSetServerNotificationLevel?.call(server.id, level),
+          onSetQuietEveryone: (value) =>
+              widget.onSetServerNotificationSuppression?.call(
+                server.id,
+                everyone: value,
+                roles: widget.state.serverQuietRoleIds.contains(server.id),
+              ),
+          onSetQuietRoles: (value) =>
+              widget.onSetServerNotificationSuppression?.call(
+                server.id,
+                everyone: widget.state.serverQuietEveryoneIds.contains(
+                  server.id,
+                ),
+                roles: value,
+              ),
+          onSetMuteDuration: (minutes) =>
+              widget.onSetServerMuteDuration?.call(server.id, minutes),
           onOpenSettings: () =>
               ServerSettingsDialog.show(context: context, server: server),
           onLeave: () => widget.onLeaveServer(server.id),

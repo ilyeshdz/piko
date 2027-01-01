@@ -17,6 +17,7 @@ import '../models/yapin_privacy_settings.dart';
 import '../models/yapin_notification_preferences.dart';
 import '../models/yapin_authorized_app.dart';
 import '../models/server.dart';
+import '../models/server_notification_settings.dart';
 import '../models/server_event.dart';
 import '../models/server_onboarding.dart';
 import '../models/server_template.dart';
@@ -140,6 +141,14 @@ abstract class WorkspaceRepository {
   Future<String> getOrCreateServerInvite(String serverId);
   Future<void> setChannelMuted(String channelId, bool muted);
   Future<void> setServerMuted(String serverId, bool muted);
+  Future<ServerNotificationSettings> fetchServerNotificationSettings();
+  Future<void> setServerNotificationLevel(String serverId, String? level);
+  Future<void> setServerNotificationSuppression(
+    String serverId, {
+    required bool everyone,
+    required bool roles,
+  });
+  Future<DateTime?> setServerMuteDuration(String serverId, int? minutes);
   Future<void> leaveServer(String serverId);
 
   /// Renames the server and/or replaces its icon (`update_server` RPC).
@@ -1072,6 +1081,102 @@ class LiveYapinRepository implements WorkspaceRepository {
         },
       );
     }
+  }
+
+  @override
+  Future<ServerNotificationSettings> fetchServerNotificationSettings() async {
+    final levelRaw = await httpClient.rpc('my_notify_settings');
+    final levels = <String, String>{};
+    if (levelRaw is List) {
+      for (final item in levelRaw.whereType<Map>()) {
+        final row = Map<String, dynamic>.from(item);
+        final id = row['channel_id'] == null
+            ? row['server_id']?.toString()
+            : null;
+        final level = row['level']?.toString();
+        if (id != null && id.isNotEmpty && level != null) levels[id] = level;
+      }
+    }
+    final quietRaw = await httpClient.restGet(
+      'notify_quiet',
+      queryParameters: <String, dynamic>{
+        'select': 'server_id,quiet_everyone,quiet_roles',
+        'user_id': 'eq.$currentUserId',
+        'limit': 1000,
+      },
+    );
+    final everyone = <String>{};
+    final roles = <String>{};
+    if (quietRaw is List) {
+      for (final item in quietRaw.whereType<Map>()) {
+        final row = Map<String, dynamic>.from(item);
+        final id = row['server_id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        if (row['quiet_everyone'] == true) everyone.add(id);
+        if (row['quiet_roles'] == true) roles.add(id);
+      }
+    }
+    final muteRaw = await httpClient.restGet(
+      'server_mutes',
+      queryParameters: <String, dynamic>{
+        'select': 'server_id,muted_until',
+        'user_id': 'eq.$currentUserId',
+        'limit': 1000,
+      },
+    );
+    final until = <String, DateTime>{};
+    if (muteRaw is List) {
+      for (final item in muteRaw.whereType<Map>()) {
+        final row = Map<String, dynamic>.from(item);
+        final id = row['server_id']?.toString() ?? '';
+        final date = DateTime.tryParse(row['muted_until']?.toString() ?? '');
+        if (id.isNotEmpty && date != null && date.isAfter(DateTime.now())) {
+          until[id] = date.toLocal();
+        }
+      }
+    }
+    return ServerNotificationSettings(
+      levels: levels,
+      quietEveryone: everyone,
+      quietRoles: roles,
+      mutedUntil: until,
+    );
+  }
+
+  @override
+  Future<void> setServerNotificationLevel(
+    String serverId,
+    String? level,
+  ) async {
+    await httpClient.rpc(
+      'set_notify_level',
+      params: <String, dynamic>{'sid': serverId, 'cid': null, 'lvl': level},
+    );
+  }
+
+  @override
+  Future<void> setServerNotificationSuppression(
+    String serverId, {
+    required bool everyone,
+    required bool roles,
+  }) async {
+    await httpClient.rpc(
+      'set_notify_quiet',
+      params: <String, dynamic>{'sid': serverId, 'every': everyone},
+    );
+    await httpClient.rpc(
+      'set_notify_quiet',
+      params: <String, dynamic>{'sid': serverId, 'roles': roles},
+    );
+  }
+
+  @override
+  Future<DateTime?> setServerMuteDuration(String serverId, int? minutes) async {
+    final raw = await httpClient.rpc(
+      'set_server_mute',
+      params: <String, dynamic>{'sid': serverId, 'mins': minutes},
+    );
+    return raw is String ? DateTime.tryParse(raw)?.toLocal() : null;
   }
 
   @override
@@ -4621,6 +4726,30 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
 
   @override
   Future<void> setServerMuted(String serverId, bool muted) async {}
+
+  @override
+  Future<ServerNotificationSettings> fetchServerNotificationSettings() async =>
+      const ServerNotificationSettings();
+
+  @override
+  Future<void> setServerNotificationLevel(
+    String serverId,
+    String? level,
+  ) async {}
+
+  @override
+  Future<void> setServerNotificationSuppression(
+    String serverId, {
+    required bool everyone,
+    required bool roles,
+  }) async {}
+
+  @override
+  Future<DateTime?> setServerMuteDuration(
+    String serverId,
+    int? minutes,
+  ) async =>
+      minutes == null ? null : DateTime.now().add(Duration(minutes: minutes));
 
   @override
   Future<void> leaveServer(String serverId) async {}

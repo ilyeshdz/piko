@@ -106,6 +106,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   int _discoverBotRequestGeneration = 0;
   bool _stickersHydrated = false;
   final Map<String, Timer> _typingTimers = <String, Timer>{};
+  final Map<String, Timer> _serverMuteTimers = <String, Timer>{};
   final List<String> _recentChannelIds = <String>[];
   final List<String> _recentServerMemberLists = <String>[];
   final Set<String> _loadedHistoryChannels = <String>{};
@@ -178,6 +179,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       timer.cancel();
     }
     _typingTimers.clear();
+    for (final timer in _serverMuteTimers.values) {
+      timer.cancel();
+    }
+    _serverMuteTimers.clear();
   }
 
   Future<void> _initialize(WorkspaceRepository repo, int gen) async {
@@ -263,6 +268,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         }
       }
       state = initialState;
+      unawaited(_hydrateServerNotificationSettings(repo, gen));
       _primeServerMemberListRecency(initialServerId);
       _pruneProfilesIfNeeded();
       final friendAndBlockIds = <String>{
@@ -1111,6 +1117,151 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         noticeMessage: 'Could not mute server: $err',
       );
     }
+  }
+
+  Future<void> _hydrateServerNotificationSettings(
+    WorkspaceRepository repo,
+    int gen,
+  ) async {
+    try {
+      final settings = await repo.fetchServerNotificationSettings();
+      if (!ref.mounted || gen != _generation) return;
+      state = state.copyWith(
+        serverNotificationLevels: settings.levels,
+        serverQuietEveryoneIds: settings.quietEveryone,
+        serverQuietRoleIds: settings.quietRoles,
+        serverMuteUntil: settings.mutedUntil,
+        mutedServerIds: <String>{
+          ...state.mutedServerIds,
+          ...settings.mutedUntil.keys,
+        },
+      );
+      for (final entry in settings.mutedUntil.entries) {
+        _scheduleServerMuteExpiry(entry.key, entry.value);
+      }
+    } on Object catch (_) {
+      // Older accounts or a partial backend may not expose these optional
+      // settings yet; existing workspace behavior remains available.
+    }
+  }
+
+  Future<void> setServerNotificationLevel(
+    String serverId,
+    String? level,
+  ) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final previous = state.serverNotificationLevels;
+    final next = Map<String, String>.from(previous);
+    if (level == null) {
+      next.remove(serverId);
+    } else {
+      next[serverId] = level;
+    }
+    state = state.copyWith(serverNotificationLevels: next);
+    try {
+      await repo.setServerNotificationLevel(serverId, level);
+      if (!ref.mounted) return;
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        serverNotificationLevels: previous,
+        noticeMessage: 'Could not update server notifications: $err',
+      );
+    }
+  }
+
+  Future<void> setServerNotificationSuppression(
+    String serverId, {
+    required bool everyone,
+    required bool roles,
+  }) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final previousEveryone = state.serverQuietEveryoneIds;
+    final previousRoles = state.serverQuietRoleIds;
+    final nextEveryone = Set<String>.from(previousEveryone);
+    final nextRoles = Set<String>.from(previousRoles);
+    everyone ? nextEveryone.add(serverId) : nextEveryone.remove(serverId);
+    roles ? nextRoles.add(serverId) : nextRoles.remove(serverId);
+    state = state.copyWith(
+      serverQuietEveryoneIds: nextEveryone,
+      serverQuietRoleIds: nextRoles,
+    );
+    try {
+      await repo.setServerNotificationSuppression(
+        serverId,
+        everyone: everyone,
+        roles: roles,
+      );
+      if (!ref.mounted) return;
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        serverQuietEveryoneIds: previousEveryone,
+        serverQuietRoleIds: previousRoles,
+        noticeMessage: 'Could not update mention notifications: $err',
+      );
+    }
+  }
+
+  Future<void> setServerMuteDuration(String serverId, int? minutes) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final previousIds = state.mutedServerIds;
+    final previousUntil = state.serverMuteUntil;
+    final muted = minutes != 0;
+    final nextIds = Set<String>.from(previousIds);
+    if (muted) {
+      nextIds.add(serverId);
+    } else {
+      nextIds.remove(serverId);
+    }
+    final nextUntil = Map<String, DateTime>.from(previousUntil);
+    if (minutes != null && minutes > 0) {
+      nextUntil[serverId] = DateTime.now().add(Duration(minutes: minutes));
+    } else {
+      nextUntil.remove(serverId);
+    }
+    state = state.copyWith(mutedServerIds: nextIds, serverMuteUntil: nextUntil);
+    try {
+      final until = await repo.setServerMuteDuration(serverId, minutes);
+      if (!ref.mounted) return;
+      if (muted && until != null) {
+        state = state.copyWith(
+          serverMuteUntil: <String, DateTime>{
+            ...state.serverMuteUntil,
+            serverId: until,
+          },
+        );
+      }
+      _scheduleServerMuteExpiry(serverId, muted ? until : null);
+    } on Object catch (err) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        mutedServerIds: previousIds,
+        serverMuteUntil: previousUntil,
+        noticeMessage: 'Could not update server mute: $err',
+      );
+    }
+  }
+
+  void _scheduleServerMuteExpiry(String serverId, DateTime? until) {
+    _serverMuteTimers.remove(serverId)?.cancel();
+    if (until == null) return;
+    final delay = until.difference(DateTime.now());
+    if (delay.isNegative) return;
+    _serverMuteTimers[serverId] = Timer(delay, () {
+      if (!ref.mounted || state.serverMuteUntil[serverId] != until) return;
+      _serverMuteTimers.remove(serverId);
+      final nextIds = Set<String>.from(state.mutedServerIds)..remove(serverId);
+      final nextUntil = Map<String, DateTime>.from(state.serverMuteUntil)
+        ..remove(serverId);
+      state = state.copyWith(
+        mutedServerIds: nextIds,
+        serverMuteUntil: nextUntil,
+      );
+    });
   }
 
   Future<void> leaveServer(String serverId) async {

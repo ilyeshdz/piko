@@ -10,6 +10,7 @@ import 'tokens.dart';
 class PikoMenuEntry {
   const PikoMenuEntry({
     this.label = '',
+    this.description,
     this.icon,
     this.leadingWidget,
     this.shortcuts = const <String>[],
@@ -23,6 +24,7 @@ class PikoMenuEntry {
 
   const PikoMenuEntry.divider()
     : label = '',
+      description = null,
       icon = null,
       leadingWidget = null,
       shortcuts = const <String>[],
@@ -34,6 +36,7 @@ class PikoMenuEntry {
       onTap = null;
 
   final String label;
+  final String? description;
   final IconData? icon;
   final Widget? leadingWidget;
   final List<String> shortcuts;
@@ -211,93 +214,114 @@ class _MenuRowState extends State<_MenuRow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onPressed,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: _hovered
-                ? (entry.isDanger
-                      ? colors.danger.withValues(alpha: 0.14)
-                      : colors.hoverBg)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(PikoRadii.sm),
-          ),
-          child: Row(
-            children: <Widget>[
-              if (entry.leadingWidget != null) ...<Widget>[
-                entry.leadingWidget!,
-                const SizedBox(width: 9),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      entry.label,
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
+      child: Semantics(
+        button: true,
+        checked: entry.checked,
+        label: entry.description == null
+            ? entry.label
+            : '${entry.label}. ${entry.description}',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: _hovered
+                  ? (entry.isDanger
+                        ? colors.danger.withValues(alpha: 0.14)
+                        : colors.hoverBg)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+            ),
+            child: Row(
+              children: <Widget>[
+                if (entry.leadingWidget != null) ...<Widget>[
+                  entry.leadingWidget!,
+                  const SizedBox(width: 9),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        entry.label,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    if (entry.shortcuts.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          for (
-                            var i = 0;
-                            i < entry.shortcuts.length;
-                            i++
-                          ) ...<Widget>[
-                            if (i > 0) const SizedBox(width: 3),
-                            PikoKeycap(entry.shortcuts[i]),
+                      if (entry.description != null) ...<Widget>[
+                        const SizedBox(height: 2),
+                        Text(
+                          entry.description!,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                      if (entry.shortcuts.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            for (
+                              var i = 0;
+                              i < entry.shortcuts.length;
+                              i++
+                            ) ...<Widget>[
+                              if (i > 0) const SizedBox(width: 3),
+                              PikoKeycap(entry.shortcuts[i]),
+                            ],
                           ],
-                        ],
-                      ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (entry.checked != null)
-                Container(
-                  width: 17,
-                  height: 17,
-                  decoration: BoxDecoration(
-                    color: entry.checked! ? colors.accent : Colors.transparent,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
+                if (entry.checked != null)
+                  Container(
+                    width: 17,
+                    height: 17,
+                    decoration: BoxDecoration(
                       color: entry.checked!
                           ? colors.accent
-                          : colors.borderStrong,
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: entry.checked!
+                            ? colors.accent
+                            : colors.borderStrong,
+                      ),
                     ),
+                    child: entry.checked!
+                        ? const Icon(
+                            LucideIcons.check,
+                            size: 13,
+                            color: Colors.white,
+                          )
+                        : null,
+                  )
+                else if (entry.icon != null)
+                  Icon(
+                    entry.icon,
+                    size: 16,
+                    color: entry.isDanger
+                        ? colors.danger
+                        : colors.textSecondary,
                   ),
-                  child: entry.checked!
-                      ? const Icon(
-                          LucideIcons.check,
-                          size: 13,
-                          color: Colors.white,
-                        )
-                      : null,
-                )
-              else if (entry.icon != null)
-                Icon(
-                  entry.icon,
-                  size: 16,
-                  color: entry.isDanger ? colors.danger : colors.textSecondary,
-                ),
-              if (entry.hasSubmenu ||
-                  (entry.submenuEntries != null &&
-                      entry.submenuEntries!.isNotEmpty))
-                Icon(
-                  LucideIcons.chevronRight,
-                  size: 17,
-                  color: colors.textMuted,
-                ),
-            ],
+                if (entry.hasSubmenu ||
+                    (entry.submenuEntries != null &&
+                        entry.submenuEntries!.isNotEmpty))
+                  Icon(
+                    LucideIcons.chevronRight,
+                    size: 17,
+                    color: colors.textMuted,
+                  ),
+              ],
+            ),
           ),
         ),
       ),

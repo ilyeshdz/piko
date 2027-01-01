@@ -43,6 +43,10 @@ class WorkspaceState {
     this.mentionsByChannel = const <String, int>{},
     this.mutedChannelIds = const <String>{},
     this.mutedServerIds = const <String>{},
+    this.serverNotificationLevels = const <String, String>{},
+    this.serverQuietEveryoneIds = const <String>{},
+    this.serverQuietRoleIds = const <String>{},
+    this.serverMuteUntil = const <String, DateTime>{},
     this.blockedUserIds = const <String>{},
     this.friends = const <String, String>{},
     this.showingFriendsView = false,
@@ -101,6 +105,10 @@ class WorkspaceState {
   final Map<String, int> mentionsByChannel;
   final Set<String> mutedChannelIds;
   final Set<String> mutedServerIds;
+  final Map<String, String> serverNotificationLevels;
+  final Set<String> serverQuietEveryoneIds;
+  final Set<String> serverQuietRoleIds;
+  final Map<String, DateTime> serverMuteUntil;
   final Set<String> blockedUserIds;
   final Map<String, String> friends;
   final bool showingFriendsView;
@@ -665,6 +673,10 @@ class WorkspaceState {
     Map<String, int>? mentionsByChannel,
     Set<String>? mutedChannelIds,
     Set<String>? mutedServerIds,
+    Map<String, String>? serverNotificationLevels,
+    Set<String>? serverQuietEveryoneIds,
+    Set<String>? serverQuietRoleIds,
+    Map<String, DateTime>? serverMuteUntil,
     Set<String>? blockedUserIds,
     Map<String, String>? friends,
     bool? showingFriendsView,
@@ -724,6 +736,12 @@ class WorkspaceState {
       mentionsByChannel: mentionsByChannel ?? this.mentionsByChannel,
       mutedChannelIds: mutedChannelIds ?? this.mutedChannelIds,
       mutedServerIds: mutedServerIds ?? this.mutedServerIds,
+      serverNotificationLevels:
+          serverNotificationLevels ?? this.serverNotificationLevels,
+      serverQuietEveryoneIds:
+          serverQuietEveryoneIds ?? this.serverQuietEveryoneIds,
+      serverQuietRoleIds: serverQuietRoleIds ?? this.serverQuietRoleIds,
+      serverMuteUntil: serverMuteUntil ?? this.serverMuteUntil,
       blockedUserIds: blockedUserIds ?? this.blockedUserIds,
       friends: friends ?? this.friends,
       showingFriendsView: showingFriendsView ?? this.showingFriendsView,

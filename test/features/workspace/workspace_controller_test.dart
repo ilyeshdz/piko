@@ -21,6 +21,7 @@ import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/media_picker.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/models/server_notification_settings.dart';
 import 'package:piko/core/models/server_event.dart';
 import 'package:piko/core/models/server_onboarding.dart';
 import 'package:piko/core/models/server_template.dart';
@@ -530,6 +531,29 @@ class _FakeWorkspaceRepo implements WorkspaceRepository {
       mutedServers.remove(serverId);
     }
   }
+
+  @override
+  Future<ServerNotificationSettings> fetchServerNotificationSettings() async =>
+      const ServerNotificationSettings();
+
+  @override
+  Future<void> setServerNotificationLevel(
+    String serverId,
+    String? level,
+  ) async {}
+
+  @override
+  Future<void> setServerNotificationSuppression(
+    String serverId, {
+    required bool everyone,
+    required bool roles,
+  }) async {}
+
+  @override
+  Future<DateTime?> setServerMuteDuration(
+    String serverId,
+    int? minutes,
+  ) async => null;
 
   @override
   Future<void> leaveServer(String serverId) async {}

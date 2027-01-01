@@ -13,6 +13,11 @@ void main() {
         server: server,
         isOwner: false,
         isMuted: false,
+        notificationLevel: 'mentions',
+        quietEveryone: false,
+        quietRoles: false,
+        mutedUntil: null,
+        canSuppressMentions: true,
         canInvite: true,
         canOpenSettings: true,
         eventsEnabled: true,
@@ -22,6 +27,10 @@ void main() {
         onInvite: () => calls.add('invite'),
         onMarkRead: () => calls.add('read'),
         onToggleMute: () => calls.add('mute'),
+        onSetNotificationLevel: (_) => calls.add('level'),
+        onSetQuietEveryone: (_) => calls.add('everyone'),
+        onSetQuietRoles: (_) => calls.add('roles'),
+        onSetMuteDuration: (_) => calls.add('duration'),
         onOpenSettings: () => calls.add('settings'),
         onLeave: () => calls.add('leave'),
       );
@@ -29,12 +38,19 @@ void main() {
         'Invite people',
         'Server settings',
         'Mark as read',
-        'Mute server',
         'Leave server',
       ]) {
         actions.singleWhere((entry) => entry.label == label).onTap!();
       }
-      expect(calls, <String>['invite', 'settings', 'read', 'mute', 'leave']);
+      expect(calls, <String>['invite', 'settings', 'read', 'leave']);
+      final notifications = actions.singleWhere(
+        (entry) => entry.label == 'Notifications',
+      );
+      final mute15 = notifications.submenuEntries!.singleWhere(
+        (entry) => entry.label == 'For 15 minutes',
+      );
+      mute15.onTap!();
+      expect(calls.last, 'duration');
       expect(
         actions.singleWhere((entry) => entry.label == 'Leave server').isDanger,
         isTrue,
@@ -48,6 +64,11 @@ void main() {
       server: server,
       isOwner: true,
       isMuted: true,
+      notificationLevel: 'none',
+      quietEveryone: false,
+      quietRoles: false,
+      mutedUntil: null,
+      canSuppressMentions: false,
       canInvite: false,
       canOpenSettings: false,
       eventsEnabled: false,
@@ -57,6 +78,10 @@ void main() {
       onInvite: () {},
       onMarkRead: () {},
       onToggleMute: () {},
+      onSetNotificationLevel: (_) {},
+      onSetQuietEveryone: (_) {},
+      onSetQuietRoles: (_) {},
+      onSetMuteDuration: (_) {},
       onOpenSettings: () {},
       onLeave: () {},
     );
@@ -72,6 +97,6 @@ void main() {
       actions.map((entry) => entry.label),
       isNot(contains('Leave server')),
     );
-    expect(actions.map((entry) => entry.label), contains('Unmute server'));
+    expect(actions.map((entry) => entry.label), contains('Notifications'));
   });
 }
