@@ -1,10 +1,19 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Native macOS window chrome bridge (`dev.piko/window`) enabling custom
-/// integrated titlebar dragging, double-click zoom, and native menu callbacks.
+bool get supportsCustomWindowControls =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux);
+
+bool get supportsNativeTitleBarPreference =>
+    supportsCustomWindowControls ||
+    (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS);
+
+/// Desktop window chrome and native menu callbacks.
 class WindowBridge {
   WindowBridge({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(channelName) {
@@ -17,9 +26,27 @@ class WindowBridge {
       StreamController<void>.broadcast();
   final StreamController<void> _checkForUpdatesController =
       StreamController<void>.broadcast();
+  final StreamController<bool> _maximizedController =
+      StreamController<bool>.broadcast();
 
   Stream<void> get onOpenSettings => _openSettingsController.stream;
   Stream<void> get onCheckForUpdates => _checkForUpdatesController.stream;
+
+  Stream<bool> watchMaximized() => Stream.multi((controller) {
+    var receivedUpdate = false;
+    final subscription = _maximizedController.stream.listen((maximized) {
+      receivedUpdate = true;
+      controller.add(maximized);
+    }, onDone: controller.close);
+    controller.onCancel = subscription.cancel;
+    unawaited(
+      _invoke<bool>('isMaximized').then((maximized) {
+        if (!receivedUpdate && !controller.isClosed) {
+          controller.add(maximized ?? false);
+        }
+      }),
+    );
+  });
 
   Future<void> _handleIncomingCall(MethodCall call) async {
     if (call.method == 'openSettings' && !_openSettingsController.isClosed) {
@@ -27,28 +54,33 @@ class WindowBridge {
     } else if (call.method == 'checkForUpdates' &&
         !_checkForUpdatesController.isClosed) {
       _checkForUpdatesController.add(null);
+    } else if (call.method == 'maximizedChanged' &&
+        call.arguments is bool &&
+        !_maximizedController.isClosed) {
+      _maximizedController.add(call.arguments as bool);
     }
   }
 
-  Future<void> startDragging() async {
+  Future<T?> _invoke<T>(String method, [Object? arguments]) async {
     try {
-      await _channel.invokeMethod<void>('startDragging');
+      return await _channel.invokeMethod<T>(method, arguments);
     } on MissingPluginException {
-      // No-op outside native macOS window runner (tests, Linux, Windows).
+      return null;
     } on PlatformException {
-      // Ignore transient dragging failures.
+      return null;
     }
   }
 
-  Future<void> zoom() async {
-    try {
-      await _channel.invokeMethod<void>('zoom');
-    } on MissingPluginException {
-      // No-op outside native macOS window runner.
-    } on PlatformException {
-      // Ignore transient zoom failures.
-    }
-  }
+  Future<bool> setNativeTitleBar(bool native) async =>
+      await _invoke<bool>('setNativeTitleBar', native) ?? false;
+
+  Future<void> startDragging() => _invoke<void>('startDragging');
+
+  Future<void> zoom() => _invoke<void>('zoom');
+
+  Future<void> minimize() => _invoke<void>('minimize');
+
+  Future<void> close() => _invoke<void>('close');
 
   Future<bool> quitApp() async {
     try {
@@ -65,6 +97,7 @@ class WindowBridge {
     _channel.setMethodCallHandler(null);
     _openSettingsController.close();
     _checkForUpdatesController.close();
+    _maximizedController.close();
   }
 }
 

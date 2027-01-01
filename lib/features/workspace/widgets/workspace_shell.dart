@@ -17,6 +17,7 @@ import '../../auth/auth_controller.dart';
 import '../../settings/settings_controller.dart';
 import '../../settings/settings_modal.dart';
 import '../../updates/update_widgets.dart';
+import '../../window/window_title_bar.dart';
 import '../workspace_controller.dart';
 import 'forum_pane.dart';
 import 'server_lobby_view.dart';
@@ -241,7 +242,6 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final controller = ref.read(workspaceControllerProvider.notifier);
     final settings = ref.watch(settingsControllerProvider);
     final settingsCtrl = ref.read(settingsControllerProvider.notifier);
-    final windowBridge = ref.read(windowBridgeProvider);
     final colors = context.pikoColors;
 
     List<PikoMenuEntry> buildMemberModerationEntries(
@@ -1091,12 +1091,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       backgroundColor: colors.chatBg,
       body: Column(
         children: <Widget>[
-          PikoWindowTitleBar(
-            title: 'Piko',
-            trailing: const PikoUpdateTitlebarAction(),
-            onStartDragging: windowBridge.startDragging,
-            onDoubleTapZoom: windowBridge.zoom,
-          ),
+          const WindowTitleBar(),
           const PikoUpdateBar(),
           Expanded(child: body),
         ],

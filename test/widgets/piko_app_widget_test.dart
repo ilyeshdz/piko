@@ -11,6 +11,7 @@ import 'package:piko/app/app.dart';
 import 'package:piko/core/auth/session_storage.dart';
 import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/profile.dart';
+import 'package:piko/core/platform/window_bridge.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/settings/settings_controller.dart';
@@ -78,6 +79,13 @@ void main() {
     'Full Piko desktop flow: titlebar -> tooltips -> shortcuts -> settings -> sign out',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      const windowChannel = MethodChannel(WindowBridge.channelName);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(windowChannel, (call) async {
+        if (call.method == 'setNativeTitleBar') return true;
+        throw MissingPluginException();
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(windowChannel, null));
       await tester.binding.setSurfaceSize(const Size(1280, 820));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       SharedPreferences.setMockInitialValues(<String, Object>{
@@ -379,6 +387,18 @@ void main() {
       expect(find.text('Your themes'), findsNothing);
       expect(find.text('Typography'), findsWidgets);
       expect(find.text('Emoji set'), findsWidgets);
+      final nativeTitleBarSwitch = find.descendant(
+        of: find.widgetWithText(PikoSettingTile, 'Use native titlebar'),
+        matching: find.byType(PikoSwitch),
+      );
+      expect(find.byType(PikoWindowTitleBar), findsOneWidget);
+      await tester.tap(nativeTitleBarSwitch);
+      await tester.pumpAndSettle();
+      expect(find.byType(PikoWindowTitleBar), findsNothing);
+      await tester.tap(nativeTitleBarSwitch);
+      await tester.pumpAndSettle();
+      expect(find.byType(PikoWindowTitleBar), findsOneWidget);
+
       await tester.tap(find.text('System default'));
       await tester.pumpAndSettle();
       final fontPopover = find.byType(PikoPopoverSurface);

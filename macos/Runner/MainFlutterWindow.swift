@@ -54,6 +54,21 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       case "zoom":
         self.performZoom(nil)
         result(nil)
+      case "setNativeTitleBar":
+        guard let native = call.arguments as? Bool else {
+          result(FlutterError(code: "invalid_arguments",
+                              message: "Expected a titlebar preference.",
+                              details: nil))
+          return
+        }
+        if native {
+          self.styleMask.remove(.fullSizeContentView)
+        } else {
+          self.styleMask.insert(.fullSizeContentView)
+        }
+        self.titleVisibility = native ? .visible : .hidden
+        self.titlebarAppearsTransparent = !native
+        result(true)
       case "quitApp":
         result(nil)
         DispatchQueue.main.async {

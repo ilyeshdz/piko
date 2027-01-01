@@ -11,6 +11,8 @@ add_executable(${BINARY_NAME}
   "auth_webview_bridge.h"
   "main.cc"
   "my_application.cc"
+  "window_chrome.cc"
+  "window_chrome.h"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

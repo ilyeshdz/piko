@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/platform/window_bridge.dart';
 import '../../ui/piko_cosmetics_scope.dart';
 import '../../ui/piko_emoji_input.dart';
 import '../../ui/tokens.dart';
@@ -36,6 +37,8 @@ class PikoSettingsState {
     this.useBinaryRealtime = false,
     this.developerMode = false,
     this.highContrast = false,
+    this.useNativeTitleBar,
+    this.changingTitleBar = false,
     this.disableAllDecorations = false,
     this.showNameplates = true,
     this.showProfileEffects = true,
@@ -72,6 +75,9 @@ class PikoSettingsState {
   final bool useBinaryRealtime;
   final bool developerMode;
   final bool highContrast;
+  /// Effective native mode, once the desktop runner has accepted the preference.
+  final bool? useNativeTitleBar;
+  final bool changingTitleBar;
   final bool disableAllDecorations;
   final bool showNameplates;
   final bool showProfileEffects;
@@ -118,6 +124,8 @@ class PikoSettingsState {
     bool? useBinaryRealtime,
     bool? developerMode,
     bool? highContrast,
+    bool? useNativeTitleBar,
+    bool? changingTitleBar,
     bool? disableAllDecorations,
     bool? showNameplates,
     bool? showProfileEffects,
@@ -155,6 +163,8 @@ class PikoSettingsState {
       useBinaryRealtime: useBinaryRealtime ?? this.useBinaryRealtime,
       developerMode: developerMode ?? this.developerMode,
       highContrast: highContrast ?? this.highContrast,
+      useNativeTitleBar: useNativeTitleBar ?? this.useNativeTitleBar,
+      changingTitleBar: changingTitleBar ?? this.changingTitleBar,
       disableAllDecorations:
           disableAllDecorations ?? this.disableAllDecorations,
       showNameplates: showNameplates ?? this.showNameplates,
@@ -199,6 +209,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kHetzner = 'piko.settings.useHetznerProxy';
   static const String _kBinaryRt = 'piko.settings.useBinaryRealtime';
   static const String _kDevMode = 'piko.settings.developerMode';
+  static const String _kNativeTitleBar = 'piko.settings.useNativeTitleBar';
   static const String _kHighContrast = 'piko.settings.highContrast';
   static const String _kDisableAllDecorations =
       'piko.settings.disableAllDecorations';
@@ -301,6 +312,40 @@ class SettingsController extends Notifier<PikoSettingsState> {
       );
     } on Object {
       // Ignore unavailable SharedPreferences (e.g. unmocked unit tests).
+    }
+    if (!ref.mounted || !supportsNativeTitleBarPreference) return;
+    final native = _prefs?.get(_kNativeTitleBar) == true;
+    final applied = await ref
+        .read(windowBridgeProvider)
+        .setNativeTitleBar(native);
+    if (!ref.mounted || !applied) return;
+    state = state.copyWith(useNativeTitleBar: native);
+  }
+
+  Future<bool> setNativeTitleBar(bool native) async {
+    final previous = state.useNativeTitleBar;
+    if (previous == null || state.changingTitleBar) return false;
+    if (native == previous) return true;
+
+    state = state.copyWith(changingTitleBar: true);
+    final bridge = ref.read(windowBridgeProvider);
+    try {
+      final applied = await bridge.setNativeTitleBar(native);
+      if (!ref.mounted || !applied) return false;
+      state = state.copyWith(useNativeTitleBar: native);
+
+      try {
+        if (await _prefs?.setBool(_kNativeTitleBar, native) == true) return true;
+      } on Exception {
+        // Restore the previous titlebar when the preference cannot be saved.
+      }
+      if (!ref.mounted) return false;
+      final restored = await bridge.setNativeTitleBar(previous);
+      if (!ref.mounted) return false;
+      if (restored) state = state.copyWith(useNativeTitleBar: previous);
+      return false;
+    } finally {
+      if (ref.mounted) state = state.copyWith(changingTitleBar: false);
     }
   }
 

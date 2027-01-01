@@ -1287,6 +1287,40 @@ void main() {
       expect(trailingRect.right, lessThan(titleRect.left));
     },
   );
+  testWidgets('PikoWindowTitleBar dispatches desktop window controls', (
+    tester,
+  ) async {
+    final actions = <String>[];
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _wrap(
+        PikoWindowTitleBar(
+          maximized: true,
+          onStartDragging: () => actions.add('drag'),
+          onDoubleTapZoom: () => actions.add('zoom'),
+          onMinimize: () => actions.add('minimize'),
+          onToggleMaximize: () => actions.add('restore'),
+          onClose: () => actions.add('close'),
+        ),
+      ),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(actions, ['minimize']);
+    await tester.tap(find.bySemanticsLabel('Restore window'));
+    await tester.tap(find.bySemanticsLabel('Close window'));
+    final dragArea = tester.getTopLeft(find.byType(PikoWindowTitleBar)) +
+        const Offset(120, 15);
+    await tester.tapAt(dragArea);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(dragArea);
+    await tester.dragFrom(dragArea, const Offset(80, 0));
+    await tester.pumpAndSettle();
+    expect(actions, ['minimize', 'restore', 'close', 'zoom', 'drag']);
+    semantics.dispose();
+  });
+
   testWidgets(
     'PikoSlider supports pointer, keyboard, semantics and disabled state',
     (tester) async {

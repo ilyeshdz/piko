@@ -1,5 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:piko/core/platform/window_bridge.dart';
 import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/features/settings/custom_theme.dart';
 import 'package:piko/ui/piko_emoji_input.dart';
@@ -11,6 +16,53 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  test('applies, saves and reloads the desktop titlebar preference', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel(WindowBridge.channelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final requestedModes = <bool>[];
+    Completer<bool>? pending;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'setNativeTitleBar');
+      requestedModes.add(call.arguments as bool);
+      return pending == null ? true : await pending.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final container = ProviderContainer.test();
+    final controller = container.read(settingsControllerProvider.notifier);
+    await pumpEventQueue();
+    expect(container.read(settingsControllerProvider).useNativeTitleBar, isFalse);
+    expect(requestedModes, [false]);
+
+    pending = Completer<bool>();
+    final enabling = controller.setNativeTitleBar(true);
+    expect(container.read(settingsControllerProvider).changingTitleBar, isTrue);
+    expect(await controller.setNativeTitleBar(false), isFalse);
+    pending.complete(true);
+    expect(await enabling, isTrue);
+    expect(container.read(settingsControllerProvider).useNativeTitleBar, isTrue);
+
+    pending = Completer<bool>()..complete(false);
+    expect(await controller.setNativeTitleBar(false), isFalse);
+    expect(container.read(settingsControllerProvider).useNativeTitleBar, isTrue);
+    expect(container.read(settingsControllerProvider).changingTitleBar, isFalse);
+
+    pending = null;
+    final reopened = ProviderContainer.test();
+    final reopenedController = reopened.read(
+      settingsControllerProvider.notifier,
+    );
+    await pumpEventQueue();
+    expect(reopened.read(settingsControllerProvider).useNativeTitleBar, isTrue);
+    expect(await reopenedController.setNativeTitleBar(false), isTrue);
+    expect(requestedModes, [false, true, false, true, false]);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('piko.settings.useNativeTitleBar'), isFalse);
   });
 
   test('SettingsController manages theme, chat, favorites, folders, audio, and advanced flags', () {

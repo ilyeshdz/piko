@@ -17,6 +17,7 @@ class PikoIconButton extends StatefulWidget {
     this.iconSize = 17,
     this.color,
     this.tooltipDirection = PikoTooltipDirection.top,
+    this.keyboardFocusable = false,
   });
 
   final IconData icon;
@@ -29,6 +30,7 @@ class PikoIconButton extends StatefulWidget {
   final double iconSize;
   final Color? color;
   final PikoTooltipDirection tooltipDirection;
+  final bool keyboardFocusable;
 
   @override
   State<PikoIconButton> createState() => _PikoIconButtonState();
@@ -37,6 +39,7 @@ class PikoIconButton extends StatefulWidget {
 class _PikoIconButtonState extends State<PikoIconButton> {
   bool _hovered = false;
   bool _pressed = false;
+  bool _focusHighlighted = false;
 
   @override
   Widget build(BuildContext context) {
@@ -50,13 +53,13 @@ class _PikoIconButtonState extends State<PikoIconButton> {
               (widget.active || hovered
                   ? colors.textPrimary
                   : colors.textSecondary));
-    final bg = hovered || widget.active
+    final bg = hovered || _focusHighlighted || widget.active
         ? (widget.danger
               ? colors.danger.withValues(alpha: 0.14)
               : colors.activeItemBg)
         : Colors.transparent;
 
-    final button = MouseRegion(
+    Widget button = MouseRegion(
       cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: disabled ? null : (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() {
@@ -100,6 +103,20 @@ class _PikoIconButtonState extends State<PikoIconButton> {
         ),
       ),
     );
+
+    if (widget.keyboardFocusable) {
+      button = FocusableActionDetector(
+        enabled: !disabled,
+        onShowFocusHighlight: (value) =>
+            setState(() => _focusHighlighted = value),
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => widget.onPressed?.call(),
+          ),
+        },
+        child: button,
+      );
+    }
 
     if (widget.tooltip == null) return button;
     return PikoTooltip(

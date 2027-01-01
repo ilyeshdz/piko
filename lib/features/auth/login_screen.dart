@@ -2,11 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/platform/window_bridge.dart';
 import '../../ui/piko_ui.dart';
 import '../auth/auth_controller.dart';
 import '../settings/settings_controller.dart';
 import '../updates/update_widgets.dart';
+import '../window/window_title_bar.dart';
 
 class LoginScreen extends ConsumerWidget {
   const LoginScreen({super.key});
@@ -16,7 +16,6 @@ class LoginScreen extends ConsumerWidget {
     final auth = ref.watch(authControllerProvider);
     final settings = ref.watch(settingsControllerProvider);
     final colors = context.pikoColors;
-    final windowBridge = ref.read(windowBridgeProvider);
     final isBusy =
         auth.status == AuthStatus.authenticating ||
         auth.status == AuthStatus.initializing;
@@ -38,12 +37,7 @@ class LoginScreen extends ConsumerWidget {
       backgroundColor: colors.railBg,
       body: Column(
         children: <Widget>[
-          PikoWindowTitleBar(
-            title: 'Piko',
-            trailing: const PikoUpdateTitlebarAction(),
-            onStartDragging: windowBridge.startDragging,
-            onDoubleTapZoom: windowBridge.zoom,
-          ),
+          const WindowTitleBar(),
           const PikoUpdateBar(),
           Expanded(
             child: Stack(

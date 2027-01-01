@@ -17,6 +17,7 @@ import '../../core/models/yapin_privacy_settings.dart';
 import '../../core/models/yapin_authorized_app.dart';
 import '../../core/network/yapin_media_url.dart';
 import '../../core/platform/native_media_bridge.dart';
+import '../../core/platform/window_bridge.dart';
 import '../../ui/piko_ui.dart';
 import '../auth/auth_controller.dart';
 import '../updates/update_controller.dart';
@@ -1801,6 +1802,32 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (supportsNativeTitleBarPreference) ...[
+          PikoSettingsSection(
+            title: 'Window',
+            child: PikoSettingTile(
+              title: 'Use native titlebar',
+              description: 'Use your system’s titlebar and window controls.',
+              trailing: PikoSwitch(
+                value:
+                    settings.useNativeTitleBar ?? supportsCustomWindowControls,
+                onChanged:
+                    settings.useNativeTitleBar == null || settings.changingTitleBar
+                    ? null
+                    : (native) async {
+                        final saved = await controller.setNativeTitleBar(native);
+                        if (!mounted || !context.mounted || saved) return;
+                        showPikoToast(
+                          context: context,
+                          message: 'Could not save your titlebar preference.',
+                          variant: PikoToastVariant.danger,
+                        );
+                      },
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
         PikoSettingsSection(
           title: 'Typography',
           description: 'Choose a font and preview how it looks across Piko.',
