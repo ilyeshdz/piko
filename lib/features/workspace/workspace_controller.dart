@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart' show windowManager;
 import 'package:uuid/uuid.dart';
@@ -5060,7 +5061,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
   Future<void> _notifyForMessage(YapinMessage message) async {
     try {
-      if (await windowManager.isFocused()) return;
+      if (Platform.isMacOS) {
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          return;
+        }
+      } else if (await windowManager.isFocused()) {
+        return;
+      }
     } on Object {
       // Missing desktop window support is expected in widget tests.
     }
