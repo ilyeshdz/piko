@@ -237,8 +237,22 @@ class WorkspaceState {
   }
 
   YapinRole? primaryRoleForMember(String serverId, String userId) {
-    final assigned = rolesForMember(serverId, userId);
-    return assigned.isEmpty ? null : assigned.first;
+    final roles = rolesByServer[serverId];
+    final assignedIds = memberRolesByServer[serverId]?[userId];
+    if (roles == null ||
+        roles.isEmpty ||
+        assignedIds == null ||
+        assignedIds.isEmpty) {
+      return null;
+    }
+    YapinRole? best;
+    for (final role in roles) {
+      if (!assignedIds.contains(role.id)) continue;
+      if (best == null || role.position > best.position) {
+        best = role;
+      }
+    }
+    return best;
   }
 
   List<String> get activeTypingUsers {
@@ -310,16 +324,87 @@ class WorkspaceState {
     featureFlagsByKey,
   );
 
+  bool _canViewChannelFast(
+    YapinChannel channel,
+    Map<String, YapinServer> serverById,
+    Map<String, List<YapinRole>> myRolesCache,
+    Map<String, YapinChannel>? Function() channelById,
+  ) {
+    if (channel.isDm) return true;
+    final sid = channel.serverId;
+    if (sid == null) return true;
+    final server = serverById[sid];
+    if (server == null) return false;
+    final myRoles = myRolesCache.putIfAbsent(
+      sid,
+      () => rolesForMember(sid, currentUserId),
+    );
+    YapinChannel? parent;
+    final pid = channel.parentId;
+    if (channel.isThread && pid != null && pid.isNotEmpty) {
+      parent = channelById()?[pid];
+    }
+    return perms.canViewChannel(
+      server,
+      channel,
+      myRoles,
+      currentUserId,
+      channelOverrides:
+          channelOverridesByServer[sid] ?? const <YapinChannelOverride>[],
+      channelOverridesEnabled: isFeatureFlagEnabled(
+        'channel_perms',
+        serverId: sid,
+      ),
+      parentChannel: parent,
+    );
+  }
+
+  /// Count unread messages per server in one pass over channels.
+  Map<String, int> unreadCountsByServer() {
+    if (unreadByChannel.isEmpty) return const {};
+    final totals = <String, int>{};
+    final serverById = <String, YapinServer>{
+      for (final s in servers) s.id: s,
+    };
+    final myRolesCache = <String, List<YapinRole>>{};
+    Map<String, YapinChannel>? channelById;
+    Map<String, YapinChannel>? getChannelById() =>
+        channelById ??= {for (final c in channels) c.id: c};
+    for (final channel in channels) {
+      final sid = channel.serverId;
+      if (sid == null || mutedServerIds.contains(sid)) continue;
+      final count = unreadByChannel[channel.id] ?? 0;
+      if (count == 0 || mutedChannelIds.contains(channel.id)) continue;
+      if (_canViewChannelFast(channel, serverById, myRolesCache, getChannelById)) {
+        totals[sid] = (totals[sid] ?? 0) + count;
+      }
+    }
+    return totals;
+  }
+
   /// Count mentions and replies for the whole rail in one pass. Ordinary
   /// unread messages and thread mentions don't contribute to these badges.
   Map<String, int> notificationCounts() {
     if (mentionsByChannel.isEmpty) return const {};
     final totals = <String, int>{};
+    final serverById = <String, YapinServer>{
+      for (final s in servers) s.id: s,
+    };
+    final myRolesCache = <String, List<YapinRole>>{};
+    Map<String, YapinChannel>? channelById;
+    Map<String, YapinChannel>? getChannelById() =>
+        channelById ??= {for (final c in channels) c.id: c};
     for (final channel in channels) {
       final sid = channel.serverId;
       if (sid == null || channel.isThread) continue;
       final count = mentionsByChannel[channel.id] ?? 0;
-      if (count != 0 && canViewChannel(channel)) {
+      if (count != 0 &&
+          _canViewChannelFast(
+            channel,
+            serverById,
+            myRolesCache,
+            getChannelById,
+          )) {
         totals[sid] = (totals[sid] ?? 0) + count;
       }
     }

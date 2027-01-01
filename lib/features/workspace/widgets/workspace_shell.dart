@@ -283,46 +283,421 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     }
   }
 
-  Record? _badgeInputs;
-  Map<String, int> _badgeCounts = const {};
+  List<PikoMenuEntry> _buildMemberModerationEntries(
+    String? serverId,
+    String targetUserId,
+  ) {
+    if (serverId == null) return const <PikoMenuEntry>[];
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final entries = <PikoMenuEntry>[];
+    final isSelf = targetUserId == state.currentUserId;
+    final outranks = state.outranksMember(serverId, targetUserId);
+    final serverRoles = state.rolesByServer[serverId] ?? const [];
+    final assignedIds =
+        state.memberRolesByServer[serverId]?[targetUserId] ?? const <String>[];
+
+    if (!isSelf &&
+        outranks &&
+        state.hasPermission(serverId, 'manage_roles') &&
+        serverRoles.isNotEmpty) {
+      entries.add(
+        PikoMenuEntry(
+          label: 'Roles',
+          icon: LucideIcons.shield,
+          hasSubmenu: true,
+          submenuEntries: <PikoMenuEntry>[
+            for (final role in serverRoles)
+              PikoMenuEntry(
+                label: role.name,
+                checked: assignedIds.contains(role.id),
+                onTap: () => controller.toggleMemberRole(
+                  serverId,
+                  targetUserId,
+                  role.id,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    if ((isSelf && state.hasPermission(serverId, 'change_nickname')) ||
+        (outranks && state.hasPermission(serverId, 'manage_nicknames'))) {
+      entries.add(
+        PikoMenuEntry(
+          label: 'Change nickname',
+          icon: LucideIcons.edit,
+          onTap: () => _showNicknameDialog(
+            context: context,
+            initial: state.memberNicknames[serverId]?[targetUserId] ?? '',
+            onSave: (nick) =>
+                controller.setMemberNickname(serverId, targetUserId, nick),
+          ),
+        ),
+      );
+    }
+
+    if (!isSelf &&
+        outranks &&
+        state.hasPermission(serverId, 'timeout_members')) {
+      entries.add(
+        PikoMenuEntry(
+          label: 'Timeout',
+          icon: LucideIcons.timer,
+          hasSubmenu: true,
+          submenuEntries: <PikoMenuEntry>[
+            PikoMenuEntry(
+              label: '5 minutes',
+              onTap: () =>
+                  controller.timeoutMember(serverId, targetUserId, minutes: 5),
+            ),
+            PikoMenuEntry(
+              label: '10 minutes',
+              onTap: () =>
+                  controller.timeoutMember(serverId, targetUserId, minutes: 10),
+            ),
+            PikoMenuEntry(
+              label: '1 hour',
+              onTap: () =>
+                  controller.timeoutMember(serverId, targetUserId, minutes: 60),
+            ),
+            PikoMenuEntry(
+              label: '1 day',
+              onTap: () => controller.timeoutMember(
+                serverId,
+                targetUserId,
+                minutes: 1440,
+              ),
+            ),
+            PikoMenuEntry(
+              label: '7 days',
+              onTap: () => controller.timeoutMember(
+                serverId,
+                targetUserId,
+                minutes: 10080,
+              ),
+            ),
+            const PikoMenuEntry.divider(),
+            PikoMenuEntry(
+              label: 'Clear timeout',
+              onTap: () =>
+                  controller.timeoutMember(serverId, targetUserId, minutes: 0),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!isSelf && outranks && state.hasPermission(serverId, 'kick_members')) {
+      entries.add(
+        PikoMenuEntry(
+          label: 'Kick member',
+          icon: LucideIcons.userMinus,
+          isDanger: true,
+          onTap: () => controller.kickMember(serverId, targetUserId),
+        ),
+      );
+    }
+
+    if (!isSelf && outranks && state.hasPermission(serverId, 'ban_members')) {
+      entries.add(
+        PikoMenuEntry(
+          label: 'Ban member',
+          icon: LucideIcons.gavel,
+          isDanger: true,
+          onTap: () => controller.banMember(serverId, targetUserId),
+        ),
+      );
+    }
+
+    return entries;
+  }
+
+  void _openMemberCard(String userId, Offset anchor) {
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final profile = state.profiles[userId];
+    if (profile == null) return;
+    final serverId = state.activeServerId ?? state.activeChannel?.serverId;
+    final roles = serverId != null
+        ? state.rolesForMember(serverId, userId)
+        : const [];
+    final isSelf = userId == state.currentUserId;
+
+    void openFullProfile(String userId) {
+      final latestState = ref.read(workspaceControllerProvider);
+      final latestSettings = ref.read(settingsControllerProvider);
+      final latestProfile = latestState.profiles[userId];
+      if (latestProfile == null) return;
+      final latestServerId =
+          latestState.activeServerId ?? latestState.activeChannel?.serverId;
+      final latestRoles = latestServerId != null
+          ? latestState.rolesForMember(latestServerId, userId)
+          : const [];
+      final latestIsSelf = userId == latestState.currentUserId;
+      final friendStatus = latestState.friends[userId];
+      final extraEntries = <PikoMenuEntry>[
+        if (!latestIsSelf) ...<PikoMenuEntry>[
+          if (friendStatus == 'accepted')
+            PikoMenuEntry(
+              label: 'Remove friend',
+              icon: LucideIcons.userMinus,
+              isDanger: true,
+              onTap: () => controller.removeFriend(userId),
+            )
+          else if (friendStatus == 'incoming')
+            PikoMenuEntry(
+              label: 'Accept friend request',
+              icon: LucideIcons.userCheck,
+              onTap: () =>
+                  controller.respondFriendRequest(userId, accept: true),
+            )
+          else if (friendStatus == null)
+            PikoMenuEntry(
+              label: 'Add friend',
+              icon: LucideIcons.userPlus,
+              onTap: () => controller.sendFriendRequest(latestProfile.username),
+            ),
+        ],
+        ..._buildMemberModerationEntries(latestServerId, userId),
+      ];
+      showFullProfileModal(
+        context: context,
+        profile: latestProfile,
+        presenceStatus: latestIsSelf
+            ? latestSettings.presenceStatus
+            : latestState.presenceByUser[userId],
+        roles: List.unmodifiable(latestRoles),
+        isSelf: latestIsSelf,
+        isBlocked: latestState.blockedUserIds.contains(userId),
+        profiles: latestState.profiles,
+        servers: latestState.servers,
+        channels: latestState.allChannels,
+        emojisById: latestState.emojisById,
+        onFetchMutuals: controller.fetchMutuals,
+        onMessage: () {
+          if (latestIsSelf) {
+            _toggleSettings(SettingsTab.profile);
+          } else {
+            controller.openDmWithUser(userId);
+          }
+        },
+        onToggleBlock: controller.toggleBlockUser,
+        onSelectServer: controller.selectServer,
+        onOpenDm: controller.openDmWithUser,
+        onLinkTap: (url) => _openExternalLink(context, url),
+        extraMenuEntries: extraEntries,
+        developerMode: latestSettings.developerMode,
+      );
+    }
+
+    showMemberProfilePopover(
+      context: context,
+      profile: profile,
+      presenceStatus: state.presenceByUser[userId],
+      roles: List.unmodifiable(roles),
+      isSelf: isSelf,
+      anchor: anchor,
+      profiles: state.profiles,
+      channels: state.allChannels,
+      emojisById: state.emojisById,
+      onLinkTap: (url) => _openExternalLink(context, url),
+      onViewFullProfile: () => openFullProfile(userId),
+      onMessage: () {
+        if (isSelf) {
+          _toggleSettings(SettingsTab.profile);
+        } else {
+          controller.openDmWithUser(userId);
+        }
+      },
+      onQuickMessage: (text) => controller.sendDirectMessage(userId, text),
+    );
+  }
+
+  void _openSelfCard() {
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final settings = ref.read(settingsControllerProvider);
+    final settingsCtrl = ref.read(settingsControllerProvider.notifier);
+    final profile = state.currentProfile;
+    if (profile == null) return;
+    showSelfProfilePopover(
+      context: context,
+      profile: profile,
+      presenceStatus: settings.presenceStatus,
+      profiles: state.profiles,
+      channels: state.allChannels,
+      emojisById: state.emojisById,
+      developerMode: settings.developerMode,
+      onLinkTap: (url) => _openExternalLink(context, url),
+      onViewFullProfile: () {
+        final latestState = ref.read(workspaceControllerProvider);
+        final latestSettings = ref.read(settingsControllerProvider);
+        final latestProfile = latestState.currentProfile;
+        if (latestProfile == null) return;
+        final selfId = latestState.currentUserId;
+        final roles = latestState.activeServerId != null
+            ? latestState.rolesForMember(latestState.activeServerId!, selfId)
+            : const [];
+        showFullProfileModal(
+          context: context,
+          profile: latestProfile,
+          presenceStatus: latestSettings.presenceStatus,
+          roles: List.unmodifiable(roles),
+          isSelf: true,
+          isBlocked: false,
+          profiles: latestState.profiles,
+          servers: latestState.servers,
+          channels: latestState.allChannels,
+          emojisById: latestState.emojisById,
+          onFetchMutuals: controller.fetchMutuals,
+          onMessage: () => _toggleSettings(SettingsTab.profile),
+          onToggleBlock: controller.toggleBlockUser,
+          onSelectServer: controller.selectServer,
+          onOpenDm: controller.openDmWithUser,
+          developerMode: latestSettings.developerMode,
+          onLinkTap: (url) => _openExternalLink(context, url),
+        );
+      },
+      onChangePresence: (st) {
+        settingsCtrl.setPresenceStatus(st);
+        controller.updateMyPresence(st);
+      },
+      onEditProfile: () => _toggleSettings(SettingsTab.profile),
+      onSignOut: () => ref.read(authControllerProvider.notifier).signOut(),
+    );
+  }
+
+  void _openCreateGroupDialog() {
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final mediaBridge = ref.read(nativeMediaBridgeProvider);
+    CreateGroupDialog.show(
+      context: context,
+      friendIds: state.acceptedFriendIds,
+      profiles: state.profiles,
+      presenceByUser: state.presenceByUser,
+      maxMembers: state.maxGroupMembers,
+      mediaBridge: mediaBridge,
+      onCreate: ({required memberIds, name, iconFile}) => controller
+          .createGroupDm(memberIds: memberIds, name: name, iconFile: iconFile),
+    );
+  }
+
+  void _openCreateServerDialog() {
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final mediaBridge = ref.read(nativeMediaBridgeProvider);
+    CreateServerDialog.show(
+      context: context,
+      mediaBridge: mediaBridge,
+      onCreate: (name, description, template, iconFile) => controller
+          .createServer(
+            name: name,
+            description: description,
+            template: template,
+            iconFile: iconFile,
+          ),
+      onJoin: controller.joinServerByInvite,
+    );
+  }
+
+  void _openAddGroupMembersDialog(YapinChannel channel) {
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    CreateGroupDialog.show(
+      context: context,
+      friendIds: state.acceptedFriendIds,
+      profiles: state.profiles,
+      presenceByUser: state.presenceByUser,
+      maxMembers: state.maxGroupMembers,
+      existingMemberIds: channel.memberIds.toSet(),
+      titleOverride: 'Add friends to group',
+      submitLabelOverride: 'Add members',
+      skipStepTwo: true,
+      onCreate: ({required memberIds, name, iconFile}) =>
+          controller.addGroupMembers(channel.id, memberIds),
+    );
+  }
+
+  void _openGroupSettingsDialog(YapinChannel channel) {
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final mediaBridge = ref.read(nativeMediaBridgeProvider);
+    GroupSettingsDialog.show(
+      context: context,
+      channel: channel,
+      currentUserId: state.currentUserId,
+      profiles: state.profiles,
+      mediaBridge: mediaBridge,
+      onSave: controller.updateGroupDm,
+      onRemoveMember: controller.removeGroupMember,
+      onLeave: (cid) => controller.leaveGroupDm(cid),
+    );
+  }
+
+  void _openEditChannel(YapinChannel channel) {
+    _channelSidebarKey.currentState?.openEditChannel(context, channel);
+  }
+
+  void _openInviteDialog(String serverId) {
+    final srv = ref
+        .read(workspaceControllerProvider)
+        .servers
+        .where((s) => s.id == serverId)
+        .firstOrNull;
+    if (srv != null) {
+      InviteServerDialog.show(context: context, server: srv);
+    }
+  }
+
+  void _openMemberContextMenu(String userId, Offset anchor) {
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final settings = ref.read(settingsControllerProvider);
+    final sid = state.activeServerId ?? state.activeChannel?.serverId;
+    final isSelf = userId == state.currentUserId;
+    final modEntries = _buildMemberModerationEntries(sid, userId);
+    showPikoPopoverMenu(
+      context: context,
+      position: anchor,
+      width: 224,
+      entries: <PikoMenuEntry>[
+        PikoMenuEntry(
+          label: 'View profile',
+          icon: LucideIcons.userRound,
+          onTap: () => _openMemberCard(userId, anchor),
+        ),
+        if (!isSelf)
+          PikoMenuEntry(
+            label: 'Message',
+            icon: LucideIcons.messageCircle,
+            onTap: () => controller.openDmWithUser(userId),
+          ),
+        if (modEntries.isNotEmpty) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          ...modEntries,
+        ],
+        if (settings.developerMode) ...<PikoMenuEntry>[
+          const PikoMenuEntry.divider(),
+          PikoMenuEntry(
+            label: 'Copy user ID',
+            icon: LucideIcons.badge,
+            onTap: () => Clipboard.setData(ClipboardData(text: userId)),
+          ),
+        ],
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(workspaceControllerProvider);
-    final badgeInputs = (state.visibilityInputs, state.mentionsByChannel);
-    if (_badgeInputs != badgeInputs) {
-      _badgeCounts = state.notificationCounts();
-      _badgeInputs = badgeInputs;
-    }
-    final badges = _badgeCounts;
-    final controller = ref.read(workspaceControllerProvider.notifier);
-    final openChannel = ref.read(workspaceChannelNavigationProvider);
-    final settings = ref.watch(
-      settingsControllerProvider.select(
-        (s) => (
-          openFolderIds: s.openFolderIds,
-          favoriteChannelIds: s.favoriteChannelIds,
-          developerMode: s.developerMode,
-          hideMutedChannelsServerIds: s.hideMutedChannelsServerIds,
-          presenceStatus: s.presenceStatus,
-          micMuted: s.micMuted,
-          deafened: s.deafened,
-          keybindOverrides: s.keybindOverrides,
-          compactMode: s.compactMode,
-          quickReactionEmojis: s.quickReactionEmojis,
-          showTypingIndicators: s.showTypingIndicators,
-          sendOnEnter: s.sendOnEnter,
-        ),
+    final (isBootstrapping, errorMessage) = ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (s.isBootstrapping, s.errorMessage),
       ),
     );
-    final settingsCtrl = ref.read(settingsControllerProvider.notifier);
-    final voice = ref.watch(
-      voiceControllerProvider.select((state) => state.call),
-    );
-    final voiceRosters = ref.watch(
-      voiceControllerProvider.select((state) => state.rosters),
-    );
-    final voiceCtrl = ref.read(voiceControllerProvider.notifier);
+    final controller = ref.read(workspaceControllerProvider.notifier);
     ref.listen(voiceControllerProvider.select((state) => state.message), (
       _,
       message,
@@ -337,294 +712,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
 
     final colors = context.pikoColors;
 
-    List<PikoMenuEntry> buildMemberModerationEntries(
-      String? serverId,
-      String targetUserId,
-    ) {
-      if (serverId == null) return const <PikoMenuEntry>[];
-      final entries = <PikoMenuEntry>[];
-      final isSelf = targetUserId == state.currentUserId;
-      final outranks = state.outranksMember(serverId, targetUserId);
-      final serverRoles = state.rolesByServer[serverId] ?? const [];
-      final assignedIds =
-          state.memberRolesByServer[serverId]?[targetUserId] ??
-          const <String>[];
-
-      if (!isSelf &&
-          outranks &&
-          state.hasPermission(serverId, 'manage_roles') &&
-          serverRoles.isNotEmpty) {
-        entries.add(
-          PikoMenuEntry(
-            label: 'Roles',
-            icon: LucideIcons.shield,
-            hasSubmenu: true,
-            submenuEntries: <PikoMenuEntry>[
-              for (final role in serverRoles)
-                PikoMenuEntry(
-                  label: role.name,
-                  checked: assignedIds.contains(role.id),
-                  onTap: () => controller.toggleMemberRole(
-                    serverId,
-                    targetUserId,
-                    role.id,
-                  ),
-                ),
-            ],
-          ),
-        );
-      }
-
-      if ((isSelf && state.hasPermission(serverId, 'change_nickname')) ||
-          (outranks && state.hasPermission(serverId, 'manage_nicknames'))) {
-        entries.add(
-          PikoMenuEntry(
-            label: 'Change nickname',
-            icon: LucideIcons.edit,
-            onTap: () => _showNicknameDialog(
-              context: context,
-              initial: state.memberNicknames[serverId]?[targetUserId] ?? '',
-              onSave: (nick) =>
-                  controller.setMemberNickname(serverId, targetUserId, nick),
-            ),
-          ),
-        );
-      }
-
-      if (!isSelf &&
-          outranks &&
-          state.hasPermission(serverId, 'timeout_members')) {
-        entries.add(
-          PikoMenuEntry(
-            label: 'Timeout',
-            icon: LucideIcons.timer,
-            hasSubmenu: true,
-            submenuEntries: <PikoMenuEntry>[
-              PikoMenuEntry(
-                label: '5 minutes',
-                onTap: () => controller.timeoutMember(
-                  serverId,
-                  targetUserId,
-                  minutes: 5,
-                ),
-              ),
-              PikoMenuEntry(
-                label: '10 minutes',
-                onTap: () => controller.timeoutMember(
-                  serverId,
-                  targetUserId,
-                  minutes: 10,
-                ),
-              ),
-              PikoMenuEntry(
-                label: '1 hour',
-                onTap: () => controller.timeoutMember(
-                  serverId,
-                  targetUserId,
-                  minutes: 60,
-                ),
-              ),
-              PikoMenuEntry(
-                label: '1 day',
-                onTap: () => controller.timeoutMember(
-                  serverId,
-                  targetUserId,
-                  minutes: 1440,
-                ),
-              ),
-              PikoMenuEntry(
-                label: '7 days',
-                onTap: () => controller.timeoutMember(
-                  serverId,
-                  targetUserId,
-                  minutes: 10080,
-                ),
-              ),
-              const PikoMenuEntry.divider(),
-              PikoMenuEntry(
-                label: 'Clear timeout',
-                onTap: () => controller.timeoutMember(
-                  serverId,
-                  targetUserId,
-                  minutes: 0,
-                ),
-              ),
-            ],
-          ),
-        );
-      }
-
-      if (!isSelf &&
-          outranks &&
-          state.hasPermission(serverId, 'kick_members')) {
-        entries.add(
-          PikoMenuEntry(
-            label: 'Kick member',
-            icon: LucideIcons.userMinus,
-            isDanger: true,
-            onTap: () => controller.kickMember(serverId, targetUserId),
-          ),
-        );
-      }
-
-      if (!isSelf && outranks && state.hasPermission(serverId, 'ban_members')) {
-        entries.add(
-          PikoMenuEntry(
-            label: 'Ban member',
-            icon: LucideIcons.gavel,
-            isDanger: true,
-            onTap: () => controller.banMember(serverId, targetUserId),
-          ),
-        );
-      }
-
-      return entries;
-    }
-
-    void openMemberCard(String userId, Offset anchor) {
-      final profile = state.profiles[userId];
-      if (profile == null) return;
-      final serverId = state.activeServerId ?? state.activeChannel?.serverId;
-      final roles = serverId != null
-          ? state.rolesForMember(serverId, userId)
-          : const [];
-      final isSelf = userId == state.currentUserId;
-
-      void openFullProfile(String userId) {
-        final profile = state.profiles[userId];
-        if (profile == null) return;
-        final serverId = state.activeServerId ?? state.activeChannel?.serverId;
-        final roles = serverId != null
-            ? state.rolesForMember(serverId, userId)
-            : const [];
-        final isSelf = userId == state.currentUserId;
-        final friendStatus = state.friends[userId];
-        final extraEntries = <PikoMenuEntry>[
-          if (!isSelf) ...<PikoMenuEntry>[
-            if (friendStatus == 'accepted')
-              PikoMenuEntry(
-                label: 'Remove friend',
-                icon: LucideIcons.userMinus,
-                isDanger: true,
-                onTap: () => controller.removeFriend(userId),
-              )
-            else if (friendStatus == 'incoming')
-              PikoMenuEntry(
-                label: 'Accept friend request',
-                icon: LucideIcons.userCheck,
-                onTap: () =>
-                    controller.respondFriendRequest(userId, accept: true),
-              )
-            else if (friendStatus == null)
-              PikoMenuEntry(
-                label: 'Add friend',
-                icon: LucideIcons.userPlus,
-                onTap: () => controller.sendFriendRequest(profile.username),
-              ),
-          ],
-          ...buildMemberModerationEntries(serverId, userId),
-        ];
-        showFullProfileModal(
-          context: context,
-          profile: profile,
-          presenceStatus: isSelf
-              ? settings.presenceStatus
-              : state.presenceByUser[userId],
-          roles: List.unmodifiable(roles),
-          isSelf: isSelf,
-          isBlocked: state.blockedUserIds.contains(userId),
-          profiles: state.profiles,
-          servers: state.servers,
-          channels: state.allChannels,
-          emojisById: state.emojisById,
-          onFetchMutuals: controller.fetchMutuals,
-          onMessage: () {
-            if (isSelf) {
-              _toggleSettings(SettingsTab.profile);
-            } else {
-              controller.openDmWithUser(userId);
-            }
-          },
-          onToggleBlock: controller.toggleBlockUser,
-          onSelectServer: controller.selectServer,
-          onOpenDm: controller.openDmWithUser,
-          onLinkTap: (url) => _openExternalLink(context, url),
-          extraMenuEntries: extraEntries,
-          developerMode: settings.developerMode,
-        );
-      }
-
-      showMemberProfilePopover(
-        context: context,
-        profile: profile,
-        presenceStatus: state.presenceByUser[userId],
-        roles: List.unmodifiable(roles),
-        isSelf: isSelf,
-        anchor: anchor,
-        profiles: state.profiles,
-        channels: state.allChannels,
-        emojisById: state.emojisById,
-        onLinkTap: (url) => _openExternalLink(context, url),
-        onViewFullProfile: () => openFullProfile(userId),
-        onMessage: () {
-          if (isSelf) {
-            _toggleSettings(SettingsTab.profile);
-          } else {
-            controller.openDmWithUser(userId);
-          }
-        },
-        onQuickMessage: (text) => controller.sendDirectMessage(userId, text),
-      );
-    }
-
-    void openSelfCard() {
-      final profile = state.currentProfile;
-      if (profile == null) return;
-      showSelfProfilePopover(
-        context: context,
-        profile: profile,
-        presenceStatus: settings.presenceStatus,
-        profiles: state.profiles,
-        channels: state.allChannels,
-        emojisById: state.emojisById,
-        developerMode: settings.developerMode,
-        onLinkTap: (url) => _openExternalLink(context, url),
-        onViewFullProfile: () {
-          final selfId = state.currentUserId;
-          final roles = state.activeServerId != null
-              ? state.rolesForMember(state.activeServerId!, selfId)
-              : const [];
-          showFullProfileModal(
-            context: context,
-            profile: profile,
-            presenceStatus: settings.presenceStatus,
-            roles: List.unmodifiable(roles),
-            isSelf: true,
-            isBlocked: false,
-            profiles: state.profiles,
-            servers: state.servers,
-            channels: state.allChannels,
-            emojisById: state.emojisById,
-            onFetchMutuals: controller.fetchMutuals,
-            onMessage: () => _toggleSettings(SettingsTab.profile),
-            onToggleBlock: controller.toggleBlockUser,
-            onSelectServer: controller.selectServer,
-            onOpenDm: controller.openDmWithUser,
-            developerMode: settings.developerMode,
-            onLinkTap: (url) => _openExternalLink(context, url),
-          );
-        },
-        onChangePresence: (st) {
-          settingsCtrl.setPresenceStatus(st);
-          controller.updateMyPresence(st);
-        },
-        onEditProfile: () => _toggleSettings(SettingsTab.profile),
-        onSignOut: () => ref.read(authControllerProvider.notifier).signOut(),
-      );
-    }
-
     Widget body;
-    if (state.isBootstrapping) {
+    if (isBootstrapping) {
       body = Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -638,7 +727,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           ],
         ),
       );
-    } else if (state.errorMessage != null) {
+    } else if (errorMessage != null) {
       body = Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -659,7 +748,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  state.errorMessage!,
+                  errorMessage,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),
@@ -683,85 +772,6 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         ),
       );
     } else {
-      final activeCid = state.activeChannelId;
-      final activeVoiceChannel = state.activeChannel?.isVoice == true
-          ? state.activeChannel
-          : null;
-      final activeVoiceMembers = activeVoiceChannel == null
-          ? const <RtVoiceMember>[]
-          : (voiceRosters[activeVoiceChannel.serverId] ??
-                    const <RtVoiceMember>[])
-                .where((member) => member.channelId == activeVoiceChannel.id)
-                .toList();
-      final isFavorite =
-          activeCid != null && settings.favoriteChannelIds.contains(activeCid);
-      final isFriendsView =
-          state.navSection == WorkspaceNavSection.dms &&
-          state.showingFriendsView;
-      final isDiscoverView = state.navSection == WorkspaceNavSection.discover;
-      final mediaBridge = ref.read(nativeMediaBridgeProvider);
-
-      void openCreateGroupDialog() {
-        CreateGroupDialog.show(
-          context: context,
-          friendIds: state.acceptedFriendIds,
-          profiles: state.profiles,
-          presenceByUser: state.presenceByUser,
-          maxMembers: state.maxGroupMembers,
-          mediaBridge: mediaBridge,
-          onCreate: ({required memberIds, name, iconFile}) =>
-              controller.createGroupDm(
-                memberIds: memberIds,
-                name: name,
-                iconFile: iconFile,
-              ),
-        );
-      }
-
-      void openCreateServerDialog() {
-        CreateServerDialog.show(
-          context: context,
-          mediaBridge: mediaBridge,
-          onCreate: (name, description, template, iconFile) =>
-              controller.createServer(
-                name: name,
-                description: description,
-                template: template,
-                iconFile: iconFile,
-              ),
-          onJoin: controller.joinServerByInvite,
-        );
-      }
-
-      void openAddGroupMembersDialog(YapinChannel channel) {
-        CreateGroupDialog.show(
-          context: context,
-          friendIds: state.acceptedFriendIds,
-          profiles: state.profiles,
-          presenceByUser: state.presenceByUser,
-          maxMembers: state.maxGroupMembers,
-          existingMemberIds: channel.memberIds.toSet(),
-          titleOverride: 'Add friends to group',
-          submitLabelOverride: 'Add members',
-          skipStepTwo: true,
-          onCreate: ({required memberIds, name, iconFile}) =>
-              controller.addGroupMembers(channel.id, memberIds),
-        );
-      }
-
-      void openGroupSettingsDialog(YapinChannel channel) {
-        GroupSettingsDialog.show(
-          context: context,
-          channel: channel,
-          currentUserId: state.currentUserId,
-          profiles: state.profiles,
-          mediaBridge: mediaBridge,
-          onSave: controller.updateGroupDm,
-          onRemoveMember: controller.removeGroupMember,
-          onLeave: (cid) => controller.leaveGroupDm(cid),
-        );
-      }
-
       body = Row(
         children: <Widget>[
           SizedBox(
@@ -772,196 +782,32 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                   child: Row(
                     children: <Widget>[
                       RepaintBoundary(
-                        child: ServerRail(
-                          servers: state.servers,
-                          folders: state.serverFolders,
-                          openFolderIds: settings.openFolderIds,
-                          mutedServerIds: state.mutedServerIds,
-                          currentUserId: state.currentUserId,
-                          navSection: state.navSection,
-                          activeServerId: state.activeServerId,
-                          dmChannels: state.dmChannels,
-                          profiles: state.profiles,
-                          unreadByChannel: state.unreadByChannel,
-                          mutedChannelIds: state.mutedChannelIds,
-                          activeChannelId: state.activeChannelId,
-                          unreadForServer: state.unreadCountForServer,
-                          notificationCountForServer: (id) => badges[id] ?? 0,
-                          unreadForDms: state.unreadCountForDms,
-                          favoriteCount: settings.favoriteChannelIds.length,
-                          isDemo: state.isDemo,
-                          developerMode: settings.developerMode,
-                          canInviteServer: (sid) =>
-                              state.hasPermission(sid, 'create_invite'),
-                          canOpenServerSettings: state.canOpenServerSettings,
-                          eventsEnabledForServer: (sid) =>
-                              state.isDemo ||
-                              state.isFeatureFlagEnabled(
-                                'server_events',
-                                serverId: sid,
-                              ),
-                          canChangeServerNickname: (sid) =>
-                              state.hasPermission(sid, 'change_nickname'),
-                          serverNotificationLevels:
-                              state.serverNotificationLevels,
-                          serverQuietEveryoneIds: state.serverQuietEveryoneIds,
-                          serverQuietRoleIds: state.serverQuietRoleIds,
-                          serverMuteUntil: state.serverMuteUntil,
-                          canSuppressMentionsForServer: (sid) =>
-                              state.isDemo ||
-                              state.isFeatureFlagEnabled(
-                                'notify_suppress',
-                                serverId: sid,
-                              ),
-                          onSetServerNotificationLevel:
-                              controller.setServerNotificationLevel,
-                          onSetServerNotificationSuppression:
-                              controller.setServerNotificationSuppression,
-                          onSetServerMuteDuration:
-                              controller.setServerMuteDuration,
-                          onSelectDms: () => controller.selectServer(null),
-                          onSelectDmChannel: openChannel,
-                          onSelectFavorites: controller.selectFavorites,
-                          onSelectDiscover: controller.selectDiscover,
-                          onCreateServer: openCreateServerDialog,
-                          onSelectServer: (sid) => controller.selectServer(sid),
-                          onToggleFolder: settingsCtrl.toggleFolderOpen,
-                          onUpdateFolder: controller.updateServerFolder,
-                          onMarkServerRead: controller.markServerRead,
-                          onJumpToUnread: controller.jumpToFirstUnreadInServer,
-                          onInvitePeople: (sid) {
-                            final srv = state.servers
-                                .where((s) => s.id == sid)
-                                .firstOrNull;
-                            if (srv != null) {
-                              InviteServerDialog.show(
-                                context: context,
-                                server: srv,
-                              );
-                            }
-                          },
-                          onToggleMuteServer: controller.toggleServerMuted,
-                          onAddToFolder:
-                              (
-                                sid, {
-                                String? folderId,
-                                String? newFolderName,
-                              }) => controller.addServerToFolder(
-                                sid,
-                                folderId: folderId,
-                                newFolderName: newFolderName,
-                              ),
-                          onRemoveFromFolder: controller.removeServerFromFolder,
-                          onMoveServer:
-                              (
-                                serverId, {
-                                targetServerId,
-                                targetFolderId,
-                                required insertAfter,
-                                required createGroup,
-                              }) => controller.moveServer(
-                                serverId,
-                                targetServerId: targetServerId,
-                                targetFolderId: targetFolderId,
-                                insertAfter: insertAfter,
-                                createGroup: createGroup,
-                              ),
-                          onResetServerOrder: controller.resetServerOrder,
-                          onLeaveServer: controller.leaveServer,
-                          onMoveFolder:
-                              (
-                                folderId, {
-                                targetServerId,
-                                targetFolderId,
-                                required insertAfter,
-                              }) => controller.moveServerFolder(
-                                folderId,
-                                targetServerId: targetServerId,
-                                targetFolderId: targetFolderId,
-                                insertAfter: insertAfter,
-                              ),
+                        child: _ServerRailHost(
+                          onCreateServer: _openCreateServerDialog,
+                          onInvitePeople: _openInviteDialog,
                         ),
                       ),
                       Expanded(
                         child: RepaintBoundary(
-                          child: ChannelSidebar(
-                            key: _channelSidebarKey,
-                            state: state,
-                            favoriteChannelIds: settings.favoriteChannelIds,
-                            hideMutedChannels:
-                                state.activeServerId != null &&
-                                settings.hideMutedChannelsServerIds.contains(
-                                  state.activeServerId,
-                                ),
-                            onSelectChannel: (cid) => openChannel(
-                              cid,
-                              keepFavorites:
-                                  state.navSection ==
-                                  WorkspaceNavSection.favorites,
-                            ),
-                            onFilterChanged: controller.setChannelFilter,
-                            onToggleFavorite:
-                                settingsCtrl.toggleFavoriteChannel,
-                            onToggleChannelMuted: controller.toggleChannelMuted,
-                            onMarkChannelRead: controller.markChannelRead,
-                            onMarkServerRead: controller.markServerRead,
-                            onToggleHideMutedChannels:
-                                settingsCtrl.toggleHideMutedChannels,
-                            onToggleServerMuted: controller.toggleServerMuted,
-                            onSetServerNotificationLevel:
-                                controller.setServerNotificationLevel,
-                            onSetServerNotificationSuppression:
-                                controller.setServerNotificationSuppression,
-                            onSetServerMuteDuration:
-                                controller.setServerMuteDuration,
-                            onLeaveServer: controller.leaveServer,
+                          child: _ChannelSidebarHost(
+                            sidebarKey: _channelSidebarKey,
                             onOpenExternalLink: (url) =>
                                 _openExternalLink(context, url),
-                            onOpenMember: openMemberCard,
-                            developerMode: settings.developerMode,
-                            showingFriendsView: isFriendsView,
-                            onSelectExploreSection:
-                                controller.selectExploreSection,
-                            onSelectFriends: controller.selectFriendsView,
-                            onCreateGroup: openCreateGroupDialog,
-                            onOpenSavedNotes: controller.openSavedNotes,
-                            onEditGroup: openGroupSettingsDialog,
-                            onAddGroupMembers: openAddGroupMembersDialog,
-                            onLeaveGroup: (cid) => controller.leaveGroupDm(cid),
+                            onOpenMember: _openMemberCard,
+                            onCreateGroup: _openCreateGroupDialog,
+                            onEditGroup: _openGroupSettingsDialog,
+                            onAddGroupMembers: _openAddGroupMembersDialog,
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                if (voice != null)
-                  VoiceConnectionPanel(
-                    call: voice,
-                    profile: state.currentProfile,
-                    presenceStatus: settings.presenceStatus,
-                    onDisconnect: () => unawaited(voiceCtrl.leave()),
-                    onOpenProfile: openSelfCard,
-                    onToggleCamera: () =>
-                        unawaited(handleVoiceCameraAction(context, ref)),
-                    onToggleScreenShare: () =>
-                        unawaited(handleVoiceScreenShareAction(context, ref)),
-                  ),
-                _SharedUserFooterBar(
-                  state: state,
-                  presenceStatus: settings.presenceStatus,
-                  micMuted: voice?.effectiveMuted ?? settings.micMuted,
-                  micActionMuted: voice == null
-                      ? settings.micMuted
-                      : voice.muted || voice.deafened,
-                  deafened: voice?.deafened ?? settings.deafened,
-                  onTapProfile: openSelfCard,
-                  onToggleMic:
-                      voice == null || (voice.canChangeAudio && voice.canSpeak)
-                      ? _toggleMic
-                      : null,
-                  onToggleDeafen: voice == null || voice.canChangeAudio
-                      ? _toggleDeafen
-                      : null,
+                _VoiceConnectionHost(onOpenProfile: _openSelfCard),
+                _UserFooterHost(
+                  onTapProfile: _openSelfCard,
+                  onToggleMic: _toggleMic,
+                  onToggleDeafen: _toggleDeafen,
                   onOpenSettings: () => _toggleSettings(SettingsTab.profile),
                 ),
               ],
@@ -969,271 +815,23 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           ),
           Expanded(
             child: RepaintBoundary(
-              child: isDiscoverView
-                  ? ServerDiscoveryPane(
-                      section: state.exploreSection,
-                      servers: state.discoverableServers,
-                      loading: state.isLoadingDiscover,
-                      query: state.discoverQuery,
-                      onQueryChanged: controller.setDiscoverQuery,
-                      onJoin: controller.joinPublicServerFromTag,
-                      onRefresh: () => controller.loadDiscoverableServers(
-                        query: state.discoverQuery,
-                      ),
-                      bots: state.discoverableBots,
-                      loadingBots: state.isLoadingDiscoverBots,
-                      onLoadBots: (query, category, sort) =>
-                          controller.loadDiscoverableBots(
-                            query: query,
-                            category: category,
-                            sort: sort,
-                          ),
-                      onBotQueryChanged: (query, category, sort) =>
-                          controller.setDiscoverBotQuery(
-                            query,
-                            category: category,
-                            sort: sort,
-                          ),
-                      onLoadBotTargets: controller.fetchBotAddTargets,
-                      onAddBot: controller.addCommunityBot,
-                    )
-                  : isFriendsView
-                  ? FriendsPane(
-                      state: state,
-                      onOpenDm: controller.openDmWithUser,
-                      onOpenProfile: openMemberCard,
-                      onSendFriendRequest: controller.sendFriendRequest,
-                      onRespondFriendRequest: controller.respondFriendRequest,
-                      onRemoveFriend: controller.removeFriend,
-                      onToggleBlock: controller.toggleBlockUser,
-                      onCreateGroup: openCreateGroupDialog,
-                    )
-                  : state.showingServerLobby &&
-                        state.activeChannelId == null &&
-                        state.activeServer != null
-                  ? ServerLobbyView(
-                      server: state.activeServer!,
-                      onOpenLink: (url) => _openExternalLink(context, url),
-                      onOpenMember: openMemberCard,
-                    )
-                  : activeVoiceChannel != null
-                  ? (voice != null && voice.channelId == activeVoiceChannel.id
-                        ? VoiceCallStage(
-                            state: state,
-                            channel: activeVoiceChannel,
-                            call: voice,
-                            onOpenMember: openMemberCard,
-                            onOpenSettings: () =>
-                                _toggleSettings(SettingsTab.voice),
-                          )
-                        : VoiceChannelView(
-                            channel: activeVoiceChannel,
-                            canConnect: state.hasChannelPermission(
-                              activeVoiceChannel,
-                              'connect',
-                            ),
-                            call: voice,
-                            members: activeVoiceMembers,
-                            profiles: state.profiles,
-                            onJoin: () =>
-                                unawaited(voiceCtrl.join(activeVoiceChannel)),
-                            onOpenMember: openMemberCard,
-                          ))
-                  : state.activeChannel?.isForum == true
-                  ? ForumPane(
-                      key: ValueKey(state.activeChannelId),
-                      channel: state.activeChannel!,
-                      onSettings: () => _channelSidebarKey.currentState
-                          ?.openEditChannel(context, state.activeChannel!),
-                    )
-                  : ChatPane(
-                      state: state,
-                      onEditChannel:
-                          state.activeChannel?.serverId != null &&
-                              state.hasPermission(
-                                state.activeChannel!.serverId!,
-                                'manage_channels',
-                              )
-                          ? (channel) => _channelSidebarKey.currentState
-                                ?.openEditChannel(context, channel)
-                          : null,
-                      keybindOverrides: settings.keybindOverrides,
-                      searchFocusNode: _searchFocusNode,
-                      mediaBridge: mediaBridge,
-                      onAddGroupMembers: state.activeChannel?.kind == 'group'
-                          ? () =>
-                                openAddGroupMembersDialog(state.activeChannel!)
-                          : null,
-                      onEditGroup: state.activeChannel?.kind == 'group'
-                          ? () => openGroupSettingsDialog(state.activeChannel!)
-                          : null,
-                      onLeaveGroup: state.activeChannel?.kind == 'group'
-                          ? ({bool block = false}) => controller.leaveGroupDm(
-                              state.activeChannel!.id,
-                              block: block,
-                            )
-                          : null,
-                      onSendAttachment: controller.sendMessageWithAttachment,
-                      onSendVoiceMessage: controller.sendVoiceMessage,
-                      voiceShortcutTrigger: _voiceShortcutTrigger,
-                      onLoadStickers: controller.loadComposerStickers,
-                      onSearchGifs: controller.searchComposerGifs,
-                      isFavorite: isFavorite,
-                      compactMode: settings.compactMode,
-                      quickReactionEmojis: settings.quickReactionEmojis,
-                      showTypingIndicators: settings.showTypingIndicators,
-                      sendOnEnter: settings.sendOnEnter,
-                      developerMode: settings.developerMode,
-                      onSendMessage: (content, {replyToId}) =>
-                          controller.sendMessage(content, replyToId: replyToId),
-                      onEditMessage: (messageId, channelId, content) =>
-                          controller.editMessage(
-                            messageId: messageId,
-                            channelId: channelId,
-                            newContent: content,
-                          ),
-                      onDeleteMessage: (messageId, channelId) =>
-                          controller.deleteMessage(
-                            messageId: messageId,
-                            channelId: channelId,
-                          ),
-                      onTogglePin: (messageId, channelId) =>
-                          controller.togglePinMessage(
-                            messageId: messageId,
-                            channelId: channelId,
-                          ),
-                      onSaveImage: controller.saveRemoteImage,
-                      canManageMessages:
-                          state.activeChannel != null &&
-                          state.canManageMessagesInChannel(
-                            state.activeChannel!,
-                          ),
-                      onRetryMessage: controller.retryMessage,
-                      onDiscardMessage: controller.discardFailedMessage,
-                      onToggleReaction:
-                          (messageId, emoji, {superReaction = false}) =>
-                              controller.toggleReaction(
-                                messageId: messageId,
-                                emoji: emoji,
-                                superReaction: superReaction,
-                              ),
-                      onLoadOlder: () {
-                        final cid = state.activeChannelId;
-                        if (cid != null) {
-                          controller.loadMessages(cid, older: true);
-                        }
-                      },
-                      onToggleFavorite: () {
-                        if (activeCid != null) {
-                          settingsCtrl.toggleFavoriteChannel(activeCid);
-                        }
-                      },
-                      onToggleMembers: controller.toggleMembersPane,
-                      onSearchChanged: controller.setMessageSearchQuery,
-                      onDismissUnreadBanner: controller.dismissUnreadBanner,
-                      onAuthorTap: openMemberCard,
-                      onChannelMentionTap: openChannel,
-                      onRoleMentionTap: (rid, pos) {
-                        final sid =
-                            state.activeServerId ??
-                            state.activeChannel?.serverId;
-                        if (sid == null) return;
-                        final role = (state.rolesByServer[sid] ?? const [])
-                            .where((r) => r.id == rid)
-                            .firstOrNull;
-                        if (role == null) return;
-                        final roleMap =
-                            state.memberRolesByServer[sid] ?? const {};
-                        final members =
-                            <
-                              ({
-                                String id,
-                                String name,
-                                String initials,
-                                String? avatarUrl,
-                                String? deco,
-                              })
-                            >[];
-                        for (final entry in roleMap.entries) {
-                          if (!entry.value.contains(rid)) continue;
-                          final profile = state.profiles[entry.key];
-                          members.add((
-                            id: entry.key,
-                            name: profile?.effectiveName ?? 'Unknown',
-                            initials: profile?.initials ?? '?',
-                            avatarUrl: profile?.avatarPath,
-                            deco: profile?.avatarDeco,
-                          ));
-                        }
-                        showRoleInfoPopover(
-                          context: context,
-                          role: role,
-                          members: members,
-                          anchor: pos,
-                          onTapMember: openMemberCard,
-                        );
-                      },
-                      onLinkTap: (url) => _openExternalLink(context, url),
-                      onPressButton: controller.pressMessageButton,
-                      onVotePoll: controller.votePoll,
-                      onCreatePoll: controller.createPoll,
-                      onCreateThread: controller.createThread,
-                      onResolveServerTag: controller.resolveServerTag,
-                      onJoinPublicServerTag: controller.joinPublicServerFromTag,
-                      onDismissEphemeral: controller.dismissEphemeralReplies,
-                      onJoinInvite: controller.joinServerByInvite,
-                      onRunCommand: controller.runBotCommand,
-                      onTyping: controller.notifyTyping,
-                      onDismissNotice: controller.dismissNotice,
-                    ),
-            ),
-          ),
-          if (state.showMembers && !isFriendsView && !isDiscoverView)
-            RepaintBoundary(
-              child: MemberListPane(
-                state: state,
-                onMemberTap: openMemberCard,
-                onMemberSecondaryTap: (userId, anchor) {
-                  final sid =
-                      state.activeServerId ?? state.activeChannel?.serverId;
-                  final isSelf = userId == state.currentUserId;
-                  final modEntries = buildMemberModerationEntries(sid, userId);
-                  showPikoPopoverMenu(
-                    context: context,
-                    position: anchor,
-                    width: 224,
-                    entries: <PikoMenuEntry>[
-                      PikoMenuEntry(
-                        label: 'View profile',
-                        icon: LucideIcons.userRound,
-                        onTap: () => openMemberCard(userId, anchor),
-                      ),
-                      if (!isSelf)
-                        PikoMenuEntry(
-                          label: 'Message',
-                          icon: LucideIcons.messageCircle,
-                          onTap: () => controller.openDmWithUser(userId),
-                        ),
-                      if (modEntries.isNotEmpty) ...<PikoMenuEntry>[
-                        const PikoMenuEntry.divider(),
-                        ...modEntries,
-                      ],
-                      if (settings.developerMode) ...<PikoMenuEntry>[
-                        const PikoMenuEntry.divider(),
-                        PikoMenuEntry(
-                          label: 'Copy user ID',
-                          icon: LucideIcons.badge,
-                          onTap: () =>
-                              Clipboard.setData(ClipboardData(text: userId)),
-                        ),
-                      ],
-                    ],
-                  );
-                },
-                onSearchMembers: controller.searchServerMembers,
-                onRequestProfiles: controller.ensureProfiles,
+              child: _MainContentHost(
+                searchFocusNode: _searchFocusNode,
+                voiceShortcutTrigger: _voiceShortcutTrigger,
+                onOpenMember: _openMemberCard,
+                onOpenExternalLink: (url) => _openExternalLink(context, url),
+                onOpenSettings: _toggleSettings,
+                onEditChannel: _openEditChannel,
+                onCreateGroup: _openCreateGroupDialog,
+                onAddGroupMembers: _openAddGroupMembersDialog,
+                onEditGroup: _openGroupSettingsDialog,
               ),
             ),
+          ),
+          _MemberListHost(
+            onMemberTap: _openMemberCard,
+            onMemberSecondaryTap: _openMemberContextMenu,
+          ),
         ],
       );
     }
@@ -1262,6 +860,813 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ServerRailHost extends ConsumerStatefulWidget {
+  const _ServerRailHost({
+    required this.onCreateServer,
+    required this.onInvitePeople,
+  });
+
+  final VoidCallback onCreateServer;
+  final ValueChanged<String> onInvitePeople;
+
+  @override
+  ConsumerState<_ServerRailHost> createState() => _ServerRailHostState();
+}
+
+class _ServerRailHostState extends ConsumerState<_ServerRailHost> {
+  Record? _badgeInputs;
+  Map<String, int> _badgeCounts = const {};
+  Record? _unreadInputs;
+  Map<String, int> _unreadCounts = const {};
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.servers,
+          s.serverFolders,
+          s.mutedServerIds,
+          s.currentUserId,
+          s.navSection,
+          s.activeServerId,
+          s.dmChannels,
+          s.dmChannels.isEmpty ? null : s.profiles,
+          s.unreadByChannel,
+          s.mentionsByChannel,
+          s.mutedChannelIds,
+          s.activeChannelId,
+          s.visibilityInputs,
+          s.isDemo,
+        ),
+      ),
+    );
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.serverNotificationLevels,
+          s.serverQuietEveryoneIds,
+          s.serverQuietRoleIds,
+          s.serverMuteUntil,
+        ),
+      ),
+    );
+    final (openFolderIds, favoriteCount, developerMode) = ref.watch(
+      settingsControllerProvider.select(
+        (s) => (s.openFolderIds, s.favoriteChannelIds.length, s.developerMode),
+      ),
+    );
+
+    final state = ref.read(workspaceControllerProvider);
+    final badgeInputs = (state.visibilityInputs, state.mentionsByChannel);
+    if (_badgeInputs != badgeInputs) {
+      _badgeCounts = state.notificationCounts();
+      _badgeInputs = badgeInputs;
+    }
+    final unreadInputs = (
+      state.visibilityInputs,
+      state.unreadByChannel,
+      state.mutedChannelIds,
+      state.mutedServerIds,
+    );
+    if (_unreadInputs != unreadInputs) {
+      _unreadCounts = state.unreadCountsByServer();
+      _unreadInputs = unreadInputs;
+    }
+    final badges = _badgeCounts;
+    final unreads = _unreadCounts;
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final openChannel = ref.read(workspaceChannelNavigationProvider);
+    final settingsCtrl = ref.read(settingsControllerProvider.notifier);
+
+    return ServerRail(
+      servers: state.servers,
+      folders: state.serverFolders,
+      openFolderIds: openFolderIds,
+      mutedServerIds: state.mutedServerIds,
+      currentUserId: state.currentUserId,
+      navSection: state.navSection,
+      activeServerId: state.activeServerId,
+      dmChannels: state.dmChannels,
+      profiles: state.profiles,
+      unreadByChannel: state.unreadByChannel,
+      mutedChannelIds: state.mutedChannelIds,
+      activeChannelId: state.activeChannelId,
+      unreadForServer: (id) => unreads[id] ?? 0,
+      notificationCountForServer: (id) => badges[id] ?? 0,
+      unreadForDms: state.unreadCountForDms,
+      favoriteCount: favoriteCount,
+      isDemo: state.isDemo,
+      developerMode: developerMode,
+      canInviteServer: (sid) => state.hasPermission(sid, 'create_invite'),
+      canOpenServerSettings: state.canOpenServerSettings,
+      eventsEnabledForServer: (sid) =>
+          state.isDemo ||
+          state.isFeatureFlagEnabled('server_events', serverId: sid),
+      canChangeServerNickname: (sid) =>
+          state.hasPermission(sid, 'change_nickname'),
+      serverNotificationLevels: state.serverNotificationLevels,
+      serverQuietEveryoneIds: state.serverQuietEveryoneIds,
+      serverQuietRoleIds: state.serverQuietRoleIds,
+      serverMuteUntil: state.serverMuteUntil,
+      canSuppressMentionsForServer: (sid) =>
+          state.isDemo ||
+          state.isFeatureFlagEnabled('notify_suppress', serverId: sid),
+      onSetServerNotificationLevel: controller.setServerNotificationLevel,
+      onSetServerNotificationSuppression:
+          controller.setServerNotificationSuppression,
+      onSetServerMuteDuration: controller.setServerMuteDuration,
+      onSelectDms: () => controller.selectServer(null),
+      onSelectDmChannel: openChannel,
+      onSelectFavorites: controller.selectFavorites,
+      onSelectDiscover: controller.selectDiscover,
+      onCreateServer: widget.onCreateServer,
+      onSelectServer: (sid) => controller.selectServer(sid),
+      onToggleFolder: settingsCtrl.toggleFolderOpen,
+      onUpdateFolder: controller.updateServerFolder,
+      onMarkServerRead: controller.markServerRead,
+      onJumpToUnread: controller.jumpToFirstUnreadInServer,
+      onInvitePeople: widget.onInvitePeople,
+      onToggleMuteServer: controller.toggleServerMuted,
+      onAddToFolder:
+          (sid, {String? folderId, String? newFolderName}) => controller
+              .addServerToFolder(
+                sid,
+                folderId: folderId,
+                newFolderName: newFolderName,
+              ),
+      onRemoveFromFolder: controller.removeServerFromFolder,
+      onMoveServer:
+          (
+            serverId, {
+            targetServerId,
+            targetFolderId,
+            required insertAfter,
+            required createGroup,
+          }) => controller.moveServer(
+            serverId,
+            targetServerId: targetServerId,
+            targetFolderId: targetFolderId,
+            insertAfter: insertAfter,
+            createGroup: createGroup,
+          ),
+      onResetServerOrder: controller.resetServerOrder,
+      onLeaveServer: controller.leaveServer,
+      onMoveFolder:
+          (
+            folderId, {
+            targetServerId,
+            targetFolderId,
+            required insertAfter,
+          }) => controller.moveServerFolder(
+            folderId,
+            targetServerId: targetServerId,
+            targetFolderId: targetFolderId,
+            insertAfter: insertAfter,
+          ),
+    );
+  }
+}
+
+class _ChannelSidebarHost extends ConsumerWidget {
+  const _ChannelSidebarHost({
+    required this.sidebarKey,
+    required this.onOpenExternalLink,
+    required this.onOpenMember,
+    required this.onCreateGroup,
+    required this.onEditGroup,
+    required this.onAddGroupMembers,
+  });
+
+  final GlobalKey<ChannelSidebarState> sidebarKey;
+  final ValueChanged<String> onOpenExternalLink;
+  final void Function(String userId, Offset anchor) onOpenMember;
+  final VoidCallback onCreateGroup;
+  final ValueChanged<YapinChannel> onEditGroup;
+  final ValueChanged<YapinChannel> onAddGroupMembers;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.navSection,
+          s.activeServerId,
+          s.activeChannelId,
+          s.servers,
+          s.categories,
+          s.channels,
+          s.dmChannels,
+          s.unreadByChannel,
+          s.mentionsByChannel,
+          s.mutedChannelIds,
+          s.mutedServerIds,
+          s.channelFilter,
+          s.showingFriendsView,
+          s.showingServerLobby,
+          s.exploreSection,
+        ),
+      ),
+    );
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.visibilityInputs,
+          s.participatedThreadIds,
+          s.currentUserId,
+          s.profiles,
+          s.emojisById,
+          s.navSection == WorkspaceNavSection.dms ? s.presenceByUser : null,
+          s.navSection == WorkspaceNavSection.dms ? s.friends : null,
+          s.serverNotificationLevels,
+          s.serverQuietEveryoneIds,
+          s.serverQuietRoleIds,
+          s.serverMuteUntil,
+        ),
+      ),
+    );
+    final (favoriteChannelIds, hideMutedChannelsServerIds, developerMode) =
+        ref.watch(
+          settingsControllerProvider.select(
+            (s) => (
+              s.favoriteChannelIds,
+              s.hideMutedChannelsServerIds,
+              s.developerMode,
+            ),
+          ),
+        );
+
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    final openChannel = ref.read(workspaceChannelNavigationProvider);
+    final settingsCtrl = ref.read(settingsControllerProvider.notifier);
+    final isFriendsView =
+        state.navSection == WorkspaceNavSection.dms && state.showingFriendsView;
+
+    return ChannelSidebar(
+      key: sidebarKey,
+      state: state,
+      favoriteChannelIds: favoriteChannelIds,
+      hideMutedChannels:
+          state.activeServerId != null &&
+          hideMutedChannelsServerIds.contains(state.activeServerId),
+      onSelectChannel: (cid) => openChannel(
+        cid,
+        keepFavorites: state.navSection == WorkspaceNavSection.favorites,
+      ),
+      onFilterChanged: controller.setChannelFilter,
+      onToggleFavorite: settingsCtrl.toggleFavoriteChannel,
+      onToggleChannelMuted: controller.toggleChannelMuted,
+      onMarkChannelRead: controller.markChannelRead,
+      onMarkServerRead: controller.markServerRead,
+      onToggleHideMutedChannels: settingsCtrl.toggleHideMutedChannels,
+      onToggleServerMuted: controller.toggleServerMuted,
+      onSetServerNotificationLevel: controller.setServerNotificationLevel,
+      onSetServerNotificationSuppression:
+          controller.setServerNotificationSuppression,
+      onSetServerMuteDuration: controller.setServerMuteDuration,
+      onLeaveServer: controller.leaveServer,
+      onOpenExternalLink: onOpenExternalLink,
+      onOpenMember: onOpenMember,
+      developerMode: developerMode,
+      showingFriendsView: isFriendsView,
+      onSelectExploreSection: controller.selectExploreSection,
+      onSelectFriends: controller.selectFriendsView,
+      onCreateGroup: onCreateGroup,
+      onOpenSavedNotes: controller.openSavedNotes,
+      onEditGroup: onEditGroup,
+      onAddGroupMembers: onAddGroupMembers,
+      onLeaveGroup: (cid) => controller.leaveGroupDm(cid),
+    );
+  }
+}
+
+class _VoiceConnectionHost extends ConsumerWidget {
+  const _VoiceConnectionHost({required this.onOpenProfile});
+
+  final VoidCallback onOpenProfile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final voice = ref.watch(voiceControllerProvider.select((s) => s.call));
+    if (voice == null) return const SizedBox.shrink();
+    final profile = ref.watch(
+      workspaceControllerProvider.select((s) => s.currentProfile),
+    );
+    final presenceStatus = ref.watch(
+      settingsControllerProvider.select((s) => s.presenceStatus),
+    );
+    final voiceCtrl = ref.read(voiceControllerProvider.notifier);
+
+    return VoiceConnectionPanel(
+      call: voice,
+      profile: profile,
+      presenceStatus: presenceStatus,
+      onDisconnect: () => unawaited(voiceCtrl.leave()),
+      onOpenProfile: onOpenProfile,
+      onToggleCamera: () => unawaited(handleVoiceCameraAction(context, ref)),
+      onToggleScreenShare: () =>
+          unawaited(handleVoiceScreenShareAction(context, ref)),
+    );
+  }
+}
+
+class _UserFooterHost extends ConsumerWidget {
+  const _UserFooterHost({
+    required this.onTapProfile,
+    required this.onToggleMic,
+    required this.onToggleDeafen,
+    required this.onOpenSettings,
+  });
+
+  final VoidCallback onTapProfile;
+  final VoidCallback onToggleMic;
+  final VoidCallback onToggleDeafen;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.currentProfile,
+          s.currentProfile?.customStatus?.isNotEmpty == true
+              ? s.emojisById
+              : null,
+        ),
+      ),
+    );
+    final voice = ref.watch(voiceControllerProvider.select((s) => s.call));
+    final (presenceStatus, micMuted, deafened) = ref.watch(
+      settingsControllerProvider.select(
+        (s) => (s.presenceStatus, s.micMuted, s.deafened),
+      ),
+    );
+    final state = ref.read(workspaceControllerProvider);
+
+    return _SharedUserFooterBar(
+      state: state,
+      presenceStatus: presenceStatus,
+      micMuted: voice?.effectiveMuted ?? micMuted,
+      micActionMuted: voice == null ? micMuted : voice.muted || voice.deafened,
+      deafened: voice?.deafened ?? deafened,
+      onTapProfile: onTapProfile,
+      onToggleMic: voice == null || (voice.canChangeAudio && voice.canSpeak)
+          ? onToggleMic
+          : null,
+      onToggleDeafen: voice == null || voice.canChangeAudio
+          ? onToggleDeafen
+          : null,
+      onOpenSettings: onOpenSettings,
+    );
+  }
+}
+
+class _MainContentHost extends ConsumerWidget {
+  const _MainContentHost({
+    required this.searchFocusNode,
+    required this.voiceShortcutTrigger,
+    required this.onOpenMember,
+    required this.onOpenExternalLink,
+    required this.onOpenSettings,
+    required this.onEditChannel,
+    required this.onCreateGroup,
+    required this.onAddGroupMembers,
+    required this.onEditGroup,
+  });
+
+  final FocusNode searchFocusNode;
+  final ValueNotifier<int> voiceShortcutTrigger;
+  final void Function(String userId, Offset anchor) onOpenMember;
+  final ValueChanged<String> onOpenExternalLink;
+  final Future<void> Function([SettingsTab tab]) onOpenSettings;
+  final ValueChanged<YapinChannel> onEditChannel;
+  final VoidCallback onCreateGroup;
+  final ValueChanged<YapinChannel> onAddGroupMembers;
+  final ValueChanged<YapinChannel> onEditGroup;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (
+      navSection,
+      showingFriendsView,
+      showingServerLobby,
+      activeServerId,
+      activeChannelId,
+      activeChannelKind,
+    ) = ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.navSection,
+          s.showingFriendsView,
+          s.showingServerLobby,
+          s.activeServerId,
+          s.activeChannelId,
+          s.activeChannel?.kind,
+        ),
+      ),
+    );
+    final controller = ref.read(workspaceControllerProvider.notifier);
+
+    if (navSection == WorkspaceNavSection.discover) {
+      ref.watch(
+        workspaceControllerProvider.select(
+          (s) => (
+            s.exploreSection,
+            s.discoverableServers,
+            s.isLoadingDiscover,
+            s.discoverQuery,
+            s.discoverableBots,
+            s.isLoadingDiscoverBots,
+          ),
+        ),
+      );
+      final state = ref.read(workspaceControllerProvider);
+      return ServerDiscoveryPane(
+        section: state.exploreSection,
+        servers: state.discoverableServers,
+        loading: state.isLoadingDiscover,
+        query: state.discoverQuery,
+        onQueryChanged: controller.setDiscoverQuery,
+        onJoin: controller.joinPublicServerFromTag,
+        onRefresh: () =>
+            controller.loadDiscoverableServers(query: state.discoverQuery),
+        bots: state.discoverableBots,
+        loadingBots: state.isLoadingDiscoverBots,
+        onLoadBots: (query, category, sort) => controller.loadDiscoverableBots(
+          query: query,
+          category: category,
+          sort: sort,
+        ),
+        onBotQueryChanged: (query, category, sort) => controller
+            .setDiscoverBotQuery(query, category: category, sort: sort),
+        onLoadBotTargets: controller.fetchBotAddTargets,
+        onAddBot: controller.addCommunityBot,
+      );
+    }
+
+    if (navSection == WorkspaceNavSection.dms && showingFriendsView) {
+      ref.watch(
+        workspaceControllerProvider.select(
+          (s) => (
+            s.friends,
+            s.profiles,
+            s.presenceByUser,
+            s.blockedUserIds,
+            s.currentUserId,
+          ),
+        ),
+      );
+      final state = ref.read(workspaceControllerProvider);
+      return FriendsPane(
+        state: state,
+        onOpenDm: controller.openDmWithUser,
+        onOpenProfile: onOpenMember,
+        onSendFriendRequest: controller.sendFriendRequest,
+        onRespondFriendRequest: controller.respondFriendRequest,
+        onRemoveFriend: controller.removeFriend,
+        onToggleBlock: controller.toggleBlockUser,
+        onCreateGroup: onCreateGroup,
+      );
+    }
+
+    if (showingServerLobby &&
+        activeChannelId == null &&
+        activeServerId != null) {
+      ref.watch(
+        workspaceControllerProvider.select(
+          (s) => (s.activeServer, s.profiles),
+        ),
+      );
+      final state = ref.read(workspaceControllerProvider);
+      final server = state.activeServer;
+      if (server != null) {
+        return ServerLobbyView(
+          server: server,
+          onOpenLink: onOpenExternalLink,
+          onOpenMember: onOpenMember,
+        );
+      }
+    }
+
+    if (activeChannelKind == 'voice') {
+      ref.watch(
+        workspaceControllerProvider.select(
+          (s) => (s.activeChannel, s.visibilityInputs, s.profiles),
+        ),
+      );
+      final (voice, serverRoster) = ref.watch(
+        voiceControllerProvider.select(
+          (v) => (
+            v.call,
+            activeServerId != null ? v.rosters[activeServerId] : null,
+          ),
+        ),
+      );
+      final state = ref.read(workspaceControllerProvider);
+      final activeVoiceChannel = state.activeChannel;
+      if (activeVoiceChannel != null && activeVoiceChannel.isVoice) {
+        final voiceCtrl = ref.read(voiceControllerProvider.notifier);
+        if (voice != null && voice.channelId == activeVoiceChannel.id) {
+          return VoiceCallStage(
+            state: state,
+            channel: activeVoiceChannel,
+            call: voice,
+            onOpenMember: onOpenMember,
+            onOpenSettings: () => onOpenSettings(SettingsTab.voice),
+          );
+        }
+        final roster =
+            serverRoster ??
+            ref
+                .read(voiceControllerProvider)
+                .rosters[activeVoiceChannel.serverId] ??
+            const <RtVoiceMember>[];
+        final activeVoiceMembers = roster
+            .where((member) => member.channelId == activeVoiceChannel.id)
+            .toList();
+        return VoiceChannelView(
+          channel: activeVoiceChannel,
+          canConnect: state.hasChannelPermission(activeVoiceChannel, 'connect'),
+          call: voice,
+          members: activeVoiceMembers,
+          profiles: state.profiles,
+          onJoin: () => unawaited(voiceCtrl.join(activeVoiceChannel)),
+          onOpenMember: onOpenMember,
+        );
+      }
+    }
+
+    if (activeChannelKind == 'forum') {
+      final activeChannel = ref.watch(
+        workspaceControllerProvider.select((s) => s.activeChannel),
+      );
+      if (activeChannel != null && activeChannel.isForum) {
+        return ForumPane(
+          key: ValueKey(activeChannelId),
+          channel: activeChannel,
+          onSettings: () => onEditChannel(activeChannel),
+        );
+      }
+    }
+
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.activeChannel,
+          s.activeMessages,
+          s.activeChannelId != null ? s.typingByChannel[s.activeChannelId] : null,
+          s.activeUnreadBannerCount,
+          s.activeChannelId != null
+              ? s.hasMoreByChannel[s.activeChannelId]
+              : null,
+          s.activeChannelId != null &&
+              s.loadingChannels.contains(s.activeChannelId),
+        ),
+      ),
+    );
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.reactionsByMessage,
+          s.ephemeralRepliesByMessage,
+          s.pollsByMessageId,
+          s.profiles,
+          s.emojisById,
+          s.stickersById,
+          s.inviteCardsByCode,
+          s.messageSearchQuery,
+          s.noticeMessage,
+          s.participatedThreadIds,
+          s.showMembers,
+          s.visibilityInputs,
+        ),
+      ),
+    );
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.activeServerId != null ? s.commandsByServer[s.activeServerId] : null,
+          s.activeServerId != null ? s.membersByServer[s.activeServerId] : null,
+          s.activeServerId != null
+              ? s.memberNicknames[s.activeServerId]
+              : null,
+          s.activeChannel?.isDm == true ? s.presenceByUser : null,
+          s.activeChannel?.isDm == true ? s.dmChannels : null,
+        ),
+      ),
+    );
+    final (
+      isFavorite,
+      keybindOverrides,
+      compactMode,
+      quickReactionEmojis,
+      showTypingIndicators,
+      sendOnEnter,
+      developerMode,
+    ) = ref.watch(
+      settingsControllerProvider.select(
+        (s) => (
+          activeChannelId != null &&
+              s.favoriteChannelIds.contains(activeChannelId),
+          s.keybindOverrides,
+          s.compactMode,
+          s.quickReactionEmojis,
+          s.showTypingIndicators,
+          s.sendOnEnter,
+          s.developerMode,
+        ),
+      ),
+    );
+
+    final state = ref.read(workspaceControllerProvider);
+    final settingsCtrl = ref.read(settingsControllerProvider.notifier);
+    final openChannel = ref.read(workspaceChannelNavigationProvider);
+    final mediaBridge = ref.read(nativeMediaBridgeProvider);
+    final channel = state.activeChannel;
+
+    return ChatPane(
+      state: state,
+      onEditChannel:
+          channel?.serverId != null &&
+              state.hasPermission(channel!.serverId!, 'manage_channels')
+          ? onEditChannel
+          : null,
+      keybindOverrides: keybindOverrides,
+      searchFocusNode: searchFocusNode,
+      mediaBridge: mediaBridge,
+      onAddGroupMembers: channel?.kind == 'group'
+          ? () => onAddGroupMembers(channel!)
+          : null,
+      onEditGroup: channel?.kind == 'group'
+          ? () => onEditGroup(channel!)
+          : null,
+      onLeaveGroup: channel?.kind == 'group'
+          ? ({bool block = false}) =>
+                controller.leaveGroupDm(channel!.id, block: block)
+          : null,
+      onSendAttachment: controller.sendMessageWithAttachment,
+      onSendVoiceMessage: controller.sendVoiceMessage,
+      voiceShortcutTrigger: voiceShortcutTrigger,
+      onLoadStickers: controller.loadComposerStickers,
+      onSearchGifs: controller.searchComposerGifs,
+      isFavorite: isFavorite,
+      compactMode: compactMode,
+      quickReactionEmojis: quickReactionEmojis,
+      showTypingIndicators: showTypingIndicators,
+      sendOnEnter: sendOnEnter,
+      developerMode: developerMode,
+      onSendMessage: (content, {replyToId}) =>
+          controller.sendMessage(content, replyToId: replyToId),
+      onEditMessage: (messageId, channelId, content) => controller.editMessage(
+        messageId: messageId,
+        channelId: channelId,
+        newContent: content,
+      ),
+      onDeleteMessage: (messageId, channelId) =>
+          controller.deleteMessage(messageId: messageId, channelId: channelId),
+      onTogglePin: (messageId, channelId) =>
+          controller.togglePinMessage(messageId: messageId, channelId: channelId),
+      onSaveImage: controller.saveRemoteImage,
+      canManageMessages:
+          channel != null && state.canManageMessagesInChannel(channel),
+      onRetryMessage: controller.retryMessage,
+      onDiscardMessage: controller.discardFailedMessage,
+      onToggleReaction: (messageId, emoji, {superReaction = false}) =>
+          controller.toggleReaction(
+            messageId: messageId,
+            emoji: emoji,
+            superReaction: superReaction,
+          ),
+      onLoadOlder: () {
+        final cid = ref.read(workspaceControllerProvider).activeChannelId;
+        if (cid != null) {
+          controller.loadMessages(cid, older: true);
+        }
+      },
+      onToggleFavorite: () {
+        final cid = ref.read(workspaceControllerProvider).activeChannelId;
+        if (cid != null) {
+          settingsCtrl.toggleFavoriteChannel(cid);
+        }
+      },
+      onToggleMembers: controller.toggleMembersPane,
+      onSearchChanged: controller.setMessageSearchQuery,
+      onDismissUnreadBanner: controller.dismissUnreadBanner,
+      onAuthorTap: onOpenMember,
+      onChannelMentionTap: openChannel,
+      onRoleMentionTap: (rid, pos) {
+        final latest = ref.read(workspaceControllerProvider);
+        final sid = latest.activeServerId ?? latest.activeChannel?.serverId;
+        if (sid == null) return;
+        final role = (latest.rolesByServer[sid] ?? const [])
+            .where((r) => r.id == rid)
+            .firstOrNull;
+        if (role == null) return;
+        final roleMap = latest.memberRolesByServer[sid] ?? const {};
+        final members =
+            <
+              ({
+                String id,
+                String name,
+                String initials,
+                String? avatarUrl,
+                String? deco,
+              })
+            >[];
+        for (final entry in roleMap.entries) {
+          if (!entry.value.contains(rid)) continue;
+          final profile = latest.profiles[entry.key];
+          members.add((
+            id: entry.key,
+            name: profile?.effectiveName ?? 'Unknown',
+            initials: profile?.initials ?? '?',
+            avatarUrl: profile?.avatarPath,
+            deco: profile?.avatarDeco,
+          ));
+        }
+        showRoleInfoPopover(
+          context: context,
+          role: role,
+          members: members,
+          anchor: pos,
+          onTapMember: onOpenMember,
+        );
+      },
+      onLinkTap: onOpenExternalLink,
+      onPressButton: controller.pressMessageButton,
+      onVotePoll: controller.votePoll,
+      onCreatePoll: controller.createPoll,
+      onCreateThread: controller.createThread,
+      onResolveServerTag: controller.resolveServerTag,
+      onJoinPublicServerTag: controller.joinPublicServerFromTag,
+      onDismissEphemeral: controller.dismissEphemeralReplies,
+      onJoinInvite: controller.joinServerByInvite,
+      onRunCommand: controller.runBotCommand,
+      onTyping: controller.notifyTyping,
+      onDismissNotice: controller.dismissNotice,
+    );
+  }
+}
+
+class _MemberListHost extends ConsumerWidget {
+  const _MemberListHost({
+    required this.onMemberTap,
+    required this.onMemberSecondaryTap,
+  });
+
+  final void Function(String userId, Offset anchor) onMemberTap;
+  final void Function(String userId, Offset anchor) onMemberSecondaryTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final visible = ref.watch(
+      workspaceControllerProvider.select(
+        (s) =>
+            s.showMembers &&
+            s.navSection != WorkspaceNavSection.discover &&
+            !(s.navSection == WorkspaceNavSection.dms && s.showingFriendsView),
+      ),
+    );
+    if (!visible) return const SizedBox.shrink();
+
+    ref.watch(
+      workspaceControllerProvider.select(
+        (s) => (
+          s.activeServerId,
+          s.activeServerId == null ? s.activeChannel : null,
+          s.activeServerId != null ? s.membersByServer[s.activeServerId] : null,
+          s.activeServerId != null ? s.rolesByServer[s.activeServerId] : null,
+          s.activeServerId != null
+              ? s.memberRolesByServer[s.activeServerId]
+              : null,
+          s.activeServerId != null
+              ? s.memberNicknames[s.activeServerId]
+              : null,
+          s.loadingMembersServers,
+          s.memberLoadErrors,
+          s.profiles,
+          s.emojisById,
+          s.presenceByUser,
+          s.currentUserId,
+        ),
+      ),
+    );
+    final state = ref.read(workspaceControllerProvider);
+    final controller = ref.read(workspaceControllerProvider.notifier);
+
+    return RepaintBoundary(
+      child: MemberListPane(
+        state: state,
+        onMemberTap: onMemberTap,
+        onMemberSecondaryTap: onMemberSecondaryTap,
+        onSearchMembers: controller.searchServerMembers,
+        onRequestProfiles: controller.ensureProfiles,
       ),
     );
   }
