@@ -141,4 +141,6 @@ Both commands must pass with zero issues and zero failing tests.
 
 ## 6. Changelog
 
-- Update the **Unreleased** section of [CHANGELOG.md](CHANGELOG.md) for user-facing changes or changes users need to know about when upgrading. Skip routine internal refactors, tests, and maintenance when they have no user-facing impact.
+- Update the **Unreleased** section of [CHANGELOG.md](CHANGELOG.md) only for user-facing changes that are intended to be included in the next release and that users of the prior release need to know about.
+- Do not add a changelog entry for a bug fixed during development before users received the affected behavior. In particular, describe the released feature or behavior once; do not list intermediate implementation fixes as separate release changes.
+- Skip routine internal refactors, tests, and maintenance when they have no user-facing impact.
