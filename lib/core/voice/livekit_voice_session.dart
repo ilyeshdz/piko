@@ -193,6 +193,7 @@ class LiveKitVoiceSession implements VoiceSession {
     await platformReady;
     if (_closed) return;
 
+    final exchangeFuture = YapinVoiceKeys.generate();
     try {
       final available = await devices();
       if (_closed) return;
@@ -223,13 +224,15 @@ class LiveKitVoiceSession implements VoiceSession {
     }
     if (_closed) return;
 
-    await VoiceAudioBridge.switchDevice(
-      input: true,
-      id: _inputId,
-    ).catchError((Object _) => false);
-    if (_closed) return;
+    if (_inputId.isNotEmpty) {
+      await VoiceAudioBridge.switchDevice(
+        input: true,
+        id: _inputId,
+      ).catchError((Object _) => false);
+      if (_closed) return;
+    }
 
-    _exchange = await YapinVoiceKeys.generate();
+    _exchange = await exchangeFuture;
     if (_closed) return;
     _key = YapinVoiceKeys.randomBytes(YapinVoiceKeys.keyLength);
     final options = rtc.KeyProviderOptions(

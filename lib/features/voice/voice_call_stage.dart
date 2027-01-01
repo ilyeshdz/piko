@@ -343,8 +343,10 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
     final box = anchorContext.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
     final origin = box.localToGlobal(Offset.zero);
+    final voiceController = ref.read(voiceControllerProvider.notifier);
     final devicesAsync = ref.read(voiceDevicesProvider);
-    final devices = devicesAsync.value ?? await ref.read(voiceDevicesProvider.future);
+    final devices =
+        devicesAsync.value ?? await ref.read(voiceDevicesProvider.future);
     if (!mounted || devices == null) return;
     final settings = ref.read(settingsControllerProvider);
     final currentId = input ? settings.voiceInputId : settings.voiceOutputId;
@@ -360,16 +362,26 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
         currentId.isNotEmpty && list.any((d) => d.id == currentId)
         ? currentId
         : '';
+
+    void select(String id) {
+      unawaited(() async {
+        final ok = await voiceController.selectDevice(input: input, id: id);
+        if (!ok && mounted) {
+          showPikoToast(
+            context: context,
+            message: 'Could not switch audio devices.',
+            variant: PikoToastVariant.danger,
+          );
+        }
+      }());
+    }
+
     final entries = <PikoMenuEntry>[
       PikoMenuEntry(
         label: defaultLabel,
         icon: input ? LucideIcons.mic : LucideIcons.volume2,
         checked: effectiveId.isEmpty,
-        onTap: () => unawaited(
-          ref
-              .read(voiceControllerProvider.notifier)
-              .selectDevice(input: input, id: ''),
-        ),
+        onTap: () => select(''),
       ),
       if (list.isNotEmpty) const PikoMenuEntry.divider(),
       for (final device in list)
@@ -377,11 +389,7 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
           label: device.label,
           icon: input ? LucideIcons.mic : LucideIcons.volume2,
           checked: effectiveId == device.id,
-          onTap: () => unawaited(
-            ref
-                .read(voiceControllerProvider.notifier)
-                .selectDevice(input: input, id: device.id),
-          ),
+          onTap: () => select(device.id),
         ),
     ];
     await showPikoPopoverMenu(

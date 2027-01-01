@@ -69,9 +69,8 @@ class VoiceSettingsPane extends ConsumerWidget {
               PikoButton(
                 label: 'Refresh audio devices',
                 variant: PikoButtonVariant.ghost,
-                onPressed: devices.isLoading
-                    ? null
-                    : () => ref.invalidate(voiceDevicesProvider),
+                onPressed: () =>
+                    unawaited(ref.read(voiceDevicesProvider.notifier).refresh()),
               ),
             ],
           ),

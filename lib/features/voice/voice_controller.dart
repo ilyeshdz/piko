@@ -211,37 +211,83 @@ class VoiceState {
   );
 }
 
-final voiceDevicesProvider = FutureProvider.autoDispose<VoiceDevices>((ref) {
-  final repo = ref.watch(workspaceRepositoryProvider);
-  if (repo == null || repo.isDemo) {
-    return (
-      microphones: const <VoiceDevice>[],
-      speakers: const <VoiceDevice>[],
-      defaultMicrophone: null,
-      defaultSpeaker: null,
+final voiceDevicesProvider =
+    AsyncNotifierProvider<VoiceDevicesNotifier, VoiceDevices>(
+      VoiceDevicesNotifier.new,
     );
-  }
-  Timer? debounce;
-  void scheduleRefresh() {
-    debounce?.cancel();
-    debounce = Timer(const Duration(milliseconds: 150), () {
-      if (ref.mounted) ref.invalidateSelf();
+
+class VoiceDevicesNotifier extends AsyncNotifier<VoiceDevices> {
+  static const _empty = (
+    microphones: <VoiceDevice>[],
+    speakers: <VoiceDevice>[],
+    defaultMicrophone: null,
+    defaultSpeaker: null,
+  );
+
+  Timer? _debounce;
+  bool _refreshing = false;
+
+  @override
+  Future<VoiceDevices> build() async {
+    final repo = ref.watch(workspaceRepositoryProvider);
+    if (repo == null || repo.isDemo) return _empty;
+
+    void scheduleRefresh() {
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 350), () {
+        if (ref.mounted) unawaited(refresh());
+      });
+    }
+
+    final hwSub = lk.Hardware.instance.onDeviceChange.stream.listen(
+      (_) => scheduleRefresh(),
+    );
+    final nativeSub = VoiceAudioBridge.onDevicesChanged.listen(
+      (_) => scheduleRefresh(),
+    );
+    ref.onDispose(() {
+      _debounce?.cancel();
+      unawaited(hwSub.cancel());
+      unawaited(nativeSub.cancel());
     });
+    return LiveKitVoiceSession.devices();
   }
 
-  final hwSub = lk.Hardware.instance.onDeviceChange.stream.listen(
-    (_) => scheduleRefresh(),
-  );
-  final nativeSub = VoiceAudioBridge.onDevicesChanged.listen(
-    (_) => scheduleRefresh(),
-  );
-  ref.onDispose(() {
-    debounce?.cancel();
-    unawaited(hwSub.cancel());
-    unawaited(nativeSub.cancel());
-  });
-  return LiveKitVoiceSession.devices();
-});
+  Future<void> refresh() async {
+    if (_refreshing) return;
+    final repo = ref.read(workspaceRepositoryProvider);
+    if (repo == null || repo.isDemo) return;
+    _refreshing = true;
+    try {
+      final next = await LiveKitVoiceSession.devices();
+      if (!ref.mounted) return;
+      final prev = state.value;
+      if (prev == null || !_sameDevices(prev, next)) {
+        state = AsyncData(next);
+      }
+    } on Object {
+      // Keep the previously loaded list on transient enumeration errors.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  static bool _sameDevices(VoiceDevices a, VoiceDevices b) =>
+      a.defaultMicrophone == b.defaultMicrophone &&
+      a.defaultSpeaker == b.defaultSpeaker &&
+      a.microphones.length == b.microphones.length &&
+      a.speakers.length == b.speakers.length &&
+      Iterable<int>.generate(a.microphones.length).every(
+        (i) =>
+            a.microphones[i].id == b.microphones[i].id &&
+            a.microphones[i].label == b.microphones[i].label,
+      ) &&
+      Iterable<int>.generate(a.speakers.length).every(
+        (i) =>
+            a.speakers[i].id == b.speakers[i].id &&
+            a.speakers[i].label == b.speakers[i].label,
+      );
+}
 
 final voiceControllerProvider = NotifierProvider<VoiceController, VoiceState>(
   VoiceController.new,

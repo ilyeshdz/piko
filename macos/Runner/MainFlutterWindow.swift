@@ -345,6 +345,7 @@ private final class PikoVoiceAudioBridge {
   private var micTester: PikoNativeMicTester
   private var appIconCache: [pid_t: Data] = [:]
   private var listenerBlocks: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+  private var deviceNotifyWorkItem: DispatchWorkItem?
 
   init(channel: FlutterMethodChannel? = nil) {
     self.channel = channel
@@ -399,13 +400,6 @@ private final class PikoVoiceAudioBridge {
   }
 
   private func handleCoreAudioPropertyChange(selector: AudioObjectPropertySelector) {
-    if let deviceModule = FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.audioDeviceModule {
-      if selector == kAudioHardwarePropertyDefaultInputDevice && deviceModule.inputDevice.isDefault {
-        _ = deviceModule.trySetInputDevice(RTCIODevice.defaultDevice(with: .input))
-      } else if selector == kAudioHardwarePropertyDefaultOutputDevice && deviceModule.outputDevice.isDefault {
-        _ = deviceModule.trySetOutputDevice(RTCIODevice.defaultDevice(with: .output))
-      }
-    }
     if let config = micTester.currentConfig(),
        (selector == kAudioHardwarePropertyDefaultInputDevice && config.inputId.isEmpty) ||
          (selector == kAudioHardwarePropertyDefaultOutputDevice && config.outputId.isEmpty) {
@@ -421,9 +415,12 @@ private final class PikoVoiceAudioBridge {
         completion: { _ in }
       )
     }
-    DispatchQueue.main.async { [weak self] in
+    deviceNotifyWorkItem?.cancel()
+    let work = DispatchWorkItem { [weak self] in
       self?.channel?.invokeMethod("onDevicesChanged", arguments: nil)
     }
+    deviceNotifyWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
   }
 
   private func defaultCoreAudioDeviceName(input: Bool) -> String? {
@@ -747,13 +744,17 @@ private final class PikoVoiceAudioBridge {
       }
       audioQueue.async { [weak self] in
         let switched: Bool
+        let current = input ? deviceModule.inputDevice : deviceModule.outputDevice
         if id.isEmpty {
-          let target = RTCIODevice.defaultDevice(with: input ? .input : .output)
-          switched = input ? deviceModule.trySetInputDevice(target) : deviceModule.trySetOutputDevice(target)
+          if current.isDefault {
+            switched = true
+          } else {
+            let target = RTCIODevice.defaultDevice(with: input ? .input : .output)
+            switched = input ? deviceModule.trySetInputDevice(target) : deviceModule.trySetOutputDevice(target)
+          }
         } else {
           let devices = input ? deviceModule.inputDevices : deviceModule.outputDevices
           let device = devices.first { !$0.isDefault && $0.deviceId == id }
-          let current = input ? deviceModule.inputDevice : deviceModule.outputDevice
           switched = (!current.isDefault && current.deviceId == id) || (device.map {
             input ? deviceModule.trySetInputDevice($0) : deviceModule.trySetOutputDevice($0)
           } ?? false)
