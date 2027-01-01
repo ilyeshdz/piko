@@ -100,6 +100,7 @@ class LiveKitVoiceSession implements VoiceSession {
   bool _usingFallbackInput = false;
   bool _usingFallbackOutput = false;
   Future<void>? _inputChange;
+  Future<void>? _micTransition;
   bool _microphoneRequested = false;
   VoiceAudioPreferences _audioPreferences = const VoiceAudioPreferences();
   final _appliedVolumes = <lk.RemoteAudioTrack, double>{};
@@ -471,6 +472,11 @@ class LiveKitVoiceSession implements VoiceSession {
         await disposePrewarmed();
         return;
       }
+      // Exchange E2EE keys and start subscribing to remote audio immediately
+      // so peers are audible while output routing and mic publish finish.
+      for (final peer in room.remoteParticipants.values) {
+        unawaited(_refreshPeer(peer));
+      }
       // Always apply the output device (including '' for system default) so
       // FlutterWebRTCPlugin's initial outputDevices[0] pick is replaced.
       try {
@@ -523,17 +529,10 @@ class LiveKitVoiceSession implements VoiceSession {
           );
           if (publication != null &&
               (!_microphoneRequested || _deafened || !canSpeak)) {
-            publication.track?.mediaStreamTrack.enabled = false;
             try {
-              await local.setMicrophoneEnabled(
-                false,
-                audioCaptureOptions: voiceCaptureOptions(
-                  _audioPreferences,
-                  inputId: _inputId,
-                ),
-              );
+              await publication.mute(stopOnMute: false);
             } on Object {
-              // The local track is still gated even if signaling is interrupted.
+              publication.track?.mediaStreamTrack.enabled = false;
             }
           }
         }
@@ -545,9 +544,6 @@ class LiveKitVoiceSession implements VoiceSession {
     if (_closed) return;
 
     _ready = true;
-    for (final peer in room.remoteParticipants.values) {
-      unawaited(_refreshPeer(peer));
-    }
     await _waitForRemoteAudio(room);
     _syncScreenShares();
   }
@@ -1071,32 +1067,51 @@ class LiveKitVoiceSession implements VoiceSession {
   @override
   Future<void> setMicrophone(bool enabled) async {
     _microphoneRequested = enabled;
-    final inputChange = _inputChange;
-    if (enabled && inputChange != null) {
-      // Opening the microphone must use the route that the device switch settled on.
-      await inputChange.catchError((Object _) {});
+    final previous = _micTransition;
+    if (previous != null) {
+      // Serialize mute/unmute transitions so rapid taps coalesce onto the
+      // latest intent without racing livekit_client or macOS AVAudioEngine.
+      await previous;
+      if (_closed || _microphoneRequested != enabled) return;
     }
+    final transition = _applyMicrophoneIntent();
+    _micTransition = transition;
+    try {
+      await transition;
+    } finally {
+      if (identical(_micTransition, transition)) _micTransition = null;
+    }
+  }
+
+  Future<void> _applyMicrophoneIntent() async {
     Object? lastError;
-    for (var attempt = 0; attempt < 4; attempt++) {
+    for (var attempt = 0; attempt < 6; attempt++) {
       if (_closed) return;
+      final desired = _microphoneRequested;
+      if (desired) {
+        final inputChange = _inputChange;
+        if (inputChange != null) {
+          // Opening the microphone must use the route that the device switch settled on.
+          await inputChange.catchError((Object _) {});
+          if (_closed || _microphoneRequested != desired) continue;
+        }
+      }
       final local = _room?.localParticipant;
       if (local == null) return;
-      final desired = _microphoneRequested;
       if (desired && !canSpeak) {
         if (_microphoneRequested != desired) continue;
         throw const YapinApiException(
           'You do not have permission to use your microphone here.',
         );
       }
-      final options = voiceCaptureOptions(_audioPreferences, inputId: _inputId);
       final publication = local.getTrackPublicationBySource(
         lk.TrackSource.microphone,
       );
       if (!desired) {
-        if (publication == null) return;
+        if (publication == null || !local.isMicrophoneEnabled()) return;
         _localMuteTransition = true;
         try {
-          await local.setMicrophoneEnabled(false, audioCaptureOptions: options);
+          await publication.mute(stopOnMute: false);
         } on Object {
           // Ensure the local track is still gated even if signaling failed,
           // without tearing down capture or stalling the next unmute.
@@ -1104,8 +1119,11 @@ class LiveKitVoiceSession implements VoiceSession {
         } finally {
           _localMuteTransition = false;
         }
+        if (_closed || _microphoneRequested != desired) continue;
         return;
       }
+
+      if (publication != null && local.isMicrophoneEnabled()) return;
 
       try {
         if (publication == null) {
@@ -1121,7 +1139,7 @@ class LiveKitVoiceSession implements VoiceSession {
           await local.publishAudioTrack(track);
           track.mediaStreamTrack.enabled = true;
         } else {
-          await local.setMicrophoneEnabled(true, audioCaptureOptions: options);
+          await publication.unmute(stopOnMute: false);
         }
       } on Object catch (error) {
         lastError = error;
@@ -1135,6 +1153,12 @@ class LiveKitVoiceSession implements VoiceSession {
       if (_closed) return;
       if (_microphoneRequested != desired) continue;
       if (!local.isMicrophoneEnabled()) {
+        // A rapid toggle or transient track state can lag one tick; retry
+        // before surfacing an error toast.
+        if (attempt < 5) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          continue;
+        }
         throw const YapinApiException('The microphone did not start.');
       }
       return;
