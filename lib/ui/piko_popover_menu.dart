@@ -411,6 +411,8 @@ Future<void> showPikoPopoverMenu({
   required List<PikoMenuEntry> entries,
   double width = 230,
   bool anchorBottom = false,
+  int? maxVisibleItems,
+  bool openBelow = false,
 }) {
   final localPosition = pikoPopoverLocalPosition(context, position);
   return showPikoPopover<void>(
@@ -424,20 +426,29 @@ Future<void> showPikoPopoverMenu({
           final menuWidth = math.min(width, math.max(0.0, size.width - 24));
           final maxLeft = math.max(12.0, size.width - menuWidth - 12.0);
           final left = localPosition.dx.clamp(12.0, maxLeft);
-          final maxHeight = math.max(0.0, size.height - 24);
-          final estimatedHeight = math.min(
-            maxHeight,
-            entries.length * 38.0 + 12.0,
+          final viewportMaxHeight = math.max(0.0, size.height - 24);
+          final visibleCount = maxVisibleItems == null
+              ? entries.length
+              : math.min(entries.length, math.max(1, maxVisibleItems));
+          final preferredHeight = math.min(
+            viewportMaxHeight,
+            visibleCount * 38.0 + 12.0,
           );
-          final top =
-              (anchorBottom
-                      ? localPosition.dy - estimatedHeight
-                      : localPosition.dy)
-                  .clamp(
-                    12.0,
-                    math.max(12.0, size.height - estimatedHeight - 12),
-                  )
-                  .toDouble();
+          final belowTop = localPosition.dy.clamp(12.0, size.height - 12);
+          final belowHeight = math.max(0.0, size.height - belowTop - 12);
+          final estimatedHeight = openBelow
+              ? math.min(preferredHeight, belowHeight)
+              : preferredHeight;
+          final top = openBelow
+              ? belowTop
+              : (anchorBottom
+                        ? localPosition.dy - estimatedHeight
+                        : localPosition.dy)
+                    .clamp(
+                      12.0,
+                      math.max(12.0, size.height - estimatedHeight - 12),
+                    )
+                    .toDouble();
           return Stack(
             children: <Widget>[
               Positioned(
@@ -446,7 +457,10 @@ Future<void> showPikoPopoverMenu({
                 child: PikoPopoverSurface(
                   width: menuWidth,
                   constraints: BoxConstraints(
-                    maxHeight: math.max(0.0, size.height - top - 12),
+                    maxHeight: math.min(
+                      estimatedHeight,
+                      math.max(0.0, size.height - top - 12),
+                    ),
                   ),
                   child: SingleChildScrollView(
                     child: PikoMenuList(

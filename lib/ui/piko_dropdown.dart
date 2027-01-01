@@ -68,10 +68,22 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
         barrierLabel: 'Dismiss ${widget.searchLabel.toLowerCase()} menu',
         builder: (dialogContext) => LayoutBuilder(
           builder: (context, constraints) {
-            final rect = pikoPopoverRect(
-              anchor: anchor,
-              viewport: constraints.biggest,
-              desired: Size(widget.width ?? math.max(box.size.width, 320), 380),
+            final viewport = constraints.biggest;
+            final width = math.min(
+              widget.width ?? math.max(box.size.width, 320),
+              math.max(0.0, viewport.width - 24),
+            );
+            final maxLeft = math.max(12.0, viewport.width - width - 12);
+            final left = anchor.left.clamp(12.0, maxLeft).toDouble();
+            final top = (anchor.bottom + 6)
+                .clamp(12.0, math.max(12.0, viewport.height - 12))
+                .toDouble();
+            final availableHeight = math.max(0.0, viewport.height - top - 12);
+            final rect = Rect.fromLTWH(
+              left,
+              top,
+              width,
+              math.min(392, availableHeight),
             );
             return Stack(
               children: <Widget>[
@@ -124,6 +136,8 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
             ),
           )
           .toList(),
+      maxVisibleItems: 8,
+      openBelow: true,
     );
   }
 

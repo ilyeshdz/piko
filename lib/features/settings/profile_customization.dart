@@ -226,7 +226,7 @@ extension _ProfileCustomization on _SettingsModalState {
                         'avatars',
                         profile?.avatarPath,
                       ),
-                      radius: 16,
+                      radius: 12,
                     );
                   }
                   final server = servers

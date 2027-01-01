@@ -1450,6 +1450,28 @@ void main() {
     expect(selected, 29);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('PikoDropdown opens below its field with eight visible rows', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _wrap(
+        PikoDropdown<int>(
+          value: 0,
+          items: List.generate(20, (index) => index),
+          labelBuilder: (value) => 'Option $value',
+          onChanged: (_) {},
+        ),
+      ),
+    );
+    final field = tester.getRect(find.byType(PikoDropdown<int>));
+    await tester.tap(find.text('Option 0'));
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(find.byType(PikoPopoverSurface));
+    expect(menu.top, greaterThanOrEqualTo(field.bottom));
+    expect(menu.height, lessThanOrEqualTo(8 * 38 + 12));
+  });
   testWidgets('PikoDropdown anchors to the overlay through a transform', (
     tester,
   ) async {
