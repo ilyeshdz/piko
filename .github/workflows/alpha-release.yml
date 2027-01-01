@@ -1,4 +1,4 @@
-name: Daily alpha builds
+name: Alpha releases
 
 on:
   schedule:
@@ -10,41 +10,25 @@ permissions:
 
 concurrency:
   group: daily-alpha-release-v2
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
-    name: Check for new commits
+    name: Read alpha version from changelog
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      should_release: ${{ steps.decide.outputs.should_release }}
+      should_release: ${{ steps.plan.outputs.should_release }}
+      build_number: ${{ steps.plan.outputs.build_number }}
+      version: ${{ steps.plan.outputs.version }}
+      base_version: ${{ steps.plan.outputs.base_version }}
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - id: decide
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          LATEST_TAG="$(git tag --list 'alpha-*' --sort=-version:refname | head -n 1 || true)"
-          if [[ -z "$LATEST_TAG" ]]; then
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          LATEST_SHA="$(git rev-list -n 1 "$LATEST_TAG")"
-          if [[ "$LATEST_SHA" == "$HEAD_SHA" ]]; then
-            echo "No new commits since ${LATEST_TAG} (${LATEST_SHA:0:7}); skipping scheduled release."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "New commits detected since ${LATEST_TAG} (${LATEST_SHA:0:7} -> ${HEAD_SHA:0:7})."
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-          fi
+      - id: plan
+        run: python3 .github/scripts/generate_alpha_release.py plan
 
   quality:
     name: Flutter analyze and test
@@ -76,12 +60,12 @@ jobs:
       - name: Build app
         run: |
           flutter build macos --release \
-            --build-name=0.1.0 \
-            --build-number=${{ github.run_number }} \
+            --build-name=${{ needs.check.outputs.base_version }} \
+            --build-number=${{ needs.check.outputs.build_number }} \
             --dart-define=PIKO_BUILD_CHANNEL=alpha \
-            --dart-define=PIKO_BUILD_VERSION=0.1.0-alpha.${{ github.run_number }} \
-            --dart-define=PIKO_BUILD_NUMBER=${{ github.run_number }} \
-            --dart-define=PIKO_RELEASE_TAG=alpha-${{ github.run_number }} \
+            --dart-define=PIKO_BUILD_VERSION=${{ needs.check.outputs.version }} \
+            --dart-define=PIKO_BUILD_NUMBER=${{ needs.check.outputs.build_number }} \
+            --dart-define=PIKO_RELEASE_TAG=${{ needs.check.outputs.tag }} \
             --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
       - name: Inspect binary architectures
         run: lipo -info build/macos/Build/Products/Release/Piko.app/Contents/MacOS/Piko
@@ -117,12 +101,12 @@ jobs:
       - name: Build app
         run: |
           flutter build windows --release `
-            --build-name=0.1.0 `
-            --build-number=${{ github.run_number }} `
+            --build-name=${{ needs.check.outputs.base_version }} `
+            --build-number=${{ needs.check.outputs.build_number }} `
             --dart-define=PIKO_BUILD_CHANNEL=alpha `
-            --dart-define=PIKO_BUILD_VERSION=0.1.0-alpha.${{ github.run_number }} `
-            --dart-define=PIKO_BUILD_NUMBER=${{ github.run_number }} `
-            --dart-define=PIKO_RELEASE_TAG=alpha-${{ github.run_number }} `
+            --dart-define=PIKO_BUILD_VERSION=${{ needs.check.outputs.version }} `
+            --dart-define=PIKO_BUILD_NUMBER=${{ needs.check.outputs.build_number }} `
+            --dart-define=PIKO_RELEASE_TAG=${{ needs.check.outputs.tag }} `
             --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
       - name: Package portable zip and Inno Setup installer
         shell: pwsh
@@ -152,7 +136,7 @@ jobs:
           $buildDir = (Resolve-Path "build\windows\x64\runner\Release").Path
           $outDir = (Get-Location).Path
           & $iscc `
-            "/DMyAppVersion=0.1.0-alpha.${{ github.run_number }}" `
+            "/DMyAppVersion=${{ needs.check.outputs.version }}" `
             "/DMyAppBuildDir=$buildDir" `
             "/DMyOutputDir=$outDir" `
             "packaging\windows\piko.iss"
@@ -189,17 +173,17 @@ jobs:
       - name: Build app
         run: |
           flutter build linux --release \
-            --build-name=0.1.0 \
-            --build-number=${{ github.run_number }} \
+            --build-name=${{ needs.check.outputs.base_version }} \
+            --build-number=${{ needs.check.outputs.build_number }} \
             --dart-define=PIKO_BUILD_CHANNEL=alpha \
-            --dart-define=PIKO_BUILD_VERSION=0.1.0-alpha.${{ github.run_number }} \
-            --dart-define=PIKO_BUILD_NUMBER=${{ github.run_number }} \
-            --dart-define=PIKO_RELEASE_TAG=alpha-${{ github.run_number }} \
+            --dart-define=PIKO_BUILD_VERSION=${{ needs.check.outputs.version }} \
+            --dart-define=PIKO_BUILD_NUMBER=${{ needs.check.outputs.build_number }} \
+            --dart-define=PIKO_RELEASE_TAG=${{ needs.check.outputs.tag }} \
             --dart-define=PIKO_COMMIT_SHA=${{ github.sha }}
       - name: Package AppImage, deb, rpm, and tar.gz
         env:
-          RUN_NUMBER: ${{ github.run_number }}
-          APP_VERSION: 0.1.0-alpha.${{ github.run_number }}
+          RUN_NUMBER: ${{ needs.check.outputs.build_number }}
+          APP_VERSION: ${{ needs.check.outputs.version }}
         run: bash packaging/linux/package_linux.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -230,23 +214,28 @@ jobs:
       - name: Create checksums, manifest, and release notes
         env:
           DIST_DIR: dist
-          RUN_NUMBER: ${{ github.run_number }}
           SOURCE_SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
-          TAG: alpha-${{ github.run_number }}
-          VERSION: 0.1.0-alpha.${{ github.run_number }}
-          CHANNEL: alpha
-        run: python3 .github/scripts/generate_alpha_release.py
+          TAG: ${{ needs.check.outputs.tag }}
+        run: python3 .github/scripts/generate_alpha_release.py generate
       - name: Publish GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_NUMBER: ${{ github.run_number }}
+          BUILD_NUMBER: ${{ needs.check.outputs.build_number }}
+          TAG: ${{ needs.check.outputs.tag }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
-          TAG="alpha-${RUN_NUMBER}"
+          set -euo pipefail
+          EXISTING_TAG="$(git ls-remote --refs origin "refs/tags/$TAG")"
+          if [[ -n "$EXISTING_TAG" ]]; then
+            echo "Tag $TAG already exists. Release tags are never overwritten." >&2
+            exit 1
+          fi
           DATE="$(date -u +'%Y-%m-%d')"
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Piko Alpha · ${DATE} · build ${RUN_NUMBER}" \
+            --target "$SOURCE_SHA" \
+            --title "Piko Alpha · ${DATE} · build ${BUILD_NUMBER}" \
             --prerelease \
             --notes-file dist/RELEASE_NOTES.md \
             dist/piko-macos.dmg \

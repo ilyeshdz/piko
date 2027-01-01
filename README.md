@@ -45,6 +45,12 @@
 
 ## Download & automatic updates
 
-Grab the latest alpha build for **macOS**, **Windows**, or **Linux** from [GitHub Releases](https://github.com/ilyeshdz/piko/releases).
+Grab the latest alpha build for **macOS**, **Windows**, or **Linux** from [GitHub Releases](https://github.com/ilyeshdz/piko/releases). See the [changelog](CHANGELOG.md) for what changed in each build.
 
 You only need to install Piko once. Whenever a newer alpha build is published, Piko checks for updates on launch, downloads and verifies them automatically, and lets you restart into the new version so you can follow the project's evolution day by day.
+
+## Preparing an alpha release
+
+Add user-facing changes to **Unreleased** in [CHANGELOG.md](CHANGELOG.md) as they land. When the next build is ready, move those entries into a new section using the heading format `## [0.1.0-alpha.10] - YYYY-MM-DD` and the next build number after the latest published tag.
+
+The **Alpha releases** workflow on `main` runs daily and can also be started manually. It builds only when the changelog has a new versioned section. After Flutter checks and all three desktop builds pass, it publishes the matching `alpha-N` prerelease at the commit that was built. The GitHub release notes and the in-app update details both come from that changelog section.

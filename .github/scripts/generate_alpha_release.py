@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import hashlib
 import json
@@ -11,11 +12,86 @@ import pathlib
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 
-CONVENTIONAL_RE = re.compile(
-    r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]+)\))?(?P<bang>!)?:\s*(?P<desc>.+)$"
+RELEASE_HEADING = re.compile(
+    r"\[(?P<version>(?P<base>[0-9]+\.[0-9]+\.[0-9]+)-alpha\.(?P<number>[1-9][0-9]*))\] "
+    r"- (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})"
 )
-NOISE_TYPES = {"chore", "ci", "test", "build", "style", "refactor"}
+TAG_PATTERN = re.compile(r"alpha-([1-9][0-9]*)")
+
+
+@dataclass(frozen=True)
+class AlphaRelease:
+    version: str
+    base_version: str
+    build_number: int
+    notes: str
+
+    @property
+    def tag(self) -> str:
+        return f"alpha-{self.build_number}"
+
+    @property
+    def changes(self) -> list[str]:
+        return re.findall(r"^- (.+)$", self.notes, re.MULTILINE)
+
+
+def read_changelog(path: pathlib.Path) -> list[AlphaRelease]:
+    sections = re.split(r"^## (.+)$", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    if sections[1:2] != ["[Unreleased]"]:
+        raise ValueError("CHANGELOG.md must start with an Unreleased section.")
+
+    releases = []
+    for heading, body in zip(sections[3::2], sections[4::2]):
+        match = RELEASE_HEADING.fullmatch(heading)
+        if not match:
+            raise ValueError(f"Invalid changelog release heading: {heading}")
+        dt.date.fromisoformat(match["date"])
+        release = AlphaRelease(
+            version=match["version"],
+            base_version=match["base"],
+            build_number=int(match["number"]),
+            notes=body.strip(),
+        )
+        if releases and release.build_number >= releases[-1].build_number:
+            raise ValueError("Changelog build numbers must be unique and newest first.")
+        if not release.changes:
+            raise ValueError(f"{release.version} needs at least one changelog bullet.")
+        releases.append(release)
+
+    if not releases:
+        raise ValueError("CHANGELOG.md must include at least one versioned alpha.")
+    return releases
+
+
+def plan_release(candidate: AlphaRelease) -> None:
+    tags = subprocess.check_output(["git", "tag", "--list", "alpha-*"], text=True)
+    tag_numbers = [
+        int(match[1])
+        for tag in tags.splitlines()
+        if (match := TAG_PATTERN.fullmatch(tag))
+    ]
+    latest = max(tag_numbers, default=0)
+
+    outputs = {"should_release": "false"}
+    if candidate.build_number > latest:
+        if candidate.build_number != latest + 1:
+            raise ValueError(f"Expected build {latest + 1}, found {candidate.build_number}.")
+        outputs = {
+            "should_release": "true",
+            "build_number": str(candidate.build_number),
+            "version": candidate.version,
+            "base_version": candidate.base_version,
+            "tag": candidate.tag,
+        }
+        print(f"Preparing {candidate.version} from CHANGELOG.md.")
+    else:
+        print(f"No new versioned changelog entry after alpha-{latest}.")
+
+    with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
+        for name, value in outputs.items():
+            handle.write(f"{name}={value}\n")
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -26,100 +102,23 @@ def sha256_file(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
-def run_git(args: list[str]) -> str:
-    result = subprocess.run(
-        ["git", *args],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        return ""
-    return result.stdout.strip()
-
-
-def find_previous_alpha_tag(current_tag: str) -> str | None:
-    raw = run_git(["tag", "--list", "alpha-*", "--sort=-version:refname"])
-    if not raw:
-        return None
-    for line in raw.splitlines():
-        tag = line.strip()
-        if tag and tag != current_tag:
-            return tag
-    return None
-
-
-def clean_subject(subject: str) -> tuple[str, bool]:
-    """Return (formatted_bullet, is_noise)."""
-    text = subject.strip()
-    match = CONVENTIONAL_RE.match(text)
-    if not match:
-        cleaned = text.rstrip(".")
-        return (cleaned[0].upper() + cleaned[1:] if cleaned else ""), False
-
-    commit_type = match.group("type").lower()
-    scope = (match.group("scope") or "").strip()
-    desc = match.group("desc").strip().rstrip(".")
-    if not desc:
-        return "", True
-    sentence = desc[0].upper() + desc[1:]
-    if scope:
-        sentence = f"{scope.capitalize()}: {sentence[0].lower() + sentence[1:]}"
-    return sentence, commit_type in NOISE_TYPES
-
-
-def collect_changes(current_tag: str, source_sha: str) -> list[str]:
-    prev_tag = find_previous_alpha_tag(current_tag)
-    if prev_tag:
-        raw = run_git(["log", "--no-merges", "--format=%s", f"{prev_tag}..{source_sha}"])
-    else:
-        raw = run_git(["log", "--no-merges", "-n", "10", "--format=%s", source_sha])
-
-    subjects = [line.strip() for line in raw.splitlines() if line.strip()]
-    primary: list[str] = []
-    maintenance: list[str] = []
-    seen: set[str] = set()
-
-    for subject in subjects:
-        bullet, is_noise = clean_subject(subject)
-        if not bullet or bullet.lower() in seen:
-            continue
-        seen.add(bullet.lower())
-        if is_noise:
-            maintenance.append(bullet)
-        else:
-            primary.append(bullet)
-
-    if primary:
-        return primary[:20]
-    if maintenance:
-        return maintenance[:5]
-    return ["Ongoing alpha fixes, polish, and stability improvements."]
-
-
 def build_release_notes(
     *,
-    run_number: int,
+    release: AlphaRelease,
     source_sha: str,
     repository: str,
-    changes: list[str],
-    custom_notes: str,
 ) -> str:
     short_sha = source_sha[:7]
     lines = [
-        f"## Piko Alpha · build {run_number}",
+        f"## Piko Alpha · build {release.build_number}",
         "",
         "This is an early alpha build and may contain bugs or unfinished features. "
         "Installed copies check for newer alpha builds automatically on launch.",
         "",
         f"Built from commit [`{short_sha}`](https://github.com/{repository}/commit/{source_sha}).",
     ]
-    if custom_notes:
-        lines.extend(["", custom_notes.strip()])
-
-    lines.extend(["", "### What's changed", ""])
-    for item in changes:
-        lines.append(f"- {item}")
+    changes = re.sub(r"^### ", "#### ", release.notes, flags=re.MULTILINE)
+    lines.extend(["", "### What's changed", "", changes])
 
     lines.extend(
         [
@@ -136,15 +135,11 @@ def build_release_notes(
     return "\n".join(lines)
 
 
-def main() -> int:
+def generate_release(release: AlphaRelease) -> int:
     dist_dir = pathlib.Path(os.environ.get("DIST_DIR", "dist")).resolve()
-    run_number = int(os.environ["RUN_NUMBER"])
     source_sha = os.environ["SOURCE_SHA"].strip()
     repository = os.environ["REPOSITORY"].strip()
-    tag = os.environ.get("TAG", f"alpha-{run_number}").strip()
-    version = os.environ.get("VERSION", f"0.1.0-alpha.{run_number}").strip()
-    channel = os.environ.get("CHANNEL", "alpha").strip()
-    custom_notes = os.environ.get("CUSTOM_NOTES", "").strip()
+    tag = release.tag
 
     release_files = [
         "piko-macos.dmg",
@@ -202,27 +197,24 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    changes = collect_changes(tag, source_sha)
     notes = build_release_notes(
-        run_number=run_number,
+        release=release,
         source_sha=source_sha,
         repository=repository,
-        changes=changes,
-        custom_notes=custom_notes,
     )
     (dist_dir / "RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
 
     published_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     manifest = {
         "schemaVersion": 1,
-        "channel": channel,
+        "channel": "alpha",
         "tag": tag,
-        "version": version,
-        "buildNumber": run_number,
+        "version": release.version,
+        "buildNumber": release.build_number,
         "commitSha": source_sha,
         "publishedAt": published_at,
         "releaseUrl": f"https://github.com/{repository}/releases/tag/{tag}",
-        "changes": changes,
+        "changes": release.changes,
         "notes": notes,
         "platforms": platforms,
         "installers": installers,
@@ -232,6 +224,33 @@ def main() -> int:
         encoding="utf-8",
     )
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "command",
+        choices=("validate", "plan", "generate"),
+        nargs="?",
+        default="generate",
+    )
+    args = parser.parse_args()
+    try:
+        releases = read_changelog(pathlib.Path("CHANGELOG.md"))
+        if args.command == "validate":
+            return 0
+        if args.command == "plan":
+            plan_release(releases[0])
+            return 0
+
+        tag = os.environ["TAG"]
+        for release in releases:
+            if release.tag == tag:
+                return generate_release(release)
+        raise ValueError(f"{tag} has no versioned entry in CHANGELOG.md.")
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(error, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
