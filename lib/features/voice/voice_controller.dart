@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../core/models/channel.dart';
 import '../../core/network/yapin_http_client.dart';
+import '../../core/platform/voice_audio_bridge.dart';
 import '../../core/realtime/realtime_models.dart';
 import '../../core/voice/livekit_voice_session.dart';
 import '../../core/voice/voice_session.dart';
@@ -86,6 +88,7 @@ class VoiceState {
     this.rosters = const {},
     this.speakers = const {},
     this.screenShares = const {},
+    this.cameras = const {},
     this.pendingDevice,
     this.message,
   });
@@ -94,6 +97,7 @@ class VoiceState {
   final Map<String, List<RtVoiceMember>> rosters;
   final Set<String> speakers;
   final Map<String, VoiceVideoTrack> screenShares;
+  final Map<String, VoiceVideoTrack> cameras;
   final VoiceDeviceChange? pendingDevice;
   final String? message;
 
@@ -105,6 +109,7 @@ class VoiceState {
       rosters: rosters,
       speakers: connected ? speakers : const {},
       screenShares: connected ? screenShares : const {},
+      cameras: connected ? cameras : const {},
       pendingDevice: sameCall ? pendingDevice : null,
       message: message,
     );
@@ -118,6 +123,7 @@ class VoiceState {
           rosters: rosters,
           speakers: Set.unmodifiable(speakers),
           screenShares: screenShares,
+          cameras: cameras,
           pendingDevice: pendingDevice,
           message: message,
         );
@@ -135,6 +141,25 @@ class VoiceState {
       rosters: rosters,
       speakers: speakers,
       screenShares: Map.unmodifiable(screenShares),
+      cameras: cameras,
+      pendingDevice: pendingDevice,
+      message: message,
+    );
+  }
+
+  VoiceState withCameras(Map<String, VoiceVideoTrack> cameras) {
+    if (this.cameras.length == cameras.length &&
+        cameras.entries.every(
+          (entry) => this.cameras[entry.key]?.trackId == entry.value.trackId,
+        )) {
+      return this;
+    }
+    return VoiceState(
+      call: call,
+      rosters: rosters,
+      speakers: speakers,
+      screenShares: screenShares,
+      cameras: Map.unmodifiable(cameras),
       pendingDevice: pendingDevice,
       message: message,
     );
@@ -145,6 +170,7 @@ class VoiceState {
     rosters: rosters,
     speakers: speakers,
     screenShares: screenShares,
+    cameras: cameras,
     pendingDevice: change,
     message: message,
   );
@@ -168,6 +194,7 @@ class VoiceState {
       rosters: Map.unmodifiable(next),
       speakers: speakers,
       screenShares: screenShares,
+      cameras: cameras,
       pendingDevice: pendingDevice,
       message: message,
     );
@@ -190,8 +217,29 @@ final voiceDevicesProvider = FutureProvider.autoDispose<VoiceDevices>((ref) {
     return (
       microphones: const <VoiceDevice>[],
       speakers: const <VoiceDevice>[],
+      defaultMicrophone: null,
+      defaultSpeaker: null,
     );
   }
+  Timer? debounce;
+  void scheduleRefresh() {
+    debounce?.cancel();
+    debounce = Timer(const Duration(milliseconds: 150), () {
+      if (ref.mounted) ref.invalidateSelf();
+    });
+  }
+
+  final hwSub = lk.Hardware.instance.onDeviceChange.stream.listen(
+    (_) => scheduleRefresh(),
+  );
+  final nativeSub = VoiceAudioBridge.onDevicesChanged.listen(
+    (_) => scheduleRefresh(),
+  );
+  ref.onDispose(() {
+    debounce?.cancel();
+    unawaited(hwSub.cancel());
+    unawaited(nativeSub.cancel());
+  });
   return LiveKitVoiceSession.devices();
 });
 
@@ -221,6 +269,9 @@ class VoiceController extends Notifier<VoiceState> {
   final _audioWaiters = <Completer<void>>[];
   int _cameraRevision = 0;
   int _screenShareRevision = 0;
+  final _deviceLoopActive = <bool, bool>{};
+  final _queuedDevice = <bool, (String id, Completer<bool> result)>{};
+  final _activeDeviceCompleter = <bool, Completer<bool>>{};
 
   @override
   VoiceState build() {
@@ -241,6 +292,7 @@ class VoiceController extends Notifier<VoiceState> {
           call: current.call,
           speakers: current.speakers,
           screenShares: current.screenShares,
+          cameras: current.cameras,
           pendingDevice: current.pendingDevice,
           message: current.message,
         );
@@ -494,6 +546,36 @@ class VoiceController extends Notifier<VoiceState> {
           : state.withScreenShares(const {});
       if (!identical(updated, state)) state = updated;
     }
+    final cameras = event.cameras;
+    if (cameras != null) {
+      final updated = phase == VoicePhase.connected
+          ? state.withCameras(cameras)
+          : state.withCameras(const {});
+      if (!identical(updated, state)) state = updated;
+    }
+    if (event.microphoneActive != null ||
+        event.cameraActive != null ||
+        event.screenShareActive != null) {
+      final current = state.call;
+      if (current != null) {
+        final micActive = event.microphoneActive;
+        final nextMuted = micActive == null
+            ? current.muted
+            : (micActive ? false : (current.pushToTalk ? current.muted : true));
+        if (micActive == false) _appliedMicrophone = false;
+        if (micActive == true) _appliedMicrophone = true;
+        final updated = current.copyWith(
+          muted: nextMuted,
+          cameraActive: event.cameraActive ?? current.cameraActive,
+          screenShareActive:
+              event.screenShareActive ?? current.screenShareActive,
+        );
+        state = state.withCall(updated, message: state.message);
+        if (micActive != null || event.screenShareActive != null) {
+          _publishPresence();
+        }
+      }
+    }
     if (event.canSpeak != null) _speakPermission(_canSpeak(session, next));
     if (event.status == VoiceMediaStatus.connected) {
       _publishPresence();
@@ -676,9 +758,16 @@ class VoiceController extends Notifier<VoiceState> {
       if (changeMicrophone) {
         if (microphoneError == null) {
           _appliedMicrophone = targetMicrophone;
+          if (state.message?.startsWith('Could not start your microphone') ==
+                  true ||
+              state.message?.startsWith('Your microphone disconnected') ==
+                  true) {
+            state = state.withCall(state.call, message: null);
+          }
         } else if (!targetMicrophone) {
           await leave(
-            message: 'Voice disconnected because the microphone could not be stopped.',
+            message:
+                'Voice disconnected because the microphone could not be stopped.',
           );
           return;
         } else {
@@ -745,6 +834,8 @@ class VoiceController extends Notifier<VoiceState> {
                     ? 'Could not start your camera.'
                     : 'Could not turn off your camera.'),
         );
+      } else if (state.message?.contains('camera') == true) {
+        state = state.withCall(current, message: null);
       }
     } on Object catch (error) {
       if (!_current(generation) ||
@@ -765,19 +856,35 @@ class VoiceController extends Notifier<VoiceState> {
     }
   }
 
-  Future<void> toggleScreenShare() async {
+  Future<List<VoiceScreenShareSource>> listScreenShareSources() async {
+    final session = _session;
+    if (session == null) return const <VoiceScreenShareSource>[];
+    return session.listScreenShareSources();
+  }
+
+  Future<void> startScreenShare(VoiceScreenShareOptions options) =>
+      toggleScreenShare(options: options);
+
+  Future<void> stopScreenShare() {
+    final call = state.call;
+    if (call == null || !call.screenShareActive) return Future<void>.value();
+    return toggleScreenShare();
+  }
+
+  Future<void> toggleScreenShare({VoiceScreenShareOptions? options}) async {
     final call = state.call;
     final session = _session;
     if (call == null || session == null || !call.canToggleMedia) return;
-    final target = !call.screenShareActive;
+    final target = options != null ? true : !call.screenShareActive;
     final generation = _generation;
     final revision = ++_screenShareRevision;
     state = state.withCall(
       call.copyWith(screenShareActive: target),
       message: state.message,
     );
+    _publishPresence();
     try {
-      await session.setScreenShare(target);
+      await session.setScreenShare(target, options: options);
       if (!_current(generation) ||
           _session != session ||
           revision != _screenShareRevision) {
@@ -795,7 +902,10 @@ class VoiceController extends Notifier<VoiceState> {
                     ? 'Could not start sharing your screen.'
                     : 'Could not stop sharing your screen.'),
         );
+      } else if (state.message?.contains('screen') == true) {
+        state = state.withCall(current, message: null);
       }
+      _publishPresence();
     } on Object catch (error) {
       if (!_current(generation) ||
           _session != session ||
@@ -812,32 +922,88 @@ class VoiceController extends Notifier<VoiceState> {
                   ? 'Could not start sharing your screen.'
                   : 'Could not stop sharing your screen.'),
       );
+      _publishPresence();
     }
   }
 
-  Future<bool> selectDevice({required bool input, required String id}) async {
-    final session = _session;
+  Future<bool> selectDevice({required bool input, required String id}) {
     final call = state.call;
-    if (state.pendingDevice != null || (call != null && !call.canChangeAudio)) {
-      return false;
+    if (call != null && !call.canChangeAudio) {
+      return Future<bool>.value(false);
     }
-    if (session != null) {
+    final previous = _queuedDevice.remove(input);
+    if (previous != null && !previous.$2.isCompleted) {
+      previous.$2.complete(false);
+    }
+    final activeCompleter = _activeDeviceCompleter.remove(input);
+    if (activeCompleter != null && !activeCompleter.isCompleted) {
+      activeCompleter.complete(false);
+    }
+    final completer = Completer<bool>();
+    _queuedDevice[input] = (id, completer);
+    if (_session != null) {
       state = state.withPendingDevice((input: input, id: id));
-      try {
-        await session.setDevice(input: input, id: id);
-      } on Object {
-        return false;
-      } finally {
-        if (ref.mounted && _session == session) {
-          state = state.withPendingDevice(null);
-        }
-      }
-      if (!ref.mounted || _session != session) return false;
     }
-    ref
-        .read(settingsControllerProvider.notifier)
-        .setVoiceDevice(input: input, id: id);
-    return true;
+    if (_deviceLoopActive[input] != true) {
+      _deviceLoopActive[input] = true;
+      unawaited(_drainDeviceQueue(input));
+    }
+    return completer.future;
+  }
+
+  Future<void> _drainDeviceQueue(bool input) async {
+    try {
+      while (ref.mounted) {
+        final next = _queuedDevice.remove(input);
+        if (next == null) break;
+        final (id, completer) = next;
+        _activeDeviceCompleter[input] = completer;
+        final session = _session;
+        var ok = true;
+        if (session != null) {
+          state = state.withPendingDevice((input: input, id: id));
+          try {
+            await session.setDevice(input: input, id: id);
+          } on Object {
+            ok = false;
+          }
+          if (!ref.mounted || _session != session) {
+            if (identical(_activeDeviceCompleter[input], completer)) {
+              _activeDeviceCompleter.remove(input);
+            }
+            if (!completer.isCompleted) completer.complete(false);
+            continue;
+          }
+        } else {
+          final workspace = ref.read(workspaceRepositoryProvider);
+          if (workspace != null && !workspace.isDemo) {
+            await VoiceAudioBridge.switchDevice(
+              input: input,
+              id: id,
+            ).catchError((Object _) => false);
+          }
+        }
+        if (identical(_activeDeviceCompleter[input], completer)) {
+          _activeDeviceCompleter.remove(input);
+        }
+        if (ok && ref.mounted && !completer.isCompleted) {
+          ref
+              .read(settingsControllerProvider.notifier)
+              .setVoiceDevice(input: input, id: id);
+          final keyword = input ? 'microphone' : 'speaker';
+          if (state.message?.toLowerCase().contains(keyword) == true) {
+            state = state.withCall(state.call, message: null);
+          }
+        }
+        if (!completer.isCompleted) completer.complete(ok);
+      }
+    } finally {
+      _activeDeviceCompleter.remove(input);
+      _deviceLoopActive[input] = false;
+      if (ref.mounted && _queuedDevice.isEmpty) {
+        state = state.withPendingDevice(null);
+      }
+    }
   }
 
   Future<void> leave({String? message}) async {
@@ -925,6 +1091,7 @@ class VoiceController extends Notifier<VoiceState> {
       channelId: call.channelId,
       muted: call.effectiveMuted,
       deafened: call.deafened,
+      sharing: call.screenShareActive,
     )) {
       _announcedServer = call.serverId;
     } else {

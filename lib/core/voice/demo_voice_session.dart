@@ -50,7 +50,38 @@ class DemoVoiceSession implements VoiceSession {
   }
 
   @override
-  Future<void> setScreenShare(bool enabled) async {
+  Future<List<VoiceScreenShareSource>> listScreenShareSources() async =>
+      const <VoiceScreenShareSource>[
+        VoiceScreenShareSource(
+          id: 'demo-screen-1',
+          name: 'Built-in Display',
+          kind: VoiceScreenShareSourceKind.screen,
+          width: 1920,
+          height: 1080,
+        ),
+        VoiceScreenShareSource(
+          id: 'demo-window-1',
+          name: 'Piko',
+          appName: 'Piko',
+          kind: VoiceScreenShareSourceKind.window,
+          width: 1280,
+          height: 800,
+        ),
+        VoiceScreenShareSource(
+          id: 'demo-window-2',
+          name: 'Browser',
+          appName: 'Browser',
+          kind: VoiceScreenShareSourceKind.window,
+          width: 1440,
+          height: 900,
+        ),
+      ];
+
+  @override
+  Future<void> setScreenShare(
+    bool enabled, {
+    VoiceScreenShareOptions? options,
+  }) async {
     _screenShareActive = enabled;
   }
 

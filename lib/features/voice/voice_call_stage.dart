@@ -11,9 +11,12 @@ import '../../core/network/yapin_media_url.dart';
 import '../../core/realtime/realtime_models.dart';
 import '../../core/voice/voice_session.dart';
 import '../../ui/piko_ui.dart';
+import '../settings/settings_controller.dart';
 import '../workspace/widgets/message_formatters.dart';
 import '../workspace/workspace_state.dart';
+import 'voice_camera_dialog.dart';
 import 'voice_controller.dart';
+import 'voice_screen_share_dialog.dart';
 
 class VoiceCallStage extends ConsumerStatefulWidget {
   const VoiceCallStage({
@@ -43,6 +46,7 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
   bool _showNonVideoParticipants = true;
   bool _prioritizeSpeakers = true;
   bool _expanded = false;
+  String? _focusedParticipantId;
 
   String get _channelTitle {
     final name = widget.channel.name?.trim();
@@ -71,6 +75,7 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
       final profile = profiles[userId];
       final speaking = voice.speakers.contains(userId);
       final screenShareTrack = voice.screenShares[userId];
+      final cameraTrack = voice.cameras[userId];
       result.add(
         _StageParticipant(
           userId: userId,
@@ -86,10 +91,11 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
           muted: muted,
           deafened: deafened,
           sharing: sharing || screenShareTrack != null,
-          camera: camera,
+          camera: camera || cameraTrack != null,
           isSelf: self,
           speaking: speaking,
           screenShareTrack: screenShareTrack,
+          cameraTrack: cameraTrack,
         ),
       );
     }
@@ -230,6 +236,9 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
               effectiveShare: _effectiveShare,
               sharers: sharers,
               showSharePreviews: _showScreenSharePreviews,
+              focusedParticipantId: _focusedParticipantId,
+              onFocusSharer: (userId) =>
+                  setState(() => _focusedParticipantId = userId),
               onOpenMember: (participant, anchorContext) =>
                   _openMemberFromContext(anchorContext, participant),
             ),
@@ -327,6 +336,63 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
         lower.contains('unavailable');
   }
 
+  Future<void> _showDeviceMenu(
+    BuildContext anchorContext, {
+    required bool input,
+  }) async {
+    final box = anchorContext.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final origin = box.localToGlobal(Offset.zero);
+    final devicesAsync = ref.read(voiceDevicesProvider);
+    final devices = devicesAsync.value ?? await ref.read(voiceDevicesProvider.future);
+    if (!mounted || devices == null) return;
+    final settings = ref.read(settingsControllerProvider);
+    final currentId = input ? settings.voiceInputId : settings.voiceOutputId;
+    final list = input ? devices.microphones : devices.speakers;
+    final defaultName = input
+        ? devices.defaultMicrophone
+        : devices.defaultSpeaker;
+    final defaultLabel =
+        defaultName != null && defaultName.trim().isNotEmpty
+        ? 'System default ($defaultName)'
+        : 'System default';
+    final effectiveId =
+        currentId.isNotEmpty && list.any((d) => d.id == currentId)
+        ? currentId
+        : '';
+    final entries = <PikoMenuEntry>[
+      PikoMenuEntry(
+        label: defaultLabel,
+        icon: input ? LucideIcons.mic : LucideIcons.volume2,
+        checked: effectiveId.isEmpty,
+        onTap: () => unawaited(
+          ref
+              .read(voiceControllerProvider.notifier)
+              .selectDevice(input: input, id: ''),
+        ),
+      ),
+      if (list.isNotEmpty) const PikoMenuEntry.divider(),
+      for (final device in list)
+        PikoMenuEntry(
+          label: device.label,
+          icon: input ? LucideIcons.mic : LucideIcons.volume2,
+          checked: effectiveId == device.id,
+          onTap: () => unawaited(
+            ref
+                .read(voiceControllerProvider.notifier)
+                .selectDevice(input: input, id: device.id),
+          ),
+        ),
+    ];
+    await showPikoPopoverMenu(
+      context: context,
+      position: Offset(origin.dx + box.size.width / 2 - 125, origin.dy - 8),
+      anchorBottom: true,
+      width: 250,
+      entries: entries,
+    );
+  }
+
   Widget _buildControlPill(
     PikoColors colors,
     VoiceCall call,
@@ -342,27 +408,39 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          PikoIconButton(
-            icon: micMuted ? LucideIcons.micOff : LucideIcons.mic,
-            tooltip: micMuted ? 'Unmute microphone' : 'Mute microphone',
-            shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'M'],
-            size: 40,
-            iconSize: 18,
-            danger: micMuted,
-            onPressed: canToggleAudio
-                ? () => unawaited(controller.toggleMicrophone())
+          _DeviceButtonSlot(
+            button: PikoIconButton(
+              icon: micMuted ? LucideIcons.micOff : LucideIcons.mic,
+              tooltip: micMuted ? 'Unmute microphone' : 'Mute microphone',
+              shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'M'],
+              size: 40,
+              iconSize: 18,
+              danger: micMuted,
+              onPressed: canToggleAudio
+                  ? () => unawaited(controller.toggleMicrophone())
+                  : null,
+            ),
+            tooltip: 'Switch input device',
+            onSelectDevice: call.canChangeAudio
+                ? (btnCtx) => unawaited(_showDeviceMenu(btnCtx, input: true))
                 : null,
           ),
           const SizedBox(width: 2),
-          PikoIconButton(
-            icon: call.deafened ? LucideIcons.volumeOff : LucideIcons.volume2,
-            tooltip: call.deafened ? 'Undeafen audio' : 'Deafen audio',
-            shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'D'],
-            size: 40,
-            iconSize: 18,
-            danger: call.deafened,
-            onPressed: call.canChangeAudio
-                ? () => unawaited(controller.toggleDeafen())
+          _DeviceButtonSlot(
+            button: PikoIconButton(
+              icon: call.deafened ? LucideIcons.volumeOff : LucideIcons.volume2,
+              tooltip: call.deafened ? 'Undeafen audio' : 'Deafen audio',
+              shortcuts: <String>[PikoShortcutLabels.primary, '⇧', 'D'],
+              size: 40,
+              iconSize: 18,
+              danger: call.deafened,
+              onPressed: call.canChangeAudio
+                  ? () => unawaited(controller.toggleDeafen())
+                  : null,
+            ),
+            tooltip: 'Switch output device',
+            onSelectDevice: call.canChangeAudio
+                ? (btnCtx) => unawaited(_showDeviceMenu(btnCtx, input: false))
                 : null,
           ),
           const SizedBox(width: 2),
@@ -373,7 +451,7 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
             iconSize: 18,
             active: call.cameraActive,
             onPressed: canToggleMedia
-                ? () => unawaited(controller.toggleCamera())
+                ? () => unawaited(handleVoiceCameraAction(context, ref))
                 : null,
           ),
           const SizedBox(width: 2),
@@ -388,7 +466,7 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
             iconSize: 18,
             active: call.screenShareActive,
             onPressed: canToggleMedia
-                ? () => unawaited(controller.toggleScreenShare())
+                ? () => unawaited(handleVoiceScreenShareAction(context, ref))
                 : null,
           ),
           const SizedBox(width: 2),
@@ -407,17 +485,13 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
             margin: const EdgeInsets.symmetric(horizontal: 6),
             color: colors.border,
           ),
-          PikoTooltip(
-            label: 'Disconnect from voice',
-            direction: PikoTooltipDirection.top,
-            child: PikoButton(
-              label: 'Disconnect from voice',
-              icon: LucideIcons.phoneOff,
-              iconOnly: true,
-              pill: true,
-              variant: PikoButtonVariant.danger,
-              onPressed: () => unawaited(controller.leave()),
-            ),
+          PikoIconButton(
+            icon: LucideIcons.phoneOff,
+            tooltip: 'Disconnect from voice',
+            size: 40,
+            iconSize: 18,
+            danger: true,
+            onPressed: () => unawaited(controller.leave()),
           ),
         ],
       ),
@@ -469,6 +543,8 @@ class _StagePanel extends StatelessWidget {
     required this.effectiveShare,
     required this.sharers,
     required this.showSharePreviews,
+    required this.focusedParticipantId,
+    required this.onFocusSharer,
     required this.onOpenMember,
   });
 
@@ -480,11 +556,16 @@ class _StagePanel extends StatelessWidget {
   final bool Function(_StageParticipant) effectiveShare;
   final List<_StageParticipant> sharers;
   final bool showSharePreviews;
+  final String? focusedParticipantId;
+  final ValueChanged<String> onFocusSharer;
   final void Function(_StageParticipant, BuildContext) onOpenMember;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
+    final primaryId = participants.isEmpty
+        ? null
+        : _pickPrimary(participants).userId;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -505,13 +586,41 @@ class _StagePanel extends StatelessWidget {
                   for (final sharer in sharers.take(3))
                     Padding(
                       padding: const EdgeInsets.only(left: 6),
-                      child: _SharePreviewChip(participant: sharer),
+                      child: _SharePreviewChip(
+                        participant: sharer,
+                        selected: sharer.userId == primaryId,
+                        onTap: () => onFocusSharer(sharer.userId),
+                      ),
                     ),
                 ],
               ),
             ),
         ],
       ),
+    );
+  }
+
+  _StageParticipant _pickPrimary(List<_StageParticipant> list) {
+    if (list.isEmpty) {
+      throw StateError('No participants');
+    }
+    if (focusedParticipantId != null) {
+      for (final participant in list) {
+        if (participant.userId == focusedParticipantId &&
+            effectiveShare(participant)) {
+          return participant;
+        }
+      }
+    }
+    return list.firstWhere(
+      (participant) =>
+          effectiveShare(participant) && participant.screenShareTrack != null,
+      orElse: () => prioritizeSpeakers
+          ? list.firstWhere(
+              (participant) => participant.speaking,
+              orElse: () => list.first,
+            )
+          : list.first,
     );
   }
 
@@ -575,17 +684,7 @@ class _StagePanel extends StatelessWidget {
             },
           );
         }
-        final primary = participants.firstWhere(
-          (participant) =>
-              effectiveShare(participant) &&
-              participant.screenShareTrack != null,
-          orElse: () => prioritizeSpeakers
-              ? participants.firstWhere(
-                  (participant) => participant.speaking,
-                  orElse: () => participants.first,
-                )
-              : participants.first,
-        );
+        final primary = _pickPrimary(participants);
         final others = participants
             .where((participant) => participant.userId != primary.userId)
             .toList();
@@ -693,6 +792,11 @@ class _ParticipantTileState extends State<_ParticipantTile> {
     final screenShareTrack = widget.shareVisible
         ? participant.screenShareTrack
         : null;
+    final cameraTrack = !widget.shareVisible && widget.cameraVisible
+        ? participant.cameraTrack
+        : null;
+    final activeVideoTrack = screenShareTrack ?? cameraTrack;
+    final hasLiveVideo = activeVideoTrack != null;
     final hasLiveShare = screenShareTrack != null;
 
     return MouseRegion(
@@ -711,7 +815,7 @@ class _ParticipantTileState extends State<_ParticipantTile> {
             curve: PikoMotion.curve,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: hasLiveShare
+              color: hasLiveVideo
                   ? colors.railBg
                   : (speaking ? colors.activeItemBg : surface),
               borderRadius: BorderRadius.circular(PikoRadii.lg),
@@ -719,13 +823,34 @@ class _ParticipantTileState extends State<_ParticipantTile> {
             ),
             child: Stack(
               children: <Widget>[
-                if (hasLiveShare)
+                if (hasLiveVideo)
                   Positioned.fill(
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(PikoRadii.lg - 1),
-                      child: screenShareTrack.buildView(
-                        key: ValueKey('screen:${screenShareTrack.trackId}'),
-                        fit: BoxFit.contain,
+                      child: activeVideoTrack.buildView(
+                        key: ValueKey(
+                          '${hasLiveShare ? 'screen' : 'camera'}:${activeVideoTrack.trackId}',
+                        ),
+                        fit: hasLiveShare ? BoxFit.contain : BoxFit.cover,
+                        mirror: !hasLiveShare && participant.isSelf,
+                        placeholderBuilder: (context) => Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const PikoSpinner(size: 20),
+                              const SizedBox(height: 8),
+                              Text(
+                                hasLiveShare
+                                    ? 'Loading stream…'
+                                    : 'Loading camera…',
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   )
@@ -801,13 +926,13 @@ class _ParticipantTileState extends State<_ParticipantTile> {
                     ),
                   ),
                 Positioned(
-                  left: hasLiveShare ? 8 : 12,
-                  right: hasLiveShare ? 8 : 12,
-                  bottom: hasLiveShare ? 8 : 10,
+                  left: hasLiveVideo ? 8 : 12,
+                  right: hasLiveVideo ? 8 : 12,
+                  bottom: hasLiveVideo ? 8 : 10,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: DecoratedBox(
-                      decoration: hasLiveShare
+                      decoration: hasLiveVideo
                           ? BoxDecoration(
                               color: colors.surfaceElevated.withValues(
                                 alpha: 0.86,
@@ -817,14 +942,14 @@ class _ParticipantTileState extends State<_ParticipantTile> {
                             )
                           : const BoxDecoration(),
                       child: Padding(
-                        padding: hasLiveShare
+                        padding: hasLiveVideo
                             ? const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 4,
                               )
                             : EdgeInsets.zero,
                         child: Row(
-                          mainAxisSize: hasLiveShare
+                          mainAxisSize: hasLiveVideo
                               ? MainAxisSize.min
                               : MainAxisSize.max,
                           children: <Widget>[
@@ -899,40 +1024,127 @@ class _MediaPlaceholder extends StatelessWidget {
 }
 
 class _SharePreviewChip extends StatelessWidget {
-  const _SharePreviewChip({required this.participant});
+  const _SharePreviewChip({
+    required this.participant,
+    required this.selected,
+    required this.onTap,
+  });
 
   final _StageParticipant participant;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pikoColors;
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 180),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: colors.surfaceElevated,
-        borderRadius: BorderRadius.circular(PikoRadii.sm),
-        border: Border.all(color: colors.borderStrong),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: 'Watch ${participant.name} screen share',
+          excludeSemantics: true,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 180),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected ? colors.activeItemBg : colors.surfaceElevated,
+              borderRadius: BorderRadius.circular(PikoRadii.sm),
+              border: Border.all(
+                color: selected ? colors.accent : colors.borderStrong,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  LucideIcons.monitor,
+                  size: 12,
+                  color: selected ? colors.accent : colors.textSecondary,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    participant.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected
+                          ? colors.textPrimary
+                          : colors.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(LucideIcons.monitor, size: 12, color: colors.textSecondary),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              participant.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.textSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+    );
+  }
+}
+
+class _DeviceButtonSlot extends StatelessWidget {
+  const _DeviceButtonSlot({
+    required this.button,
+    required this.tooltip,
+    required this.onSelectDevice,
+  });
+
+  final Widget button;
+  final String tooltip;
+  final void Function(BuildContext anchorContext)? onSelectDevice;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pikoColors;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        button,
+        if (onSelectDevice != null)
+          Positioned(
+            top: -1,
+            right: -1,
+            child: Builder(
+              builder: (badgeContext) => PikoTooltip(
+                label: tooltip,
+                direction: PikoTooltipDirection.top,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onSelectDevice!(badgeContext),
+                    child: Semantics(
+                      button: true,
+                      label: tooltip,
+                      excludeSemantics: true,
+                      child: Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: colors.surfaceElevated,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: colors.borderStrong),
+                        ),
+                        child: Icon(
+                          LucideIcons.chevronUp,
+                          size: 9.5,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -951,6 +1163,7 @@ class _StageParticipant {
     required this.isSelf,
     required this.speaking,
     this.screenShareTrack,
+    this.cameraTrack,
     this.tint,
     this.decoration,
   });
@@ -969,4 +1182,5 @@ class _StageParticipant {
   final bool isSelf;
   final bool speaking;
   final VoiceVideoTrack? screenShareTrack;
+  final VoiceVideoTrack? cameraTrack;
 }

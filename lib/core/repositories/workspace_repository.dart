@@ -3217,11 +3217,13 @@ class LiveYapinRepository implements WorkspaceRepository, VoiceRepository {
     required String? channelId,
     required bool muted,
     required bool deafened,
+    bool sharing = false,
   }) => realtimeClient.sendVoicePresence(
     serverId: serverId,
     channelId: channelId,
     muted: muted,
     deafened: deafened,
+    sharing: sharing,
   );
 
   @override
@@ -6435,6 +6437,7 @@ class DemoWorkspaceRepository implements WorkspaceRepository, VoiceRepository {
     required String? channelId,
     required bool muted,
     required bool deafened,
+    bool sharing = false,
   }) => true;
 
   @override

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/platform/window_bridge.dart';
 import '../../core/voice/voice_audio_preferences.dart';
+import '../../core/voice/voice_screen_share_options.dart';
 import '../../ui/piko_cosmetics_scope.dart';
 import '../../ui/piko_emoji_input.dart';
 import '../../ui/tokens.dart';
@@ -33,6 +34,7 @@ class PikoSettingsState {
     this.voiceInputId = '',
     this.voiceOutputId = '',
     this.voiceAudio = const VoiceAudioPreferences(),
+    this.voiceScreenShare = const VoiceScreenSharePreferences(),
     this.presenceStatus = 'online',
     this.favoriteChannelIds = const <String>{},
     this.trustedLinkDomains = const <String>{},
@@ -77,6 +79,7 @@ class PikoSettingsState {
   final String voiceInputId;
   final String voiceOutputId;
   final VoiceAudioPreferences voiceAudio;
+  final VoiceScreenSharePreferences voiceScreenShare;
   final String presenceStatus;
   final Set<String> favoriteChannelIds;
   final Set<String> trustedLinkDomains;
@@ -132,6 +135,7 @@ class PikoSettingsState {
     String? voiceInputId,
     String? voiceOutputId,
     VoiceAudioPreferences? voiceAudio,
+    VoiceScreenSharePreferences? voiceScreenShare,
     String? presenceStatus,
     Set<String>? favoriteChannelIds,
     Set<String>? trustedLinkDomains,
@@ -176,6 +180,7 @@ class PikoSettingsState {
       voiceInputId: voiceInputId ?? this.voiceInputId,
       voiceOutputId: voiceOutputId ?? this.voiceOutputId,
       voiceAudio: voiceAudio ?? this.voiceAudio,
+      voiceScreenShare: voiceScreenShare ?? this.voiceScreenShare,
       presenceStatus: presenceStatus ?? this.presenceStatus,
       favoriteChannelIds: favoriteChannelIds ?? this.favoriteChannelIds,
       trustedLinkDomains: trustedLinkDomains ?? this.trustedLinkDomains,
@@ -230,6 +235,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const _kVoiceInputId = 'piko.settings.voice.inputId';
   static const _kVoiceOutputId = 'piko.settings.voice.outputId';
   static const _kVoiceAudio = 'piko.settings.voice.audio';
+  static const _kVoiceScreenShare = 'piko.settings.voice.screenShare';
   static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
   static const String _kFavorites = 'piko.settings.favorites';
   static const String _kTrustedLinkDomains = 'piko.settings.trustedLinkDomains';
@@ -307,6 +313,9 @@ class SettingsController extends Notifier<PikoSettingsState> {
         voiceInputId: prefs.getString(_kVoiceInputId) ?? state.voiceInputId,
         voiceOutputId: prefs.getString(_kVoiceOutputId) ?? state.voiceOutputId,
         voiceAudio: _readVoiceAudio(prefs.getString(_kVoiceAudio)),
+        voiceScreenShare: _readVoiceScreenShare(
+          prefs.getString(_kVoiceScreenShare),
+        ),
         favoriteChannelIds:
             prefs.getStringList(_kFavorites)?.toSet() ??
             state.favoriteChannelIds,
@@ -623,6 +632,25 @@ class SettingsController extends Notifier<PikoSettingsState> {
   void setVoiceAudio(VoiceAudioPreferences audio) {
     state = state.copyWith(voiceAudio: audio);
     _save((prefs) => prefs.setString(_kVoiceAudio, jsonEncode(audio.toJson())));
+  }
+
+  static VoiceScreenSharePreferences _readVoiceScreenShare(String? encoded) {
+    if (encoded != null) {
+      try {
+        return VoiceScreenSharePreferences.fromJson(jsonDecode(encoded));
+      } on FormatException {
+        // Keep the defaults if the saved preferences are unreadable.
+      }
+    }
+    return const VoiceScreenSharePreferences();
+  }
+
+  void setVoiceScreenShare(VoiceScreenSharePreferences value) {
+    state = state.copyWith(voiceScreenShare: value);
+    _save(
+      (prefs) =>
+          prefs.setString(_kVoiceScreenShare, jsonEncode(value.toJson())),
+    );
   }
 
   void setVoiceDevice({required bool input, required String id}) {

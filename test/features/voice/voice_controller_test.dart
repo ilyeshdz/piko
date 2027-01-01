@@ -12,10 +12,14 @@ import 'package:piko/core/network/yapin_voice_api.dart';
 import 'package:piko/core/realtime/realtime_models.dart';
 import 'package:piko/core/repositories/workspace_repository.dart';
 import 'package:piko/core/voice/voice_audio_preferences.dart';
+import 'package:piko/core/voice/voice_mic_test.dart';
 import 'package:piko/core/voice/voice_session.dart';
 import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/features/voice/voice_call_stage.dart';
+import 'package:piko/features/voice/voice_camera_dialog.dart';
 import 'package:piko/features/voice/voice_controller.dart';
+import 'package:piko/features/voice/voice_mic_test_controller.dart';
+import 'package:piko/features/voice/voice_screen_share_dialog.dart';
 import 'package:piko/features/voice/voice_settings.dart';
 import 'package:piko/features/workspace/widgets/profile_popover.dart';
 import 'package:piko/features/workspace/widgets/workspace_shell.dart';
@@ -49,6 +53,7 @@ class _Repository extends DemoWorkspaceRepository {
   final session = _Session();
   final gateway = StreamController<RealtimeEvent>.broadcast();
   final reports = <(String?, bool, bool)>[];
+  final sharingReports = <bool>[];
 
   @override
   Future<void> dispose() async {
@@ -69,8 +74,10 @@ class _Repository extends DemoWorkspaceRepository {
     required String? channelId,
     required bool muted,
     required bool deafened,
+    bool sharing = false,
   }) {
     reports.add((channelId, muted, deafened));
+    sharingReports.add(sharing);
     return true;
   }
 }
@@ -96,6 +103,25 @@ class _Session implements VoiceSession {
   Completer<void>? screenShareChange;
   Completer<void>? deviceChange;
   YapinVoiceTicket? ticket;
+  VoiceScreenShareOptions? lastScreenShareOptions;
+  List<VoiceScreenShareSource> availableSources =
+      const <VoiceScreenShareSource>[
+        VoiceScreenShareSource(
+          id: 'screen-1',
+          name: 'Built-in Retina Display',
+          kind: VoiceScreenShareSourceKind.screen,
+          width: 2880,
+          height: 1800,
+        ),
+        VoiceScreenShareSource(
+          id: 'win-1',
+          name: 'Code Editor',
+          appName: 'VS Code',
+          kind: VoiceScreenShareSourceKind.window,
+          width: 1920,
+          height: 1080,
+        ),
+      ];
 
   @override
   bool get canSpeak => sessionCanSpeak;
@@ -146,8 +172,16 @@ class _Session implements VoiceSession {
   }
 
   @override
-  Future<void> setScreenShare(bool enabled) async {
+  Future<List<VoiceScreenShareSource>> listScreenShareSources() async =>
+      availableSources;
+
+  @override
+  Future<void> setScreenShare(
+    bool enabled, {
+    VoiceScreenShareOptions? options,
+  }) async {
     if (enabled && failScreenShare) throw StateError('screen share denied');
+    lastScreenShareOptions = options;
     actions.add(('screen', enabled));
     await screenShareChange?.future;
     screenShareActive = enabled;
@@ -590,11 +624,29 @@ void main() {
       );
       await tester.tap(camera);
       await tester.pumpAndSettle();
+      expect(find.byType(VoiceCameraDialog), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(VoiceCameraDialog),
+          matching: find.text('Turn on camera'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(VoiceCameraDialog), findsNothing);
       expect(
         container.read(voiceControllerProvider).call?.cameraActive,
         isTrue,
       );
       expect(repo.session.cameraActive, isTrue);
+
+      expect(
+        find.bySemanticsLabel('Switch input device'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Switch output device'),
+        findsOneWidget,
+      );
 
       final share = find.byWidgetPredicate(
         (widget) =>
@@ -602,16 +654,56 @@ void main() {
       );
       await tester.tap(share);
       await tester.pumpAndSettle();
+      expect(find.byType(VoiceScreenShareDialog), findsOneWidget);
+      expect(find.text('Screens (1)'), findsOneWidget);
+      expect(find.text('Applications (1)'), findsOneWidget);
+
+      await tester.tap(find.text('Applications (1)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Code Editor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Smooth motion'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1080p'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('60 fps'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go live'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VoiceScreenShareDialog), findsNothing);
       expect(
         container.read(voiceControllerProvider).call?.screenShareActive,
         isTrue,
       );
+      expect(repo.session.lastScreenShareOptions?.sourceId, 'win-1');
+      expect(
+        repo.session.lastScreenShareOptions?.mode,
+        VoiceScreenShareMode.motion,
+      );
+      expect(
+        repo.session.lastScreenShareOptions?.resolution,
+        VoiceScreenShareResolution.r1080p,
+      );
+      expect(repo.session.lastScreenShareOptions?.fps, 60);
+      expect(
+        container.read(settingsControllerProvider).voiceScreenShare,
+        const VoiceScreenSharePreferences(
+          mode: VoiceScreenShareMode.motion,
+          resolution: VoiceScreenShareResolution.r1080p,
+          fps: 60,
+        ),
+      );
+      expect(repo.sharingReports.last, isTrue);
 
       await tester.tap(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is PikoIconButton &&
-              widget.tooltip == 'Disconnect from voice',
+        find.descendant(
+          of: find.byType(VoiceCallStage),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is PikoIconButton &&
+                widget.tooltip == 'Disconnect from voice',
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -691,9 +783,13 @@ void main() {
     expect(find.text('In voice chat'), findsOneWidget);
     expect(find.text('Lounge/Test'), findsOneWidget);
     expect(repo.reports.last, ('lounge', false, false));
-    final disconnect = find.byWidgetPredicate(
-      (widget) =>
-          widget is PikoIconButton && widget.tooltip == 'Disconnect from voice',
+    final disconnect = find.descendant(
+      of: find.byType(VoiceCallStage),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is PikoIconButton &&
+            widget.tooltip == 'Disconnect from voice',
+      ),
     );
     await tester.tap(disconnect);
     await tester.pumpAndSettle();
@@ -815,6 +911,265 @@ void main() {
     expect(find.text('Screen share'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  test('rapid device selections coalesce onto the latest device and work outside calls', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+
+    expect(await controller.selectDevice(input: true, id: 'mic-outside'), isTrue);
+    expect(container.read(settingsControllerProvider).voiceInputId, 'mic-outside');
+
+    await controller.join(_channel);
+    repo.session.deviceChange = Completer<void>();
+    final first = controller.selectDevice(input: true, id: 'mic-1');
+    final second = controller.selectDevice(input: true, id: 'mic-2');
+    expect(await first, isFalse);
+
+    repo.session.deviceChange!.complete();
+    expect(await second, isTrue);
+    expect(container.read(settingsControllerProvider).voiceInputId, 'mic-2');
+    expect(
+      repo.session.actions.where((a) => a == ('device', true, 'mic-2')),
+      isNotEmpty,
+    );
+  });
+
+  test('external screen share stop and mic drop update call state without disconnecting', () async {
+    final repo = _Repository();
+    final container = _container(repo);
+    final controller = container.read(voiceControllerProvider.notifier);
+    await controller.join(_channel);
+
+    await controller.toggleScreenShare(
+      options: const VoiceScreenShareOptions(
+        sourceId: 'screen-1',
+        mode: VoiceScreenShareMode.detail,
+        resolution: VoiceScreenShareResolution.r720p,
+        fps: 30,
+      ),
+    );
+    expect(container.read(voiceControllerProvider).call?.screenShareActive, isTrue);
+    expect(repo.sharingReports.last, isTrue);
+
+    repo.session.stream.add(const VoiceMediaEvent(screenShareActive: false));
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(voiceControllerProvider).call?.screenShareActive, isFalse);
+    expect(repo.sharingReports.last, isFalse);
+
+    repo.session.stream.add(
+      const VoiceMediaEvent(
+        microphoneActive: false,
+        message: 'Your microphone disconnected. Unmute to try again.',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    final state = container.read(voiceControllerProvider);
+    expect(state.call, isNotNull);
+    expect(state.call?.phase, VoicePhase.connected);
+    expect(state.call?.muted, isTrue);
+    expect(state.message, contains('microphone disconnected'));
+  });
+
+  test('live mic test streams levels, updates loopback, restarts on device change, and stops on call join', () async {
+    final repo = _Repository();
+    final runner = _FakeMicTestRunner();
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(repo),
+        workspaceControllerProvider.overrideWith(_Workspace.new),
+        voiceMicTestRunnerProvider.overrideWithValue(runner),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await repo.dispose();
+      await runner.dispose();
+    });
+
+    final micSub = container.listen(voiceMicTestControllerProvider, (_, _) {});
+    addTearDown(micSub.close);
+    final micTest = container.read(voiceMicTestControllerProvider.notifier);
+    final settings = container.read(settingsControllerProvider.notifier);
+    await micTest.start();
+
+    expect(
+      container.read(voiceMicTestControllerProvider).phase,
+      MicTestPhase.active,
+    );
+    expect(runner.startCount, 1);
+
+    runner.emitLevel(0.62);
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(voiceMicTestControllerProvider).level, 0.62);
+
+    settings.setVoiceAudio(const VoiceAudioPreferences(playTestBack: false));
+    await Future<void>.delayed(Duration.zero);
+    expect(runner.lastUpdated?.playTestBack, isFalse);
+
+    settings.setVoiceDevice(input: true, id: 'usb-mic');
+    await Future<void>.delayed(Duration.zero);
+    expect(runner.startCount, 2);
+    expect(runner.lastInputId, 'usb-mic');
+
+    await container.read(voiceControllerProvider.notifier).join(_channel);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      container.read(voiceMicTestControllerProvider).phase,
+      MicTestPhase.idle,
+    );
+    expect(runner.stopCount, greaterThanOrEqualTo(1));
+  });
+
+  testWidgets('clicking a screen-share preview chip switches the active stream', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = _Repository();
+    final container = ProviderContainer(
+      overrides: [
+        workspaceRepositoryProvider.overrideWithValue(repo),
+        workspaceControllerProvider.overrideWith(_MultiPeerWorkspace.new),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await repo.dispose();
+    });
+
+    unawaited(container.read(voiceControllerProvider.notifier).join(_channel));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: PikoTheme.forPreset(PikoThemePreset.oled),
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                final call = ref.watch(voiceControllerProvider).call;
+                if (call == null) return const SizedBox.shrink();
+                return VoiceCallStage(
+                  state: ref.watch(workspaceControllerProvider),
+                  channel: _channel,
+                  call: call,
+                  onOpenMember: (_, _) {},
+                  onOpenSettings: () {},
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    repo.gateway.add(
+      const RtVoiceRoster(
+        serverId: 's1',
+        members: [
+          RtVoiceMember(
+            userId: 'peer-1',
+            channelId: 'lounge',
+            muted: false,
+            deafened: false,
+            sharing: true,
+          ),
+          RtVoiceMember(
+            userId: 'peer-2',
+            channelId: 'lounge',
+            muted: false,
+            deafened: false,
+            sharing: true,
+          ),
+        ],
+      ),
+    );
+    repo.session.stream.add(
+      const VoiceMediaEvent(
+        screenShares: {
+          'peer-1': _FakeVideoTrack(
+            participantId: 'peer-1',
+            trackId: 'screen-peer-1',
+            label: 'STREAM ONE',
+          ),
+          'peer-2': _FakeVideoTrack(
+            participantId: 'peer-2',
+            trackId: 'screen-peer-2',
+            label: 'STREAM TWO',
+          ),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('screen:screen-peer-1')), findsOneWidget);
+    final chip = find.bySemanticsLabel('Watch Bob screen share');
+    expect(chip, findsOneWidget);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+
+    final aliceBox = tester.getSize(
+      find.byKey(const ValueKey('screen:screen-peer-1')),
+    );
+    final bobBox = tester.getSize(
+      find.byKey(const ValueKey('screen:screen-peer-2')),
+    );
+    expect(bobBox.width, greaterThan(aliceBox.width));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+class _MultiPeerWorkspace extends WorkspaceController {
+  @override
+  WorkspaceState build() => const WorkspaceState(
+    currentUserId: 'me',
+    activeServerId: 's1',
+    servers: [_server],
+    channels: [_channel],
+    profiles: <String, YapinProfile>{
+      'me': YapinProfile(id: 'me', username: 'tester', displayName: 'Tester'),
+      'peer-1': YapinProfile(id: 'peer-1', username: 'alice', displayName: 'Alice'),
+      'peer-2': YapinProfile(id: 'peer-2', username: 'bob', displayName: 'Bob'),
+    },
+  );
+}
+
+class _FakeMicTestRunner implements VoiceMicTestRunner {
+  final _levels = StreamController<double>.broadcast();
+  int startCount = 0;
+  int stopCount = 0;
+  String? lastInputId;
+  VoiceAudioPreferences? lastUpdated;
+
+  void emitLevel(double level) => _levels.add(level);
+
+  Future<void> dispose() => _levels.close();
+
+  @override
+  Stream<double> get levels => _levels.stream;
+
+  @override
+  Future<void> start({
+    required String inputId,
+    required String outputId,
+    required VoiceAudioPreferences preferences,
+  }) async {
+    startCount++;
+    lastInputId = inputId;
+  }
+
+  @override
+  Future<void> update({required VoiceAudioPreferences preferences}) async {
+    lastUpdated = preferences;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCount++;
+  }
 }
 
 class _FakeVideoTrack implements VoiceVideoTrack {
@@ -837,6 +1192,7 @@ class _FakeVideoTrack implements VoiceVideoTrack {
     Key? key,
     BoxFit fit = BoxFit.contain,
     bool mirror = false,
+    WidgetBuilder? placeholderBuilder,
   }) {
     return ColoredBox(
       key: key,

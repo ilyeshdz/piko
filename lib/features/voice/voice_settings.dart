@@ -27,13 +27,11 @@ class VoiceSettingsPane extends ConsumerWidget {
         ) ??
         LogicalKeyboardKey.backquote;
     final canChangeDevice = ref.watch(
-      voiceControllerProvider.select(
-        (state) =>
-            state.pendingDevice == null && (state.call?.canChangeAudio ?? true),
-      ),
+      voiceControllerProvider.select((state) => state.call?.canChangeAudio ?? true),
     );
     final devices = ref.watch(voiceDevicesProvider);
     final value = devices.value;
+    final sharePrefs = settings.voiceScreenShare;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -47,6 +45,7 @@ class VoiceSettingsPane extends ConsumerWidget {
                   label: 'Input device',
                   selectedId: settings.voiceInputId,
                   devices: value.microphones,
+                  defaultLabel: value.defaultMicrophone,
                   enabled: canChangeDevice,
                   input: true,
                 ),
@@ -55,6 +54,7 @@ class VoiceSettingsPane extends ConsumerWidget {
                   label: 'Output device',
                   selectedId: settings.voiceOutputId,
                   devices: value.speakers,
+                  defaultLabel: value.defaultSpeaker,
                   enabled: canChangeDevice,
                   input: false,
                 ),
@@ -187,6 +187,52 @@ class VoiceSettingsPane extends ConsumerWidget {
         ],
         const SizedBox(height: 18),
         PikoSettingsSection(
+          title: 'Screen sharing',
+          description:
+              'Default stream settings used when you open the screen-share picker.',
+          child: Column(
+            children: [
+              PikoSettingsField(
+                label: 'Content optimization',
+                child: PikoDropdown<VoiceScreenShareMode>(
+                  value: sharePrefs.mode,
+                  items: VoiceScreenShareMode.values,
+                  labelBuilder: (mode) => switch (mode) {
+                    VoiceScreenShareMode.detail => 'Sharp text',
+                    VoiceScreenShareMode.motion => 'Smooth motion',
+                  },
+                  onChanged: (mode) =>
+                      prefs.setVoiceScreenShare(sharePrefs.copyWith(mode: mode)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              PikoSettingsField(
+                label: 'Default resolution',
+                child: PikoDropdown<VoiceScreenShareResolution>(
+                  value: sharePrefs.resolution,
+                  items: VoiceScreenShareResolution.values,
+                  labelBuilder: (res) => res.label,
+                  onChanged: (res) => prefs.setVoiceScreenShare(
+                    sharePrefs.copyWith(resolution: res),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              PikoSettingsField(
+                label: 'Default frame rate',
+                child: PikoDropdown<int>(
+                  value: sharePrefs.fps,
+                  items: voiceScreenShareFpsChoices,
+                  labelBuilder: (fps) => '$fps fps',
+                  onChanged: (fps) =>
+                      prefs.setVoiceScreenShare(sharePrefs.copyWith(fps: fps)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        PikoSettingsSection(
           title: 'Joining calls',
           child: PikoSettingTile(
             title: 'Join calls muted',
@@ -224,6 +270,7 @@ class _VoiceDeviceField extends ConsumerWidget {
     required this.label,
     required this.selectedId,
     required this.devices,
+    required this.defaultLabel,
     required this.enabled,
     required this.input,
   });
@@ -231,6 +278,7 @@ class _VoiceDeviceField extends ConsumerWidget {
   final String label;
   final String selectedId;
   final List<VoiceDevice> devices;
+  final String? defaultLabel;
   final bool enabled;
   final bool input;
 
@@ -244,33 +292,61 @@ class _VoiceDeviceField extends ConsumerWidget {
       ),
     );
     final displayedId = pendingId ?? selectedId;
+    final defaultDisplay =
+        defaultLabel != null && defaultLabel!.trim().isNotEmpty
+        ? 'System default ($defaultLabel)'
+        : 'System default';
+    final isSavedUnavailable =
+        displayedId.isNotEmpty &&
+        !devices.any((item) => item.id == displayedId);
+    final effectiveId = isSavedUnavailable ? '' : displayedId;
     final labels = {
-      '': 'System default',
+      '': defaultDisplay,
       for (final item in devices) item.id: item.label,
     };
-    if (displayedId.isNotEmpty && !labels.containsKey(displayedId)) {
-      labels[displayedId] = 'Saved device unavailable';
-    }
-    return PikoSettingsField(
-      label: pendingId == null ? label : '$label (switching…)',
-      child: PikoDropdown<String>(
-        value: displayedId,
-        items: labels.keys.toList(),
-        labelBuilder: (id) => labels[id]!,
-        onChanged: enabled
-            ? (id) async {
-                final changed = await ref
-                    .read(voiceControllerProvider.notifier)
-                    .selectDevice(input: input, id: id);
-                if (!context.mounted || changed) return;
-                showPikoToast(
-                  context: context,
-                  message: 'Could not switch audio devices.',
-                  variant: PikoToastVariant.danger,
-                );
-              }
-            : null,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PikoSettingsField(
+          label: pendingId == null ? label : '$label (switching…)',
+          child: PikoDropdown<String>(
+            value: effectiveId,
+            items: labels.keys.toList(),
+            labelBuilder: (id) => labels[id]!,
+            onChanged: enabled
+                ? (id) async {
+                    final changed = await ref
+                        .read(voiceControllerProvider.notifier)
+                        .selectDevice(input: input, id: id);
+                    if (!context.mounted || changed) return;
+                    showPikoToast(
+                      context: context,
+                      message: 'Could not switch audio devices.',
+                      variant: PikoToastVariant.danger,
+                    );
+                  }
+                : null,
+          ),
+        ),
+        if (isSavedUnavailable) ...[
+          const SizedBox(height: 6),
+          PikoBanner(
+            message:
+                'Your previously saved ${input ? 'microphone' : 'output device'} is unavailable. Falling back to system default.',
+            variant: PikoBannerVariant.warning,
+          ),
+          const SizedBox(height: 4),
+          PikoButton(
+            label: 'Use system default',
+            variant: PikoButtonVariant.ghost,
+            onPressed: () => unawaited(
+              ref
+                  .read(voiceControllerProvider.notifier)
+                  .selectDevice(input: input, id: ''),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -293,7 +369,7 @@ class _MicTestSection extends ConsumerWidget {
       title: 'Microphone test',
       description: activeCall
           ? 'Leave the call to test your microphone privately.'
-          : 'Speak for a few seconds. The sample stays on this device.',
+          : 'Speak to check your level in real time. Audio stays on this device.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -308,23 +384,24 @@ class _MicTestSection extends ConsumerWidget {
           PikoButton(
             label: switch (state.phase) {
               MicTestPhase.idle => 'Test microphone',
-              MicTestPhase.starting => 'Cancel microphone test',
-              MicTestPhase.recording => 'Finish test',
-              MicTestPhase.playing => 'Stop playback',
+              MicTestPhase.starting => 'Starting…',
+              MicTestPhase.active => 'Stop test',
             },
-            variant: PikoButtonVariant.secondary,
-            onPressed: activeCall
+            variant: state.phase == MicTestPhase.active
+                ? PikoButtonVariant.danger
+                : PikoButtonVariant.secondary,
+            onPressed: activeCall || state.phase == MicTestPhase.starting
                 ? null
-                : () => unawaited(switch (state.phase) {
-                    MicTestPhase.idle => controller.start(),
-                    MicTestPhase.recording => controller.finish(),
-                    _ => controller.cancel(),
-                  }),
+                : () => unawaited(
+                    state.phase == MicTestPhase.idle
+                        ? controller.start()
+                        : controller.stop(),
+                  ),
           ),
           PikoSettingTile(
             title: 'Play back my voice',
             description:
-                'Play the sample through the system speakers after the test.',
+                'Hear yourself live while testing. Use headphones to avoid speaker echo.',
             trailing: PikoSwitch(
               value: audio.playTestBack,
               onChanged: (value) =>

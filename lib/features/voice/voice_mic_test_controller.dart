@@ -1,15 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/platform/voice_audio_bridge.dart';
+import '../../core/voice/voice_audio_preferences.dart';
 import '../../core/voice/voice_mic_test.dart';
 import '../settings/settings_controller.dart';
 import 'voice_controller.dart';
 
-enum MicTestPhase { idle, starting, recording, playing }
+enum MicTestPhase { idle, starting, active }
 
 typedef MicTestState = ({MicTestPhase phase, double level, String? error});
+
+final voiceMicTestRunnerProvider = Provider<VoiceMicTestRunner>(
+  (ref) => NativeVoiceMicTestRunner(),
+);
 
 final voiceMicTestControllerProvider =
     NotifierProvider.autoDispose<VoiceMicTestController, MicTestState>(
@@ -17,26 +22,41 @@ final voiceMicTestControllerProvider =
     );
 
 class VoiceMicTestController extends Notifier<MicTestState> {
-  VoiceMicTest? _test;
-  Timer? _timer;
+  late VoiceMicTestRunner _runner;
+  StreamSubscription<double>? _levelSub;
   int _revision = 0;
-  bool _hasPlayback = false;
 
   @override
   MicTestState build() {
+    _runner = ref.watch(voiceMicTestRunnerProvider);
     ref.listen(voiceControllerProvider.select((state) => state.call != null), (
       _,
       inCall,
     ) {
-      if (inCall) unawaited(cancel());
+      if (inCall) unawaited(stop());
     });
+    ref.listen(
+      settingsControllerProvider.select((state) => state.voiceAudio),
+      (previous, next) {
+        if (state.phase != MicTestPhase.active || previous == next) return;
+        unawaited(
+          _runner.update(preferences: next).catchError((Object _) {}),
+        );
+      },
+    );
+    ref.listen(
+      settingsControllerProvider.select(
+        (state) => (state.voiceInputId, state.voiceOutputId),
+      ),
+      (previous, next) {
+        if (state.phase != MicTestPhase.active || previous == next) return;
+        unawaited(_restartForDevice(next.$1, next.$2));
+      },
+    );
     ref.onDispose(() {
       ++_revision;
-      _timer?.cancel();
-      unawaited(_test?.close().catchError((Object _) {}));
-      if (_hasPlayback) {
-        unawaited(VoiceAudioBridge.stopTestSample().catchError((Object _) {}));
-      }
+      unawaited(_levelSub?.cancel());
+      unawaited(_runner.stop().catchError((Object _) {}));
     });
     return (phase: MicTestPhase.idle, level: 0, error: null);
   }
@@ -46,100 +66,87 @@ class VoiceMicTestController extends Notifier<MicTestState> {
         ref.read(voiceControllerProvider).call != null) {
       return;
     }
-    final revision = ++_revision;
     final settings = ref.read(settingsControllerProvider);
-    final test = _test = VoiceMicTest();
+    await _startWith(
+      inputId: settings.voiceInputId,
+      outputId: settings.voiceOutputId,
+      preferences: settings.voiceAudio,
+    );
+  }
+
+  Future<void> _restartForDevice(String inputId, String outputId) async {
+    final settings = ref.read(settingsControllerProvider);
+    await _startWith(
+      inputId: inputId,
+      outputId: outputId,
+      preferences: settings.voiceAudio,
+    );
+  }
+
+  Future<void> _startWith({
+    required String inputId,
+    required String outputId,
+    required VoiceAudioPreferences preferences,
+  }) async {
+    final revision = ++_revision;
+    await _levelSub?.cancel();
+    _levelSub = null;
     state = (phase: MicTestPhase.starting, level: 0, error: null);
+    _levelSub = _runner.levels.listen((level) {
+      if (ref.mounted &&
+          revision == _revision &&
+          state.phase == MicTestPhase.active) {
+        state = (
+          phase: MicTestPhase.active,
+          level: level.clamp(0.0, 1.0),
+          error: null,
+        );
+      }
+    });
     try {
-      await test.start(
-        settings.voiceAudio,
-        inputId: settings.voiceInputId,
-        onLevel: (level) {
-          if (ref.mounted &&
-              revision == _revision &&
-              state.phase == MicTestPhase.recording) {
-            state = (phase: MicTestPhase.recording, level: level, error: null);
-          }
-        },
+      await _runner.start(
+        inputId: inputId,
+        outputId: outputId,
+        preferences: preferences,
       );
       if (!ref.mounted || revision != _revision) return;
-      state = (phase: MicTestPhase.recording, level: 0, error: null);
-      _timer = Timer(VoiceMicTest.sampleDuration, () => unawaited(finish()));
+      state = (phase: MicTestPhase.active, level: 0, error: null);
+    } on PlatformException catch (error) {
+      if (!ref.mounted || revision != _revision) return;
+      await _levelSub?.cancel();
+      _levelSub = null;
+      await _runner.stop().catchError((Object _) {});
+      if (!ref.mounted || revision != _revision) return;
+      final message = error.code == 'mic_permission_denied'
+          ? (error.message ??
+                'Allow microphone access for Piko in macOS System Settings → Privacy & Security → Microphone.')
+          : (error.message ??
+                'Could not start the microphone test. Check the device and microphone permission.');
+      state = (phase: MicTestPhase.idle, level: 0, error: message);
     } on Object {
       if (!ref.mounted || revision != _revision) return;
-      await _releaseCapture();
+      await _levelSub?.cancel();
+      _levelSub = null;
+      await _runner.stop().catchError((Object _) {});
       if (!ref.mounted || revision != _revision) return;
       state = (
         phase: MicTestPhase.idle,
         level: 0,
-        error: 'Could not start the microphone test. Check the device and microphone permission.',
+        error:
+            'Could not start the microphone test. Check the device and microphone permission.',
       );
     }
   }
 
-  Future<void> finish() async {
-    if (state.phase != MicTestPhase.recording) return;
-    final revision = _revision;
-    final test = _test;
-    state = (phase: MicTestPhase.starting, level: state.level, error: null);
-    await _releaseCapture();
-    if (!ref.mounted || revision != _revision) return;
-    final wav = test?.takeWav();
-    if (wav == null) {
-      state = (
-        phase: MicTestPhase.idle,
-        level: 0,
-        error: 'No microphone audio was received. Select another input and try again.',
-      );
-      return;
-    }
-    if (!ref.read(settingsControllerProvider).voiceAudio.playTestBack) {
-      state = (phase: MicTestPhase.idle, level: 0, error: null);
-      return;
-    }
+  Future<void> stop() async {
+    if (state.phase == MicTestPhase.idle && _levelSub == null) return;
+    final revision = ++_revision;
+    await _levelSub?.cancel();
+    _levelSub = null;
     try {
-      _hasPlayback = true;
-      state = (phase: MicTestPhase.playing, level: state.level, error: null);
-      await VoiceAudioBridge.playTestSample(wav);
-      if (!ref.mounted || revision != _revision) return;
-      final durationMs = (wav.length - 44) ~/ 48;
-      _timer = Timer(
-        Duration(milliseconds: durationMs),
-        () => unawaited(cancel()),
-      );
-    } on Object {
-      if (!ref.mounted || revision != _revision) return;
-      _hasPlayback = false;
-      state = (
-        phase: MicTestPhase.idle,
-        level: 0,
-        error: 'Could not play the microphone sample.',
-      );
-    }
-  }
-
-  Future<void> _releaseCapture() async {
-    _timer?.cancel();
-    final test = _test;
-    _test = null;
-    try {
-      await test?.close();
+      await _runner.stop();
     } on Object {
       // The audio engine may already have released a disconnected device.
-    }
-  }
-
-  Future<void> cancel() async {
-    final revision = ++_revision;
-    await _releaseCapture();
-    if (!ref.mounted || revision != _revision) return;
-    if (_hasPlayback) {
-      _hasPlayback = false;
-      try {
-        await VoiceAudioBridge.stopTestSample();
-      } on Object {
-        // The sample may already have finished.
-      }
     }
     if (!ref.mounted || revision != _revision) return;
     state = (phase: MicTestPhase.idle, level: 0, error: null);

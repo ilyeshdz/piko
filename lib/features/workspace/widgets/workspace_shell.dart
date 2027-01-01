@@ -21,8 +21,10 @@ import '../../settings/settings_modal.dart';
 import '../../updates/update_widgets.dart';
 import '../../voice/voice_call_stage.dart';
 import '../../voice/voice_channel_view.dart';
+import '../../voice/voice_camera_dialog.dart';
 import '../../voice/voice_connection_panel.dart';
 import '../../voice/voice_controller.dart';
+import '../../voice/voice_screen_share_dialog.dart';
 import '../../window/window_title_bar.dart';
 import '../workspace_channel_navigation.dart';
 import '../workspace_controller.dart';
@@ -913,9 +915,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                     presenceStatus: settings.presenceStatus,
                     onDisconnect: () => unawaited(voiceCtrl.leave()),
                     onOpenProfile: openSelfCard,
-                    onToggleCamera: () => unawaited(voiceCtrl.toggleCamera()),
+                    onToggleCamera: () =>
+                        unawaited(handleVoiceCameraAction(context, ref)),
                     onToggleScreenShare: () =>
-                        unawaited(voiceCtrl.toggleScreenShare()),
+                        unawaited(handleVoiceScreenShareAction(context, ref)),
                   ),
                 _SharedUserFooterBar(
                   state: state,

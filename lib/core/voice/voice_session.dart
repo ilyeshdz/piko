@@ -2,6 +2,9 @@ import 'package:flutter/widgets.dart';
 
 import '../network/yapin_voice_api.dart';
 import 'voice_audio_preferences.dart';
+import 'voice_screen_share_options.dart';
+
+export 'voice_screen_share_options.dart';
 
 enum VoiceMediaStatus { reconnecting, connected, disconnected }
 
@@ -9,6 +12,8 @@ typedef VoiceDevice = ({String id, String label});
 typedef VoiceDevices = ({
   List<VoiceDevice> microphones,
   List<VoiceDevice> speakers,
+  String? defaultMicrophone,
+  String? defaultSpeaker,
 });
 
 /// A renderable video publication owned by a call participant.
@@ -24,6 +29,7 @@ abstract interface class VoiceVideoTrack {
     Key? key,
     BoxFit fit = BoxFit.contain,
     bool mirror = false,
+    WidgetBuilder? placeholderBuilder,
   });
 }
 
@@ -35,6 +41,10 @@ class VoiceMediaEvent {
     this.retry = false,
     this.message,
     this.screenShares,
+    this.cameras,
+    this.microphoneActive,
+    this.cameraActive,
+    this.screenShareActive,
   });
 
   final VoiceMediaStatus? status;
@@ -47,6 +57,16 @@ class VoiceMediaEvent {
   ///
   /// `null` leaves the previously reported tracks unchanged.
   final Map<String, VoiceVideoTrack>? screenShares;
+
+  /// Current camera video tracks keyed by participant identity.
+  ///
+  /// `null` leaves the previously reported tracks unchanged.
+  final Map<String, VoiceVideoTrack>? cameras;
+
+  /// Authoritative local track state when changed outside a direct toggle.
+  final bool? microphoneActive;
+  final bool? cameraActive;
+  final bool? screenShareActive;
 }
 
 abstract interface class VoiceSession {
@@ -67,7 +87,11 @@ abstract interface class VoiceSession {
   Future<void> setMicrophone(bool enabled);
   Future<void> setDeafened(bool deafened);
   Future<void> setCamera(bool enabled);
-  Future<void> setScreenShare(bool enabled);
+  Future<List<VoiceScreenShareSource>> listScreenShareSources();
+  Future<void> setScreenShare(
+    bool enabled, {
+    VoiceScreenShareOptions? options,
+  });
   Future<void> setDevice({required bool input, required String id});
   Future<void> close();
 }
@@ -83,5 +107,6 @@ abstract interface class VoiceRepository {
     required String? channelId,
     required bool muted,
     required bool deafened,
+    bool sharing = false,
   });
 }

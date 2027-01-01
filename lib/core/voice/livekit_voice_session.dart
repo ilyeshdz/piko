@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -15,6 +17,8 @@ import 'yapin_voice_keys.dart';
 
 class LiveKitVoiceSession implements VoiceSession {
   static Future<void>? _platformReady;
+
+  static Future<void> preparePlatform() => _preparePlatform();
 
   static Future<void> _preparePlatform() {
     return _platformReady ??= () async {
@@ -34,12 +38,20 @@ class LiveKitVoiceSession implements VoiceSession {
   }
 
   static Future<VoiceDevices> devices() async {
+    await _preparePlatform();
+    final native = await VoiceAudioBridge.listDevices();
+    if (native != null) return native;
     final devices = await lk.Hardware.instance.enumerateDevices();
     List<VoiceDevice> list(String kind) {
       final result = <VoiceDevice>[];
       final ids = <String>{};
       for (final device in devices.where((device) => device.kind == kind)) {
-        if (device.deviceId.isEmpty || !ids.add(device.deviceId)) continue;
+        if (device.deviceId.isEmpty ||
+            device.deviceId == 'default' ||
+            device.deviceId == 'communications' ||
+            !ids.add(device.deviceId)) {
+          continue;
+        }
         final label = device.label.trim();
         result.add((
           id: device.deviceId,
@@ -49,26 +61,47 @@ class LiveKitVoiceSession implements VoiceSession {
       return result;
     }
 
-    return (microphones: list('audioinput'), speakers: list('audiooutput'));
+    return (
+      microphones: list('audioinput'),
+      speakers: list('audiooutput'),
+      defaultMicrophone: null,
+      defaultSpeaker: null,
+    );
   }
+
+  static String _ownerIdentity(String identity) =>
+      identity.endsWith(':screen') && identity.length > 7
+      ? identity.substring(0, identity.length - 7)
+      : identity;
 
   final _events = StreamController<VoiceMediaEvent>.broadcast();
   final _sentKeys = <String, (String, int)>{};
   final _receivedKeys = <String, String>{};
   final _lastKeyRequest = <String, DateTime>{};
+  final _fallbackReceiverCryptors = <String, rtc.FrameCryptor>{};
+  final _fallbackCryptorOwners = <String, String>{};
   late final YapinVoiceKeys _exchange;
   Uint8List? _key;
   int _keyIndex = 0;
   lk.BaseKeyProvider? _keyProvider;
   lk.Room? _room;
   lk.EventsListener<lk.RoomEvent>? _listener;
+  StreamSubscription<List<lk.MediaDevice>>? _hwDeviceSub;
+  StreamSubscription<void>? _nativeDeviceSub;
+  Timer? _deviceChangeTimer;
   Timer? _rotateTimer;
   Timer? _activateTimer;
   bool _closed = false;
   bool _deafened = false;
   bool _listenOnly = false;
   bool _ready = false;
+  bool _localMuteTransition = false;
+  String _configuredInputId = '';
+  String _configuredOutputId = '';
   String _inputId = '';
+  String _outputId = '';
+  bool _usingFallbackInput = false;
+  bool _usingFallbackOutput = false;
   Future<void>? _inputChange;
   bool _microphoneRequested = false;
   VoiceAudioPreferences _audioPreferences = const VoiceAudioPreferences();
@@ -76,6 +109,9 @@ class LiveKitVoiceSession implements VoiceSession {
   Timer? _normalizationTick;
   final _screenShareCache = <String, _LiveKitVideoTrack>{};
   Map<String, VoiceVideoTrack> _screenShares = const <String, VoiceVideoTrack>{};
+  final _cameraCache = <String, _LiveKitVideoTrack>{};
+  Map<String, VoiceVideoTrack> _cameras = const <String, VoiceVideoTrack>{};
+  List<String> _lastWatchedIds = const <String>[];
 
   @override
   Stream<VoiceMediaEvent> get events => _events.stream;
@@ -110,6 +146,11 @@ class LiveKitVoiceSession implements VoiceSession {
     } on Object {
       if (_inputId.isEmpty) rethrow;
       _inputId = '';
+      _usingFallbackInput = true;
+      await VoiceAudioBridge.switchDevice(
+        input: true,
+        id: '',
+      ).catchError((Object _) => false);
       final track = await lk.LocalAudioTrack.create(
         voiceCaptureOptions(_audioPreferences, inputId: ''),
       );
@@ -137,30 +178,57 @@ class LiveKitVoiceSession implements VoiceSession {
       );
     }
     _deafened = deafened;
+    _configuredInputId = inputId;
+    _configuredOutputId = outputId;
     _inputId = inputId;
+    _outputId = outputId;
+    _usingFallbackInput = false;
+    _usingFallbackOutput = false;
     _listenOnly = ticket.serverMuted || ticket.stage == 'listener';
     _microphoneRequested = microphoneEnabled && !_listenOnly;
     _resetScreenShares();
+    _lastWatchedIds = const <String>[];
 
     final platformReady = _preparePlatform();
+    await platformReady;
+    if (_closed) return;
 
-    if (inputId.isNotEmpty) {
-      try {
-        final inputs = await lk.Hardware.instance.audioInputs();
-        if (_closed) return;
-        if (!inputs.any((device) => device.deviceId == inputId)) {
-          _inputId = '';
-          _emit(
-            const VoiceMediaEvent(
-              message: 'The saved microphone is unavailable. Using the system input.',
-            ),
-          );
-        }
-      } on Object {
-        // Device enumeration may be unavailable until capture is requested.
+    try {
+      final available = await devices();
+      if (_closed) return;
+      if (_configuredInputId.isNotEmpty &&
+          !available.microphones.any((d) => d.id == _configuredInputId)) {
+        _inputId = '';
+        _usingFallbackInput = true;
+        _emit(
+          const VoiceMediaEvent(
+            message:
+                'The saved microphone is unavailable. Using the system input.',
+          ),
+        );
       }
+      if (_configuredOutputId.isNotEmpty &&
+          !available.speakers.any((d) => d.id == _configuredOutputId)) {
+        _outputId = '';
+        _usingFallbackOutput = true;
+        _emit(
+          const VoiceMediaEvent(
+            message:
+                'The saved speakers are unavailable. Using the system output.',
+          ),
+        );
+      }
+    } on Object {
+      // Device enumeration may fail transiently before permissions settle.
     }
     if (_closed) return;
+
+    await VoiceAudioBridge.switchDevice(
+      input: true,
+      id: _inputId,
+    ).catchError((Object _) => false);
+    if (_closed) return;
+
     _exchange = await YapinVoiceKeys.generate();
     if (_closed) return;
     _key = YapinVoiceKeys.randomBytes(YapinVoiceKeys.keyLength);
@@ -183,6 +251,8 @@ class LiveKitVoiceSession implements VoiceSession {
     final provider = _keyProvider = lk.BaseKeyProvider(nativeProvider, options);
     final room = _room = lk.Room(
       roomOptions: lk.RoomOptions(
+        adaptiveStream: true,
+        dynacast: true,
         // Yapin encrypts the key envelope itself. The reliable data channel
         // carrying it must remain available before any media key is installed.
         // ignore: deprecated_member_use
@@ -200,6 +270,12 @@ class LiveKitVoiceSession implements VoiceSession {
           .prepareConnection(ticket.url.toString(), ticket.token)
           .catchError((Object _) {}),
     );
+    _hwDeviceSub = lk.Hardware.instance.onDeviceChange.stream.listen(
+      (_) => _scheduleDeviceReconcile(),
+    );
+    _nativeDeviceSub = VoiceAudioBridge.onDevicesChanged.listen(
+      (_) => _scheduleDeviceReconcile(),
+    );
     _listener = room.createListener()
       ..on<lk.DataReceivedEvent>((event) => unawaited(_receiveKey(event)))
       ..on<lk.ParticipantConnectedEvent>(
@@ -216,6 +292,7 @@ class LiveKitVoiceSession implements VoiceSession {
         _sentKeys.remove(id);
         _receivedKeys.remove(id);
         _lastKeyRequest.remove(id);
+        unawaited(_disposeFallbackCryptorsForOwner(id));
         _rotateTimer?.cancel();
         _rotateTimer = Timer(const Duration(milliseconds: 500), _rotateKey);
         _syncScreenShares();
@@ -225,12 +302,48 @@ class LiveKitVoiceSession implements VoiceSession {
         _syncScreenShares();
       })
       ..on<lk.TrackUnpublishedEvent>((event) => _syncScreenShares())
-      ..on<lk.LocalTrackPublishedEvent>((event) => _syncScreenShares())
-      ..on<lk.LocalTrackUnpublishedEvent>((event) => _syncScreenShares())
+      ..on<lk.LocalTrackPublishedEvent>((event) {
+        if (event.publication.source == lk.TrackSource.screenShareVideo) {
+          _emit(VoiceMediaEvent(screenShareActive: screenShareActive));
+        } else if (event.publication.source == lk.TrackSource.camera) {
+          _emit(VoiceMediaEvent(cameraActive: cameraActive));
+        }
+        _syncScreenShares();
+      })
+      ..on<lk.LocalTrackUnpublishedEvent>((event) {
+        final source = event.publication.source;
+        if (source == lk.TrackSource.screenShareVideo) {
+          _emit(VoiceMediaEvent(screenShareActive: screenShareActive));
+        } else if (source == lk.TrackSource.camera) {
+          _emit(VoiceMediaEvent(cameraActive: cameraActive));
+        } else if (source == lk.TrackSource.microphone &&
+            !_closed &&
+            _ready &&
+            _microphoneRequested &&
+            !_deafened &&
+            !_localMuteTransition &&
+            canSpeak) {
+          unawaited(_healDroppedMicrophone());
+        }
+        _syncScreenShares();
+      })
       ..on<lk.TrackMutedEvent>((event) => _syncScreenShares())
       ..on<lk.TrackUnmutedEvent>((event) => _syncScreenShares())
       ..on<lk.TrackSubscribedEvent>((event) {
         final track = event.track;
+        if (event.publication.encryptionType != lk.EncryptionType.kNone &&
+            event.track.receiver != null &&
+            !event.publication.mimeType.contains('/')) {
+          // livekit_client's E2EEManager throws RangeError when mimeType is
+          // empty on early TrackSubscribedEvent; attach the receiver cryptor directly.
+          unawaited(
+            _ensureFallbackReceiverCryptor(
+              event.participant,
+              event.publication,
+              event.track.receiver!,
+            ),
+          );
+        }
         if (track is lk.RemoteAudioTrack) {
           final allowed =
               event.publication.encryptionType != lk.EncryptionType.kNone &&
@@ -249,6 +362,7 @@ class LiveKitVoiceSession implements VoiceSession {
       ..on<lk.TrackUnsubscribedEvent>((event) {
         final track = event.track;
         if (track is lk.RemoteAudioTrack) _appliedVolumes.remove(track);
+        unawaited(_disposeFallbackCryptor(event.publication.sid));
         _syncScreenShares();
       })
       ..on<lk.ActiveSpeakersChangedEvent>((event) {
@@ -266,6 +380,8 @@ class LiveKitVoiceSession implements VoiceSession {
       })
       ..on<lk.ReconnectingEvent>((_) {
         _resetScreenShares();
+        _lastWatchedIds = const <String>[];
+        unawaited(_disposeAllFallbackCryptors());
         _emit(
           const VoiceMediaEvent(
             status: VoiceMediaStatus.reconnecting,
@@ -280,7 +396,8 @@ class LiveKitVoiceSession implements VoiceSession {
         _emit(
           const VoiceMediaEvent(
             status: VoiceMediaStatus.disconnected,
-            message: 'A moderator moved the call. Select a voice channel to join again.',
+            message:
+                'A moderator moved the call. Select a voice channel to join again.',
           ),
         );
       })
@@ -304,7 +421,6 @@ class LiveKitVoiceSession implements VoiceSession {
     final Future<void>? microphoneFuture;
     if (_microphoneRequested) {
       microphoneFuture = () async {
-        await platformReady;
         if (_closed || !_microphoneRequested) return;
         try {
           final track = await _createInputTrack();
@@ -348,7 +464,6 @@ class LiveKitVoiceSession implements VoiceSession {
           singlePeerConnection: true,
         ),
       );
-      await platformReady;
       if (_closed) {
         await disposePrewarmed();
         return;
@@ -371,13 +486,19 @@ class LiveKitVoiceSession implements VoiceSession {
         await disposePrewarmed();
         return;
       }
-      if (outputId.isNotEmpty) {
-        try {
-          await setDevice(input: false, id: outputId);
-        } on Object {
+      // Always apply the output device (including '' for system default) so
+      // FlutterWebRTCPlugin's initial outputDevices[0] pick is replaced.
+      try {
+        await _applyDevice(input: false, id: _outputId);
+      } on Object {
+        if (_outputId.isNotEmpty) {
+          _outputId = '';
+          _usingFallbackOutput = true;
+          await _applyDevice(input: false, id: '').catchError((Object _) {});
           _emit(
             const VoiceMediaEvent(
-              message: 'The saved speakers are unavailable. Using the system output.',
+              message:
+                  'The saved speakers are unavailable. Using the system output.',
             ),
           );
         }
@@ -443,6 +564,90 @@ class LiveKitVoiceSession implements VoiceSession {
       unawaited(_refreshPeer(peer));
     }
     await _waitForRemoteAudio(room);
+    _syncScreenShares();
+  }
+
+  void _scheduleDeviceReconcile() {
+    if (_closed || !_ready) return;
+    _deviceChangeTimer?.cancel();
+    _deviceChangeTimer = Timer(
+      const Duration(milliseconds: 250),
+      () => unawaited(_reconcileDevices()),
+    );
+  }
+
+  Future<void> _reconcileDevices() async {
+    if (_closed || !_ready) return;
+    final VoiceDevices available;
+    try {
+      available = await devices();
+    } on Object {
+      return;
+    }
+    if (_closed || !_ready) return;
+
+    if (_configuredInputId.isNotEmpty) {
+      final present = available.microphones.any(
+        (d) => d.id == _configuredInputId,
+      );
+      if (present && _usingFallbackInput) {
+        try {
+          await _applyDevice(input: true, id: _configuredInputId);
+          _usingFallbackInput = false;
+          _emit(const VoiceMediaEvent(message: 'Restored your saved microphone.'));
+        } on Object {
+          // Keep using the fallback until the device accepts routing.
+        }
+      } else if (!present && !_usingFallbackInput) {
+        _usingFallbackInput = true;
+        await _applyDevice(input: true, id: '').catchError((Object _) {});
+        _emit(
+          const VoiceMediaEvent(
+            message:
+                'Your microphone was disconnected. Switched to system default.',
+          ),
+        );
+      }
+    }
+
+    if (_configuredOutputId.isNotEmpty) {
+      final present = available.speakers.any(
+        (d) => d.id == _configuredOutputId,
+      );
+      if (present && _usingFallbackOutput) {
+        try {
+          await _applyDevice(input: false, id: _configuredOutputId);
+          _usingFallbackOutput = false;
+          _emit(const VoiceMediaEvent(message: 'Restored your saved speakers.'));
+        } on Object {
+          // Keep using the fallback until the device accepts routing.
+        }
+      } else if (!present && !_usingFallbackOutput) {
+        _usingFallbackOutput = true;
+        await _applyDevice(input: false, id: '').catchError((Object _) {});
+        _emit(
+          const VoiceMediaEvent(
+            message:
+                'Your speakers were disconnected. Switched to system default.',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _healDroppedMicrophone() async {
+    try {
+      await setMicrophone(true);
+    } on Object {
+      if (_closed) return;
+      _microphoneRequested = false;
+      _emit(
+        const VoiceMediaEvent(
+          microphoneActive: false,
+          message: 'Your microphone disconnected. Unmute to try again.',
+        ),
+      );
+    }
   }
 
   Future<void> _waitForRemoteAudio(lk.Room room) async {
@@ -490,10 +695,92 @@ class LiveKitVoiceSession implements VoiceSession {
     );
   }
 
+  String _keyParticipantId(lk.RemoteParticipant peer) {
+    if (_receivedKeys.containsKey(peer.identity)) return peer.identity;
+    final owner = _ownerIdentity(peer.identity);
+    if (_receivedKeys.containsKey(owner)) return owner;
+    return peer.identity;
+  }
+
   bool _hasPeerKey(lk.RemoteParticipant peer) {
-    final received = _receivedKeys[peer.identity];
-    final advertised = peer.attributes['e2ee'];
-    return received != null && (advertised == null || advertised == received);
+    final owner = _ownerIdentity(peer.identity);
+    final received = _receivedKeys[peer.identity] ?? _receivedKeys[owner];
+    if (received == null) return false;
+    final advertised = peer.attributes['e2ee'] ??
+        _room?.remoteParticipants[owner]?.attributes['e2ee'];
+    return advertised == null || advertised == received;
+  }
+
+  Future<void> _ensureFallbackReceiverCryptor(
+    lk.RemoteParticipant peer,
+    lk.RemoteTrackPublication publication,
+    rtc.RTCRtpReceiver receiver,
+  ) async {
+    final provider = _keyProvider;
+    if (_closed || provider == null) return;
+    final sid = publication.sid;
+    await _disposeFallbackCryptor(sid);
+    if (_closed) return;
+    final keyId = _keyParticipantId(peer);
+    try {
+      final cryptor = await rtc.frameCryptorFactory
+          .createFrameCryptorForRtpReceiver(
+            participantId: keyId,
+            receiver: receiver,
+            algorithm: rtc.Algorithm.kAesGcm,
+            keyProvider: provider.keyProvider,
+          );
+      if (_closed) {
+        await cryptor.dispose();
+        return;
+      }
+      _fallbackReceiverCryptors[sid] = cryptor;
+      _fallbackCryptorOwners[sid] = keyId;
+      await cryptor.setEnabled(true);
+      await cryptor.setKeyIndex(provider.getLatestIndex(keyId));
+      cryptor.onFrameCryptorStateChanged = (_, state) {
+        if (state == rtc.FrameCryptorState.FrameCryptorStateMissingKey ||
+            state == rtc.FrameCryptorState.FrameCryptorStateDecryptionFailed) {
+          _requestKey(peer);
+        }
+      };
+    } on Object {
+      // If LiveKit's own cryptor attached concurrently or track ended, ignore.
+    }
+  }
+
+  Future<void> _disposeFallbackCryptor(String sid) async {
+    _fallbackCryptorOwners.remove(sid);
+    final cryptor = _fallbackReceiverCryptors.remove(sid);
+    if (cryptor == null) return;
+    try {
+      await cryptor.setEnabled(false);
+    } on Object {
+      // Already stopped.
+    }
+    try {
+      await cryptor.dispose();
+    } on Object {
+      // Already disposed.
+    }
+  }
+
+  Future<void> _disposeFallbackCryptorsForOwner(String identity) async {
+    final owner = _ownerIdentity(identity);
+    final sids = [
+      for (final entry in _fallbackCryptorOwners.entries)
+        if (entry.value == identity || entry.value == owner) entry.key,
+    ];
+    for (final sid in sids) {
+      await _disposeFallbackCryptor(sid);
+    }
+  }
+
+  Future<void> _disposeAllFallbackCryptors() async {
+    final sids = _fallbackReceiverCryptors.keys.toList();
+    for (final sid in sids) {
+      await _disposeFallbackCryptor(sid);
+    }
   }
 
   Future<void> _refreshPeer(lk.RemoteParticipant peer) async {
@@ -516,6 +803,10 @@ class LiveKitVoiceSession implements VoiceSession {
           await publication.subscribe();
         } else if (!allowed && publication.subscribed) {
           await publication.unsubscribe();
+        }
+        if (allowed && publication.kind == lk.TrackType.VIDEO) {
+          await publication.enable();
+          await publication.setVideoQuality(lk.VideoQuality.HIGH);
         }
       } on Object {
         // LiveKit restores subscriptions after reconnect.
@@ -563,6 +854,17 @@ class LiveKitVoiceSession implements VoiceSession {
       );
       if (_closed || _room?.remoteParticipants[peer.identity] != peer) return;
       _receivedKeys[peer.identity] = envelope.peerKey;
+      final owner = _ownerIdentity(peer.identity);
+      for (final entry in _fallbackCryptorOwners.entries) {
+        if (entry.value == peer.identity || entry.value == owner) {
+          final cryptor = _fallbackReceiverCryptors[entry.key];
+          if (cryptor != null) {
+            unawaited(
+              cryptor.setKeyIndex(envelope.index).catchError((Object _) => false),
+            );
+          }
+        }
+      }
       if (envelope.resend) _sentKeys.remove(peer.identity);
       await _updateSubscriptions(peer);
       await _sendKey(peer, fallbackKey: envelope.peerKey);
@@ -645,16 +947,22 @@ class LiveKitVoiceSession implements VoiceSession {
         participantId: identity,
         keyIndex: index,
       );
-      if (_closed || index != _keyIndex) return;
-      await room.e2eeManager?.setKeyIndex(index, participantIdentity: identity);
     } on Object {
       if (_closed) return;
       _emit(
         const VoiceMediaEvent(
           status: VoiceMediaStatus.disconnected,
+          retry: true,
           message: 'Voice encryption could not be refreshed.',
         ),
       );
+      return;
+    }
+    if (_closed || index != _keyIndex) return;
+    try {
+      await room.e2eeManager?.setKeyIndex(index, participantIdentity: identity);
+    } on Object {
+      // A sender cryptor may already be closing while a track unpublishes.
     }
   }
 
@@ -801,19 +1109,40 @@ class LiveKitVoiceSession implements VoiceSession {
       );
       if (!desired) {
         if (publication == null) return;
+        final existingTrack = publication.track;
+        if (existingTrack != null) {
+          existingTrack.mediaStreamTrack.enabled = false;
+          unawaited(
+            rtc.Helper.setMicrophoneMute(
+              true,
+              existingTrack.mediaStreamTrack,
+            ).catchError((Object _) {}),
+          );
+        }
+        _localMuteTransition = true;
         try {
           await local.setMicrophoneEnabled(false, audioCaptureOptions: options);
-        } on Object catch (error) {
-          if (_microphoneRequested != desired) continue;
-          throw YapinApiException(
-            'The microphone could not be muted.',
-            details: error.toString(),
-          );
+        } on Object {
+          // Fall through to forced unpublish if signaling or _publishRunner raced.
+        } finally {
+          _localMuteTransition = false;
         }
         if (_closed) return;
         if (_microphoneRequested != desired) continue;
         if (local.isMicrophoneEnabled()) {
-          throw const YapinApiException('The microphone could not be muted.');
+          _localMuteTransition = true;
+          try {
+            await local.removePublishedTrack(publication.sid);
+            await existingTrack?.stop();
+          } on Object catch (error) {
+            if (_microphoneRequested != desired) continue;
+            throw YapinApiException(
+              'The microphone could not be muted.',
+              details: error.toString(),
+            );
+          } finally {
+            _localMuteTransition = false;
+          }
         }
         return;
       }
@@ -830,8 +1159,27 @@ class LiveKitVoiceSession implements VoiceSession {
             continue;
           }
           await local.publishAudioTrack(track);
+          track.mediaStreamTrack.enabled = true;
+          unawaited(
+            rtc.Helper.setMicrophoneMute(
+              false,
+              track.mediaStreamTrack,
+            ).catchError((Object _) {}),
+          );
         } else {
           await local.setMicrophoneEnabled(true, audioCaptureOptions: options);
+          final activeTrack = local
+              .getTrackPublicationBySource(lk.TrackSource.microphone)
+              ?.track;
+          if (activeTrack != null) {
+            activeTrack.mediaStreamTrack.enabled = true;
+            unawaited(
+              rtc.Helper.setMicrophoneMute(
+                false,
+                activeTrack.mediaStreamTrack,
+              ).catchError((Object _) {}),
+            );
+          }
         }
       } on Object catch (error) {
         lastError = error;
@@ -884,7 +1232,102 @@ class LiveKitVoiceSession implements VoiceSession {
   }
 
   @override
-  Future<void> setScreenShare(bool enabled) async {
+  Future<List<VoiceScreenShareSource>> listScreenShareSources() async {
+    await _preparePlatform();
+    if (VoiceAudioBridge.isMacOS) {
+      try {
+        await rtc.Helper.requestCapturePermission();
+      } on Object {
+        // Permission check may throw on headless hosts; proceed to enumerate.
+      }
+    }
+    final raw = await rtc.desktopCapturer.getSources(
+      types: [rtc.SourceType.Screen, rtc.SourceType.Window],
+    );
+    final payload = <Map<String, Object?>>[];
+    for (final source in raw) {
+      Uint8List? thumb = source.thumbnail;
+      if (thumb == null || thumb.isEmpty) {
+        try {
+          final fetched = await rtc.WebRTC.invokeMethod(
+            'getDesktopSourceThumbnail',
+            <String, dynamic>{
+              'sourceId': source.id,
+              'thumbnailSize': <String, int>{'width': 320, 'height': 180},
+            },
+          );
+          if (fetched is Uint8List && fetched.isNotEmpty) {
+            thumb = fetched;
+          }
+        } on Object {
+          // A window may close or disallow thumbnail capture mid-refresh.
+        }
+      }
+      payload.add(<String, Object?>{
+        'id': source.id,
+        'name': source.name,
+        'kind': source.type == rtc.SourceType.Screen ? 'screen' : 'window',
+        'thumbnail': ?thumb,
+      });
+    }
+
+    final enriched = VoiceAudioBridge.isMacOS
+        ? await VoiceAudioBridge.enrichDesktopSources(payload)
+        : null;
+    final items = enriched ?? payload;
+
+    final screens = <VoiceScreenShareSource>[];
+    final windows = <VoiceScreenShareSource>[];
+    for (final item in items) {
+      if (item['skip'] == true) continue;
+      final id = item['id'];
+      final kindRaw = item['kind'];
+      if (id is! String || id.isEmpty) continue;
+      final kind = kindRaw == 'screen'
+          ? VoiceScreenShareSourceKind.screen
+          : VoiceScreenShareSourceKind.window;
+      final nameRaw = item['name'] as String?;
+      final trimmedName = nameRaw?.trim() ?? '';
+      final appNameRaw = item['appName'] as String?;
+      final appName = appNameRaw != null && appNameRaw.trim().isNotEmpty
+          ? appNameRaw.trim()
+          : null;
+      final thumbRaw = item['thumbnail'];
+      final iconRaw = item['appIcon'];
+      final widthRaw = item['width'];
+      final heightRaw = item['height'];
+      final source = VoiceScreenShareSource(
+        id: id,
+        name: trimmedName.isNotEmpty
+            ? trimmedName
+            : (kind == VoiceScreenShareSourceKind.screen
+                  ? 'Screen ${screens.length + 1}'
+                  : (appName ?? 'Application')),
+        kind: kind,
+        appName: appName,
+        thumbnailBytes: thumbRaw is Uint8List && thumbRaw.isNotEmpty
+            ? thumbRaw
+            : null,
+        appIconBytes: iconRaw is Uint8List && iconRaw.isNotEmpty
+            ? iconRaw
+            : null,
+        width: widthRaw is num && widthRaw > 0 ? widthRaw.toInt() : null,
+        height: heightRaw is num && heightRaw > 0 ? heightRaw.toInt() : null,
+      );
+      if (kind == VoiceScreenShareSourceKind.screen) {
+        screens.add(source);
+      } else {
+        windows.add(source);
+      }
+    }
+    return <VoiceScreenShareSource>[...screens, ...windows];
+  }
+
+  @override
+  Future<void> setScreenShare(
+    bool enabled, {
+    VoiceScreenShareOptions? options,
+  }) async {
     final local = _room?.localParticipant;
     if (_closed || local == null) return;
     if (enabled && !canSpeak) {
@@ -892,24 +1335,155 @@ class LiveKitVoiceSession implements VoiceSession {
         'You do not have permission to share your screen here.',
       );
     }
+    if (!enabled) {
+      try {
+        await local.setScreenShareEnabled(false, captureScreenAudio: false);
+      } on Object catch (error) {
+        throw YapinApiException(
+          'Could not stop sharing your screen.',
+          details: error.toString(),
+        );
+      }
+      _syncScreenShares();
+      if (_closed) return;
+      if (local.isScreenShareEnabled()) {
+        throw const YapinApiException('The screen share did not stop.');
+      }
+      return;
+    }
+
+    if (local.isScreenShareEnabled()) {
+      await local.setScreenShareEnabled(false, captureScreenAudio: false);
+      if (_closed) return;
+    }
+
+    if (options == null) {
+      try {
+        await local.setScreenShareEnabled(true, captureScreenAudio: false);
+      } on Object catch (error) {
+        throw YapinApiException(
+          'Could not start sharing your screen. Check screen-recording permission.',
+          details: error.toString(),
+        );
+      }
+      _syncScreenShares();
+      if (_closed) return;
+      if (!local.isScreenShareEnabled()) {
+        throw const YapinApiException('The screen share did not start.');
+      }
+      return;
+    }
+
+    final fps = normalizeVoiceScreenShareFps(options.fps);
+    final maxBitrate = options.resolution.maxBitrateForFps(fps);
+    final targetWidth = options.resolution.maxWidth ?? options.sourceWidth ?? 1920;
+    final targetHeight =
+        options.resolution.maxHeight ?? options.sourceHeight ?? 1080;
+    final captureOptions = lk.ScreenShareCaptureOptions(
+      sourceId: options.sourceId,
+      maxFrameRate: fps.toDouble(),
+      captureScreenAudio: false,
+      params: lk.VideoParameters(
+        dimensions: lk.VideoDimensions(targetWidth, targetHeight),
+        encoding: lk.VideoEncoding(
+          maxBitrate: maxBitrate,
+          maxFramerate: fps,
+        ),
+      ),
+    );
+
+    lk.LocalVideoTrack? track;
     try {
-      await local.setScreenShareEnabled(enabled, captureScreenAudio: false);
+      track = await lk.LocalVideoTrack.createScreenShareTrack(captureOptions);
+      if (_closed) {
+        await track.dispose();
+        return;
+      }
+      final motion = options.mode == VoiceScreenShareMode.motion;
+      final publishOptions = lk.VideoPublishOptions(
+        videoCodec: motion ? 'h264' : 'vp8',
+        simulcast: motion,
+        degradationPreference: motion
+            ? lk.DegradationPreference.maintainFramerate
+            : lk.DegradationPreference.maintainResolution,
+        screenShareEncoding: lk.VideoEncoding(
+          maxBitrate: maxBitrate,
+          maxFramerate: fps,
+        ),
+      );
+      final pub = await local.publishVideoTrack(
+        track,
+        publishOptions: publishOptions,
+      );
+      track = null;
+      if (_closed) return;
+
+      if (options.resolution != VoiceScreenShareResolution.source &&
+          options.sourceWidth != null &&
+          options.sourceHeight != null &&
+          options.sourceWidth! > 0 &&
+          options.sourceHeight! > 0) {
+        final rawScale = math.max(
+          1.0,
+          math.max(
+            options.sourceWidth! / targetWidth,
+            options.sourceHeight! / targetHeight,
+          ),
+        );
+        final sender = pub.track?.sender;
+        if (rawScale > 1.05 && sender != null) {
+          final evenScale = _evenScaleDownBy(
+            options.sourceWidth!,
+            options.sourceHeight!,
+            rawScale,
+          );
+          try {
+            final params = sender.parameters;
+            final encodings = params.encodings;
+            if (encodings != null && encodings.isNotEmpty) {
+              for (final encoding in encodings) {
+                if (encoding.scaleResolutionDownBy == null ||
+                    encoding.scaleResolutionDownBy! < evenScale) {
+                  encoding.scaleResolutionDownBy = evenScale;
+                }
+              }
+              await sender.setParameters(params);
+            }
+          } on Object {
+            // Encoder implementations vary in runtime scale adjustment support.
+          }
+        }
+      }
     } on Object catch (error) {
+      if (track != null) {
+        try {
+          await track.dispose();
+        } on Object {
+          // Track already cleaned up.
+        }
+      }
       throw YapinApiException(
-        enabled
-            ? 'Could not start sharing your screen. Check screen-recording permission.'
-            : 'Could not stop sharing your screen.',
+        'Could not start sharing your screen. Check screen-recording permission.',
         details: error.toString(),
       );
     }
+
+    _syncScreenShares();
     if (_closed) return;
-    if (local.isScreenShareEnabled() != enabled) {
-      throw YapinApiException(
-        enabled
-            ? 'The screen share did not start.'
-            : 'The screen share did not stop.',
-      );
+    if (!local.isScreenShareEnabled()) {
+      throw const YapinApiException('The screen share did not start.');
     }
+  }
+
+  double _evenScaleDownBy(int sourceW, int sourceH, double targetScale) {
+    final targetW = (sourceW / targetScale).round();
+    for (var delta = 0; delta <= 16; delta++) {
+      final scale = sourceW / math.max(2, targetW + delta);
+      final w = sourceW ~/ scale;
+      final h = sourceH ~/ scale;
+      if (w % 2 == 0 && h % 2 == 0) return scale;
+    }
+    return targetScale;
   }
 
   @override
@@ -938,35 +1512,30 @@ class LiveKitVoiceSession implements VoiceSession {
 
   @override
   Future<void> setDevice({required bool input, required String id}) async {
+    if (input) {
+      _configuredInputId = id;
+      _usingFallbackInput = false;
+    } else {
+      _configuredOutputId = id;
+      _usingFallbackOutput = false;
+    }
+    await _applyDevice(input: input, id: id);
+  }
+
+  Future<void> _applyDevice({required bool input, required String id}) async {
     final room = _room;
     if (_closed || room == null) return;
     final kind = input ? 'audioinput' : 'audiooutput';
-    lk.MediaDevice? device;
-    if (id.isEmpty) {
-      final devices = await lk.Hardware.instance.enumerateDevices(type: kind);
-      if (_closed) return;
-      device =
-          devices.where((device) => device.deviceId == 'default').firstOrNull ??
-          devices.firstOrNull;
-    } else {
-      device = lk.MediaDevice(id, '', kind, null);
-    }
-    if (device == null) {
-      throw const YapinApiException('That audio device is unavailable.');
-    }
     if (input) {
-      final selected = device;
-      final change = _routeDevice(room, selected, input: true).then((_) {
+      final change = _routeDevice(room, id, kind: kind, input: true).then((_) {
         if (_closed) return;
         _inputId = id;
         final track = room.localParticipant
             ?.getTrackPublicationBySource(lk.TrackSource.microphone)
             ?.track;
         if (track is lk.LocalAudioTrack) {
-          // The desktop audio device changed without replacing this track.
-          // Keep the new route when the SDK restarts capture after unmute.
           track.currentOptions = track.currentOptions.copyWith(
-            deviceId: selected.deviceId,
+            deviceId: id.isEmpty ? null : id,
           );
         }
       });
@@ -977,63 +1546,85 @@ class LiveKitVoiceSession implements VoiceSession {
         if (identical(_inputChange, change)) _inputChange = null;
       }
     } else {
-      await _routeDevice(room, device, input: false);
+      await _routeDevice(room, id, kind: kind, input: false);
+      if (!_closed) _outputId = id;
     }
   }
 
   Future<void> _routeDevice(
     lk.Room room,
-    lk.MediaDevice device, {
+    String id, {
+    required String kind,
     required bool input,
   }) async {
-    if (await VoiceAudioBridge.switchDevice(
-      input: input,
-      id: device.deviceId,
-    )) {
+    if (await VoiceAudioBridge.switchDevice(input: input, id: id)) {
+      final marker = lk.MediaDevice(id, '', kind, null);
       if (input) {
-        lk.Hardware.instance.selectedAudioInput = device;
+        lk.Hardware.instance.selectedAudioInput = id.isEmpty ? null : marker;
       } else {
-        lk.Hardware.instance.selectedAudioOutput = device;
+        lk.Hardware.instance.selectedAudioOutput = id.isEmpty ? null : marker;
       }
-    } else if (!_closed) {
-      if (input) {
-        await room.setAudioInputDevice(device);
-      } else {
-        await room.setAudioOutputDevice(device);
-      }
+      return;
+    }
+    if (_closed) return;
+    lk.MediaDevice? device;
+    if (id.isEmpty) {
+      final devices = await lk.Hardware.instance.enumerateDevices(type: kind);
+      if (_closed) return;
+      device =
+          devices.where((d) => d.deviceId == 'default').firstOrNull ??
+          devices.firstOrNull;
+    } else {
+      device = lk.MediaDevice(id, '', kind, null);
+    }
+    if (device == null) {
+      throw const YapinApiException('That audio device is unavailable.');
+    }
+    if (input) {
+      await room.setAudioInputDevice(device);
+    } else {
+      await room.setAudioOutputDevice(device);
     }
   }
 
   void _resetScreenShares() {
     _screenShareCache.clear();
     _screenShares = const <String, VoiceVideoTrack>{};
+    _cameraCache.clear();
+    _cameras = const <String, VoiceVideoTrack>{};
   }
 
   void _syncScreenShares() {
     if (_closed) return;
     final room = _room;
     if (room == null) {
-      if (_screenShares.isNotEmpty) {
+      if (_screenShares.isNotEmpty || _cameras.isNotEmpty) {
         _resetScreenShares();
-        _emit(const VoiceMediaEvent(screenShares: {}));
+        _emit(const VoiceMediaEvent(screenShares: {}, cameras: {}));
       }
       return;
     }
 
-    final next = <String, VoiceVideoTrack>{};
-    final activeIds = <String>{};
+    final nextScreens = <String, VoiceVideoTrack>{};
+    final activeScreenIds = <String>{};
+    final nextCameras = <String, VoiceVideoTrack>{};
+    final activeCameraIds = <String>{};
+    final remoteOwners = <String>[];
 
-    void register(
+    void registerTrack(
+      Map<String, _LiveKitVideoTrack> cache,
+      Map<String, VoiceVideoTrack> target,
+      Set<String> activeIds,
       String participantId,
       String trackId,
       lk.VideoTrack track,
     ) {
       activeIds.add(trackId);
-      final existing = _screenShareCache[trackId];
+      final existing = cache[trackId];
       if (existing != null &&
           existing.participantId == participantId &&
           identical(existing.track, track)) {
-        next[participantId] = existing;
+        target[participantId] = existing;
         return;
       }
       final wrapped = _LiveKitVideoTrack(
@@ -1041,64 +1632,155 @@ class LiveKitVoiceSession implements VoiceSession {
         trackId: trackId,
         track: track,
       );
-      _screenShareCache[trackId] = wrapped;
-      next[participantId] = wrapped;
+      cache[trackId] = wrapped;
+      target[participantId] = wrapped;
     }
 
     final local = room.localParticipant;
     if (local != null) {
-      final publication = local.getTrackPublicationBySource(
+      final screenPub = local.getTrackPublicationBySource(
         lk.TrackSource.screenShareVideo,
       );
-      final track = publication?.track;
-      if (publication != null &&
-          !publication.muted &&
-          track is lk.LocalVideoTrack) {
-        final trackId = publication.sid.isNotEmpty
-            ? publication.sid
-            : (track.sid ?? '${local.identity}:screen');
-        register(local.identity, trackId, track);
+      final screenTrack = screenPub?.track;
+      if (screenPub != null &&
+          !screenPub.muted &&
+          screenTrack is lk.LocalVideoTrack) {
+        final trackId = screenPub.sid.isNotEmpty
+            ? screenPub.sid
+            : (screenTrack.sid ?? '${local.identity}:screen');
+        registerTrack(
+          _screenShareCache,
+          nextScreens,
+          activeScreenIds,
+          local.identity,
+          trackId,
+          screenTrack,
+        );
+      }
+
+      final cameraPub = local.getTrackPublicationBySource(
+        lk.TrackSource.camera,
+      );
+      final cameraTrack = cameraPub?.track;
+      if (cameraPub != null &&
+          !cameraPub.muted &&
+          cameraTrack is lk.LocalVideoTrack) {
+        final trackId = cameraPub.sid.isNotEmpty
+            ? cameraPub.sid
+            : (cameraTrack.sid ?? '${local.identity}:camera');
+        registerTrack(
+          _cameraCache,
+          nextCameras,
+          activeCameraIds,
+          local.identity,
+          trackId,
+          cameraTrack,
+        );
       }
     }
 
     for (final peer in room.remoteParticipants.values) {
       if (!_hasPeerKey(peer)) continue;
+      final ownerId = _ownerIdentity(peer.identity);
+      if (ownerId == local?.identity) continue;
       for (final publication in peer.videoTrackPublications) {
-        if (publication.source != lk.TrackSource.screenShareVideo) continue;
         if (publication.muted || !publication.subscribed) continue;
         if (publication.encryptionType == lk.EncryptionType.kNone) continue;
         final track = publication.track;
         if (track is! lk.RemoteVideoTrack) continue;
-        final trackId = publication.sid.isNotEmpty
-            ? publication.sid
-            : (track.sid ?? '${peer.identity}:screen');
-        register(peer.identity, trackId, track);
-        break;
+        if (publication.source == lk.TrackSource.screenShareVideo) {
+          final trackId = publication.sid.isNotEmpty
+              ? publication.sid
+              : (track.sid ?? '$ownerId:screen');
+          registerTrack(
+            _screenShareCache,
+            nextScreens,
+            activeScreenIds,
+            ownerId,
+            trackId,
+            track,
+          );
+          if (!remoteOwners.contains(ownerId)) remoteOwners.add(ownerId);
+        } else if (publication.source == lk.TrackSource.camera) {
+          final trackId = publication.sid.isNotEmpty
+              ? publication.sid
+              : (track.sid ?? '$ownerId:camera');
+          registerTrack(
+            _cameraCache,
+            nextCameras,
+            activeCameraIds,
+            ownerId,
+            trackId,
+            track,
+          );
+        }
       }
     }
 
-    _screenShareCache.removeWhere((id, _) => !activeIds.contains(id));
+    _screenShareCache.removeWhere((id, _) => !activeScreenIds.contains(id));
+    _cameraCache.removeWhere((id, _) => !activeCameraIds.contains(id));
 
-    if (_screenShares.length == next.length &&
-        next.entries.every(
-          (entry) => _screenShares[entry.key]?.trackId == entry.value.trackId,
-        )) {
-      return;
+    final watched = remoteOwners.take(8).toList();
+    if (_ready &&
+        local != null &&
+        (watched.length != _lastWatchedIds.length ||
+            Iterable<int>.generate(
+              watched.length,
+            ).any((i) => watched[i] != _lastWatchedIds[i]))) {
+      _lastWatchedIds = watched;
+      unawaited(
+        local
+            .publishData(
+              utf8.encode(
+                jsonEncode(<String, Object>{'t': 'watch', 'w': watched}),
+              ),
+              reliable: true,
+            )
+            .catchError((Object _) {}),
+      );
     }
 
-    _screenShares = Map<String, VoiceVideoTrack>.unmodifiable(next);
-    _emit(VoiceMediaEvent(screenShares: _screenShares));
+    final screensChanged =
+        _screenShares.length != nextScreens.length ||
+        nextScreens.entries.any(
+          (entry) => _screenShares[entry.key]?.trackId != entry.value.trackId,
+        );
+    final camerasChanged =
+        _cameras.length != nextCameras.length ||
+        nextCameras.entries.any(
+          (entry) => _cameras[entry.key]?.trackId != entry.value.trackId,
+        );
+
+    if (!screensChanged && !camerasChanged) return;
+
+    if (screensChanged) {
+      _screenShares = Map<String, VoiceVideoTrack>.unmodifiable(nextScreens);
+    }
+    if (camerasChanged) {
+      _cameras = Map<String, VoiceVideoTrack>.unmodifiable(nextCameras);
+    }
+    _emit(
+      VoiceMediaEvent(
+        screenShares: screensChanged ? _screenShares : null,
+        cameras: camerasChanged ? _cameras : null,
+      ),
+    );
   }
 
   @override
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _deviceChangeTimer?.cancel();
     _rotateTimer?.cancel();
     _activateTimer?.cancel();
     _normalizationTick?.cancel();
     _appliedVolumes.clear();
     _resetScreenShares();
+    _lastWatchedIds = const <String>[];
+    await _hwDeviceSub?.cancel();
+    await _nativeDeviceSub?.cancel();
+    await _disposeAllFallbackCryptors();
     try {
       await _listener?.dispose();
       await _room?.disconnect();
@@ -1139,16 +1821,190 @@ class _LiveKitVideoTrack implements VoiceVideoTrack {
     Key? key,
     BoxFit fit = BoxFit.contain,
     bool mirror = false,
+    WidgetBuilder? placeholderBuilder,
   }) {
-    return lk.VideoTrackRenderer(
-      track,
+    return _LiveKitVideoSurface(
       key: key,
-      fit: fit == BoxFit.cover
-          ? lk.VideoViewFit.cover
-          : lk.VideoViewFit.contain,
-      mirrorMode: mirror
-          ? lk.VideoViewMirrorMode.mirror
-          : lk.VideoViewMirrorMode.off,
+      track: track,
+      fit: fit,
+      mirror: mirror,
+      placeholderBuilder: placeholderBuilder,
+    );
+  }
+}
+
+class _LiveKitVideoSurface extends StatefulWidget {
+  const _LiveKitVideoSurface({
+    super.key,
+    required this.track,
+    required this.fit,
+    required this.mirror,
+    this.placeholderBuilder,
+  });
+
+  final lk.VideoTrack track;
+  final BoxFit fit;
+  final bool mirror;
+  final WidgetBuilder? placeholderBuilder;
+
+  @override
+  State<_LiveKitVideoSurface> createState() => _LiveKitVideoSurfaceState();
+}
+
+class _LiveKitVideoSurfaceState extends State<_LiveKitVideoSurface> {
+  rtc.RTCVideoRenderer? _renderer;
+  VoidCallback? _trackListener;
+  // ignore: invalid_use_of_internal_member
+  late dynamic _viewRegistration;
+  rtc.MediaStream? _boundStream;
+  String? _boundTrackId;
+  bool _disposed = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // ignore: invalid_use_of_internal_member
+    _viewRegistration = widget.track.addViewRegistration();
+    unawaited(_initRenderer());
+  }
+
+  Future<void> _initRenderer() async {
+    final generation = ++_generation;
+    final renderer = rtc.RTCVideoRenderer();
+    await renderer.initialize();
+    if (_disposed || generation != _generation) {
+      await renderer.dispose();
+      return;
+    }
+    _renderer = renderer;
+    await _attachTrack(generation, renderer, widget.track);
+    if (mounted) setState(() {});
+  }
+
+  void _detachTrackListener(lk.VideoTrack track) {
+    final listener = _trackListener;
+    _trackListener = null;
+    if (listener != null) {
+      track.removeListener(listener);
+    }
+  }
+
+  Future<void> _attachTrack(
+    int generation,
+    rtc.RTCVideoRenderer renderer,
+    lk.VideoTrack track,
+  ) async {
+    _detachTrackListener(track);
+    _boundStream = track.mediaStream;
+    _boundTrackId = track.mediaStreamTrack.id;
+    try {
+      await renderer.setSrcObject(
+        stream: _boundStream,
+        trackId: _boundTrackId,
+      );
+    } on Object {
+      // Fallback if the underlying stream is already tearing down.
+    }
+    if (_disposed || generation != _generation) return;
+    void onTrackChanged() {
+      if (_disposed || generation != _generation) return;
+      final stream = track.mediaStream;
+      final trackId = track.mediaStreamTrack.id;
+      if (identical(stream, _boundStream) && trackId == _boundTrackId) return;
+      _boundStream = stream;
+      _boundTrackId = trackId;
+      unawaited(
+        renderer
+            .setSrcObject(stream: stream, trackId: trackId)
+            .catchError((Object _) {}),
+      );
+    }
+
+    _trackListener = onTrackChanged;
+    track.addListener(onTrackChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveKitVideoSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.track, widget.track)) {
+      _detachTrackListener(oldWidget.track);
+      // ignore: invalid_use_of_internal_member
+      oldWidget.track.removeViewRegistration(_viewRegistration);
+      // ignore: invalid_use_of_internal_member
+      _viewRegistration = widget.track.addViewRegistration();
+      final renderer = _renderer;
+      if (renderer != null) {
+        final generation = ++_generation;
+        unawaited(_attachTrack(generation, renderer, widget.track));
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    ++_generation;
+    _detachTrackListener(widget.track);
+    // ignore: invalid_use_of_internal_member
+    widget.track.removeViewRegistration(_viewRegistration);
+    final renderer = _renderer;
+    _renderer = null;
+    if (renderer != null) {
+      unawaited(
+        renderer
+            .setSrcObject(stream: null)
+            .catchError((Object _) {})
+            .then((_) => renderer.dispose().catchError((Object _) {})),
+      );
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed) {
+        // ignore: invalid_use_of_internal_member
+        widget.track.onVideoViewBuild?.call();
+      }
+    });
+
+    final renderer = _renderer;
+    if (renderer == null) {
+      return widget.placeholderBuilder?.call(context) ??
+          const SizedBox.shrink();
+    }
+
+    final objectFit = widget.fit == BoxFit.cover
+        ? rtc.RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+        : rtc.RTCVideoViewObjectFit.RTCVideoViewObjectFitContain;
+
+    return KeyedSubtree(
+      // ignore: invalid_use_of_internal_member
+      key: _viewRegistration.key as Key,
+      child: ValueListenableBuilder<rtc.RTCVideoValue>(
+        valueListenable: renderer,
+        builder: (context, value, _) {
+          final hasFrame =
+              value.renderVideo && value.width > 0 && value.height > 0;
+          return Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              rtc.RTCVideoView(
+                renderer,
+                objectFit: objectFit,
+                mirror: widget.mirror,
+                filterQuality: FilterQuality.medium,
+              ),
+              if (!hasFrame)
+                widget.placeholderBuilder?.call(context) ??
+                    const SizedBox.shrink(),
+            ],
+          );
+        },
+      ),
     );
   }
 }
