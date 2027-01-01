@@ -75,6 +75,7 @@ class LiveKitVoiceSession implements VoiceSession {
   final _events = StreamController<VoiceMediaEvent>.broadcast();
   final _sentKeys = <String, (String, int)>{};
   final _receivedKeys = <String, String>{};
+  final _receivedRawKeys = <String, (Uint8List, int)>{};
   final _lastKeyRequest = <String, DateTime>{};
   final _fallbackReceiverCryptors = <String, rtc.FrameCryptor>{};
   final _fallbackCryptorOwners = <String, String>{};
@@ -265,7 +266,7 @@ class LiveKitVoiceSession implements VoiceSession {
     _listener = room.createListener()
       ..on<lk.DataReceivedEvent>((event) => unawaited(_receiveKey(event)))
       ..on<lk.ParticipantConnectedEvent>(
-        (event) => unawaited(_sendKey(event.participant)),
+        (event) => unawaited(_refreshPeer(event.participant)),
       )
       ..on<lk.ParticipantAttributesChanged>((event) {
         final participant = event.participant;
@@ -277,6 +278,7 @@ class LiveKitVoiceSession implements VoiceSession {
         final id = event.participant.identity;
         _sentKeys.remove(id);
         _receivedKeys.remove(id);
+        _receivedRawKeys.remove(id);
         _lastKeyRequest.remove(id);
         unawaited(_disposeFallbackCryptorsForOwner(id));
         _rotateTimer?.cancel();
@@ -341,6 +343,13 @@ class LiveKitVoiceSession implements VoiceSession {
               event.publication.source,
               track,
             ),
+          );
+        } else if (track is lk.RemoteVideoTrack) {
+          unawaited(event.publication.enable().catchError((Object _) {}));
+          unawaited(
+            event.publication
+                .setVideoQuality(lk.VideoQuality.HIGH)
+                .catchError((Object _) {}),
           );
         }
         _syncScreenShares();
@@ -765,6 +774,22 @@ class LiveKitVoiceSession implements VoiceSession {
   }
 
   Future<void> _refreshPeer(lk.RemoteParticipant peer) async {
+    final owner = _ownerIdentity(peer.identity);
+    if (owner != peer.identity && !_receivedKeys.containsKey(peer.identity)) {
+      final ownerKey = _receivedRawKeys[owner];
+      final provider = _keyProvider;
+      if (ownerKey != null && provider != null && !_closed) {
+        try {
+          await provider.setRawKey(
+            ownerKey.$1,
+            participantId: peer.identity,
+            keyIndex: ownerKey.$2,
+          );
+        } on Object {
+          // Companion may still send its own key envelope directly.
+        }
+      }
+    }
     await _updateSubscriptions(peer);
     await _sendKey(peer);
   }
@@ -835,7 +860,26 @@ class LiveKitVoiceSession implements VoiceSession {
       );
       if (_closed || _room?.remoteParticipants[peer.identity] != peer) return;
       _receivedKeys[peer.identity] = envelope.peerKey;
+      _receivedRawKeys[peer.identity] = (envelope.key, envelope.index);
       final owner = _ownerIdentity(peer.identity);
+      if (owner == peer.identity) {
+        final companionId = '${peer.identity}:screen';
+        final companion = _room?.remoteParticipants[companionId];
+        if (companion != null && !_receivedKeys.containsKey(companionId)) {
+          try {
+            await _keyProvider!.setRawKey(
+              envelope.key,
+              participantId: companionId,
+              keyIndex: envelope.index,
+            );
+          } on Object {
+            // Companion may send its own distinct key envelope.
+          }
+          if (!_closed && _room?.remoteParticipants[companionId] == companion) {
+            unawaited(_updateSubscriptions(companion));
+          }
+        }
+      }
       for (final entry in _fallbackCryptorOwners.entries) {
         if (entry.value == peer.identity || entry.value == owner) {
           final cryptor = _fallbackReceiverCryptors[entry.key];
@@ -1747,6 +1791,7 @@ class LiveKitVoiceSession implements VoiceSession {
     _activateTimer?.cancel();
     _normalizationTick?.cancel();
     _appliedVolumes.clear();
+    _receivedRawKeys.clear();
     _resetScreenShares();
     _lastWatchedIds = const <String>[];
     await _hwDeviceSub?.cancel();
