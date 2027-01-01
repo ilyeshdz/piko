@@ -1411,15 +1411,11 @@ void main() {
         containsAll(<String>['all', 'user:u-me', 'server:s1', 'chan:c1']),
       );
 
-      // Selecting voice channel shows notice instead of navigating away
+      // Text channel selection leaves the conversation open for voice rooms.
       await container
           .read(workspaceControllerProvider.notifier)
           .selectChannel('v1');
       expect(container.read(workspaceControllerProvider).activeChannelId, 'c1');
-      expect(
-        container.read(workspaceControllerProvider).noticeMessage,
-        contains('Phase 2'),
-      );
 
       // Switching to unread channel marks it read and populates unread banner
       await container

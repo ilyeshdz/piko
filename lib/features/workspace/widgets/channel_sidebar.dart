@@ -10,6 +10,7 @@ import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../core/utils/text_initials.dart';
 import '../../../ui/piko_ui.dart';
+import '../../voice/voice_controller.dart';
 import '../workspace_state.dart';
 import '../workspace_controller.dart';
 import 'invite_server_dialog.dart';
@@ -2158,12 +2159,15 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
     final activeServer = widget.state.activeServer;
     final isRules = activeServer?.rulesChannelId == channel.id;
 
-    return _ChannelRow(
+    final voice = channel.isVoice
+        ? ref.watch(voiceControllerProvider.select((state) => state.call))
+        : null;
+    final row = _ChannelRow(
       label: channel.resolveTitle(
         widget.state.currentUserId,
         widget.state.profiles,
       ),
-      selected: selected,
+      selected: channel.isVoice ? voice?.channelId == channel.id : selected,
       unreadCount: unread,
       isVoice: channel.isVoice,
       muted: widget.state.mutedChannelIds.contains(channel.id),
@@ -2184,6 +2188,61 @@ class ChannelSidebarState extends ConsumerState<ChannelSidebar> {
       onSecondaryTapUp: (d) =>
           _openChannelMenu(context, channel, d.globalPosition),
     );
+    if (!channel.isVoice) return row;
+    final roster = ref.watch(
+      voiceControllerProvider.select((state) => state.rosters[channel.serverId]),
+    );
+    final members = roster?.where((member) => member.channelId == channel.id);
+    if (members == null || members.isEmpty) return row;
+    return Column(
+      children: [
+        row,
+        for (final member in members)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(26, 2, 8, 2),
+            child: Builder(builder: (context) {
+              final profile = widget.state.profiles[member.userId];
+              final name = profile?.effectiveName ?? 'Voice participant';
+              final speaking = !member.muted && !member.deafened &&
+                  voice?.channelId == channel.id && voice!.speakers.contains(member.userId);
+              final status = speaking ? 'Speaking' : member.deafened ? 'Deafened' : member.muted ? 'Muted' : null;
+              return Semantics(
+                label: status == null ? name : '$name, $status',
+                excludeSemantics: true,
+                child: Row(
+                  children: [
+                    PikoAvatar(
+                      initials: profile?.initials ?? '?',
+                      imageUrl: YapinMediaUrlBuilder.resolve('avatars', profile?.avatarPath),
+                      radius: 9,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: speaking ? colors.online : colors.textSecondary,
+                          fontSize: 12,
+                          fontWeight: speaking ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                    if (status != null)
+                      Icon(
+                        speaking ? LucideIcons.audioLines
+                            : member.deafened ? LucideIcons.volumeOff : LucideIcons.micOff,
+                        color: speaking ? colors.online : colors.textMuted,
+                        size: 12,
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ),
+      ],
+    );
+
   }
 }
 
@@ -2505,17 +2564,7 @@ class _ChannelRowState extends State<_ChannelRow> {
               ],
             ),
           ),
-          if (widget.isVoice)
-            PikoBadgePill(
-              label: 'SOON',
-              backgroundColor: colors.composerBg,
-              foregroundColor: colors.textMuted,
-              borderColor: colors.border,
-              compact: true,
-              fontSize: 9,
-              letterSpacing: 0.3,
-            )
-          else if (widget.unreadCount > 0)
+          if (!widget.isVoice && widget.unreadCount > 0)
             PikoUnreadBadge(count: widget.unreadCount),
           if (_hovered && widget.onSettings != null)
             PikoIconButton(

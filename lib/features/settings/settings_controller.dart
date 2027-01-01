@@ -28,6 +28,9 @@ class PikoSettingsState {
     this.sendOnEnter = true,
     this.micMuted = false,
     this.deafened = false,
+    this.joinVoiceMuted = false,
+    this.voiceInputId = '',
+    this.voiceOutputId = '',
     this.presenceStatus = 'online',
     this.favoriteChannelIds = const <String>{},
     this.trustedLinkDomains = const <String>{},
@@ -68,6 +71,9 @@ class PikoSettingsState {
   final bool sendOnEnter;
   final bool micMuted;
   final bool deafened;
+  final bool joinVoiceMuted;
+  final String voiceInputId;
+  final String voiceOutputId;
   final String presenceStatus;
   final Set<String> favoriteChannelIds;
   final Set<String> trustedLinkDomains;
@@ -119,6 +125,9 @@ class PikoSettingsState {
     bool? sendOnEnter,
     bool? micMuted,
     bool? deafened,
+    bool? joinVoiceMuted,
+    String? voiceInputId,
+    String? voiceOutputId,
     String? presenceStatus,
     Set<String>? favoriteChannelIds,
     Set<String>? trustedLinkDomains,
@@ -159,6 +168,9 @@ class PikoSettingsState {
       sendOnEnter: sendOnEnter ?? this.sendOnEnter,
       micMuted: micMuted ?? this.micMuted,
       deafened: deafened ?? this.deafened,
+      joinVoiceMuted: joinVoiceMuted ?? this.joinVoiceMuted,
+      voiceInputId: voiceInputId ?? this.voiceInputId,
+      voiceOutputId: voiceOutputId ?? this.voiceOutputId,
       presenceStatus: presenceStatus ?? this.presenceStatus,
       favoriteChannelIds: favoriteChannelIds ?? this.favoriteChannelIds,
       trustedLinkDomains: trustedLinkDomains ?? this.trustedLinkDomains,
@@ -209,6 +221,9 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kCompact = 'piko.settings.compact';
   static const String _kTyping = 'piko.settings.typing';
   static const String _kShowMessageEmbeds = 'piko.settings.showMessageEmbeds';
+  static const _kJoinVoiceMuted = 'piko.settings.voice.joinMuted';
+  static const _kVoiceInputId = 'piko.settings.voice.inputId';
+  static const _kVoiceOutputId = 'piko.settings.voice.outputId';
   static const String _kSendOnEnter = 'piko.settings.sendOnEnter';
   static const String _kFavorites = 'piko.settings.favorites';
   static const String _kTrustedLinkDomains = 'piko.settings.trustedLinkDomains';
@@ -282,6 +297,9 @@ class SettingsController extends Notifier<PikoSettingsState> {
         showMessageEmbeds:
             prefs.getBool(_kShowMessageEmbeds) ?? state.showMessageEmbeds,
         sendOnEnter: prefs.getBool(_kSendOnEnter) ?? state.sendOnEnter,
+        joinVoiceMuted: prefs.getBool(_kJoinVoiceMuted) ?? state.joinVoiceMuted,
+        voiceInputId: prefs.getString(_kVoiceInputId) ?? state.voiceInputId,
+        voiceOutputId: prefs.getString(_kVoiceOutputId) ?? state.voiceOutputId,
         favoriteChannelIds:
             prefs.getStringList(_kFavorites)?.toSet() ??
             state.favoriteChannelIds,
@@ -574,6 +592,16 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.sendOnEnter;
     state = state.copyWith(sendOnEnter: next);
     _save((p) => p.setBool(_kSendOnEnter, next));
+  }
+
+  void setJoinVoiceMuted(bool value) {
+    state = state.copyWith(joinVoiceMuted: value);
+    _save((prefs) => prefs.setBool(_kJoinVoiceMuted, value));
+  }
+
+  void setVoiceDevice({required bool input, required String id}) {
+    state = input ? state.copyWith(voiceInputId: id) : state.copyWith(voiceOutputId: id);
+    _save((prefs) => prefs.setString(input ? _kVoiceInputId : _kVoiceOutputId, id));
   }
 
   void toggleMicMuted() {

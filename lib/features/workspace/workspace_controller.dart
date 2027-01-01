@@ -3206,15 +3206,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       }
     }
     channel ??= state.dmChannels.where((c) => c.id == channelId).firstOrNull;
-    if (channel == null) return;
-
-    if (channel.isVoice) {
-      state = state.copyWith(
-        noticeMessage:
-            'Voice rooms and yapper-e2ee key exchange are planned for Phase 2.',
-      );
-      return;
-    }
+    if (channel == null || channel.isVoice) return;
 
     final nextSection = keepFavorites
         ? WorkspaceNavSection.favorites

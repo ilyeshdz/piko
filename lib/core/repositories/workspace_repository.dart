@@ -22,6 +22,10 @@ import '../models/server_notification_settings.dart';
 import '../models/server_event.dart';
 import '../models/server_onboarding.dart';
 import '../models/server_template.dart';
+import '../network/yapin_voice_api.dart';
+import '../voice/demo_voice_session.dart';
+import '../voice/livekit_voice_session.dart';
+import '../voice/voice_session.dart';
 import '../network/yapin_http_client.dart';
 import '../realtime/realtime_models.dart';
 import '../realtime/yapin_realtime_client.dart';
@@ -451,7 +455,7 @@ abstract class WorkspaceRepository {
 
 /// Production repository wired to Yapin's live Supabase RPC/PostgREST backend
 /// and custom `wss://rt.yapper.website/ws` gateway.
-class LiveYapinRepository implements WorkspaceRepository {
+class LiveYapinRepository implements WorkspaceRepository, VoiceRepository {
   LiveYapinRepository({
     required this.httpClient,
     required this.realtimeClient,
@@ -3201,6 +3205,26 @@ class LiveYapinRepository implements WorkspaceRepository {
   }
 
   @override
+  VoiceSession createVoiceSession() => LiveKitVoiceSession();
+
+  @override
+  Future<YapinVoiceTicket> requestVoiceTicket(String channelId, {Uri? lostServer}) =>
+      YapinVoiceApi(httpClient).requestTicket(channelId, fast: true, lostServer: lostServer);
+
+  @override
+  bool sendVoicePresence({
+    required String serverId,
+    required String? channelId,
+    required bool muted,
+    required bool deafened,
+  }) => realtimeClient.sendVoicePresence(
+    serverId: serverId,
+    channelId: channelId,
+    muted: muted,
+    deafened: deafened,
+  );
+
+  @override
   Stream<RealtimeEvent> get liveEvents => realtimeClient.events;
 
   @override
@@ -3540,7 +3564,7 @@ class LiveYapinRepository implements WorkspaceRepository {
 
 /// Self-contained in-memory repository so users can explore the entire Piko
 /// desktop shell immediately without signing in or hitting external services.
-class DemoWorkspaceRepository implements WorkspaceRepository {
+class DemoWorkspaceRepository implements WorkspaceRepository, VoiceRepository {
   DemoWorkspaceRepository({
     this.simulateReplies = true,
     this.replyDelay = const Duration(milliseconds: 1400),
@@ -6390,6 +6414,28 @@ class DemoWorkspaceRepository implements WorkspaceRepository {
           p.effectiveName.toLowerCase().contains(q);
     }).toList();
   }
+
+  @override
+  VoiceSession createVoiceSession() => DemoVoiceSession();
+
+  @override
+  Future<YapinVoiceTicket> requestVoiceTicket(String channelId, {Uri? lostServer}) async =>
+      YapinVoiceTicket(
+        url: Uri.parse('wss://demo.invalid'),
+        token: '',
+        encrypted: true,
+        serverMuted: false,
+        usesCloudflare: false,
+        isFallback: false,
+      );
+
+  @override
+  bool sendVoicePresence({
+    required String serverId,
+    required String? channelId,
+    required bool muted,
+    required bool deafened,
+  }) => true;
 
   @override
   Stream<RealtimeEvent> get liveEvents => _events.stream;

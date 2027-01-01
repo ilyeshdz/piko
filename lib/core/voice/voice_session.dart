@@ -1,0 +1,55 @@
+import '../network/yapin_voice_api.dart';
+
+enum VoiceMediaStatus { reconnecting, connected, disconnected }
+
+typedef VoiceDevice = ({String id, String label});
+typedef VoiceDevices = ({
+  List<VoiceDevice> microphones,
+  List<VoiceDevice> speakers,
+});
+
+class VoiceMediaEvent {
+  const VoiceMediaEvent({
+    this.status,
+    this.speakers,
+    this.canSpeak,
+    this.retry = false,
+    this.message,
+  });
+
+  final VoiceMediaStatus? status;
+  final Set<String>? speakers;
+  final bool? canSpeak;
+  final bool retry;
+  final String? message;
+}
+
+abstract interface class VoiceSession {
+  Stream<VoiceMediaEvent> get events;
+  bool get canSpeak;
+
+  Future<void> connect(
+    YapinVoiceTicket ticket, {
+    required bool deafened,
+    required String inputId,
+    required String outputId,
+  });
+  Future<void> setMicrophone(bool enabled);
+  Future<void> setDeafened(bool deafened);
+  Future<void> setDevice({required bool input, required String id});
+  Future<void> close();
+}
+
+abstract interface class VoiceRepository {
+  VoiceSession createVoiceSession();
+  Future<YapinVoiceTicket> requestVoiceTicket(
+    String channelId, {
+    Uri? lostServer,
+  });
+  bool sendVoicePresence({
+    required String serverId,
+    required String? channelId,
+    required bool muted,
+    required bool deafened,
+  });
+}

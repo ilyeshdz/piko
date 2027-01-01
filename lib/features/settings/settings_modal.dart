@@ -23,6 +23,7 @@ import '../../core/platform/window_bridge.dart';
 import '../../ui/piko_ui.dart';
 import '../auth/auth_controller.dart';
 import '../updates/update_controller.dart';
+import '../voice/voice_settings.dart';
 import '../workspace/widgets/message_formatters.dart';
 import '../workspace/widgets/composer_media_picker.dart';
 import '../workspace/workspace_controller.dart';
@@ -44,6 +45,7 @@ enum SettingsTab {
   appearance('Appearance', LucideIcons.brush),
   themes('Themes', LucideIcons.palette),
   chat('Chat', LucideIcons.messageCircle),
+  voice('Voice & Audio', LucideIcons.headphones),
   accessibility('Accessibility', LucideIcons.accessibility),
   keybinds('Keybinds', LucideIcons.keyboard),
   updates('Updates', LucideIcons.refreshCw),
@@ -723,6 +725,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
               SettingsTab.appearance,
               SettingsTab.themes,
               SettingsTab.chat,
+              SettingsTab.voice,
               SettingsTab.accessibility,
               SettingsTab.keybinds,
               SettingsTab.updates,
@@ -1003,6 +1006,7 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
       SettingsTab.themes => _buildThemesTab(context),
       SettingsTab.appearance => _buildAppearanceTab(context),
       SettingsTab.chat => _buildChatTab(context),
+      SettingsTab.voice => const VoiceSettingsPane(),
       SettingsTab.accessibility => _buildAccessibilityTab(context),
       SettingsTab.keybinds => _buildKeybindsTab(context),
       SettingsTab.updates => _buildUpdatesTab(context),

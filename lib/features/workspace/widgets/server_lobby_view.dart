@@ -6,6 +6,7 @@ import '../../../core/models/channel.dart';
 import '../../../core/models/server.dart';
 import '../../../core/network/yapin_media_url.dart';
 import '../../../ui/piko_ui.dart';
+import '../workspace_channel_navigation.dart';
 import '../workspace_controller.dart';
 import '../workspace_state.dart';
 import 'message_formatters.dart';
@@ -280,7 +281,7 @@ class ServerLobbyView extends ConsumerWidget {
                                           PikoButton(
                                             label: label,
                                             onPressed: () =>
-                                                controller.selectChannel(
+                                                ref.read(workspaceChannelNavigationProvider)(
                                                   button['channel'] as String,
                                                 ),
                                           )
