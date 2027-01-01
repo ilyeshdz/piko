@@ -988,23 +988,6 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       onAuthorTap: openMemberCard,
                       onChannelMentionTap: (cid) =>
                           controller.selectChannel(cid),
-                      onChannelMentionInfoTap: (cid, pos) {
-                        final target = state.allChannels
-                            .where((c) => c.id == cid)
-                            .firstOrNull;
-                        if (target == null) return;
-                        final srv = state.servers
-                            .where((s) => s.id == target.serverId)
-                            .firstOrNull;
-                        showChannelInfoPopover(
-                          context: context,
-                          channel: target,
-                          isRules: srv?.rulesChannelId == target.id,
-                          anchor: pos,
-                          onJumpToChannel: () =>
-                              controller.selectChannel(target.id),
-                        );
-                      },
                       onRoleMentionTap: (rid, pos) {
                         final sid =
                             state.activeServerId ??

@@ -12,6 +12,7 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 
 ### Changed
 
+- Clicking a channel mention in a message now jumps straight to that channel.
 - Edit messages directly in their chat row, with the composer’s mention and emoji autocomplete.
 - GitHub release notes and the in-app updater use the same curated changelog. Alpha build numbers come from the versioned changelog entry.
 
