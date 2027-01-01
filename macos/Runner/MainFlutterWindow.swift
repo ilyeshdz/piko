@@ -342,6 +342,9 @@ private final class PikoVoiceAudioBridge {
     icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
     NSGraphicsContext.restoreGraphicsState()
     guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
+    if appIconCache.count >= 64 {
+      appIconCache.removeAll(keepingCapacity: false)
+    }
     appIconCache[pid] = png
     return png
   }
@@ -571,6 +574,8 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var mediaChannel: FlutterMethodChannel?
   private var voiceAudioChannel: FlutterMethodChannel?
   private var voiceAudioBridge: PikoVoiceAudioBridge?
+  private var windowVisibilityObservers: [NSObjectProtocol] = []
+  private var lastReportedVisible: Bool = true
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -679,6 +684,42 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     }
     super.awakeFromNib()
     self.registerForDraggedTypes([.fileURL])
+    registerWindowVisibilityObservers()
+  }
+
+  deinit {
+    removeWindowVisibilityObservers()
+  }
+
+  private func registerWindowVisibilityObservers() {
+    removeWindowVisibilityObservers()
+    let center = NotificationCenter.default
+    let notify: (Notification) -> Void = { [weak self] _ in
+      self?.reportWindowVisibilityIfChanged()
+    }
+    windowVisibilityObservers = [
+      center.addObserver(forName: NSWindow.didMiniaturizeNotification, object: self, queue: .main, using: notify),
+      center.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: self, queue: .main, using: notify),
+      center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: self, queue: .main, using: notify),
+      center.addObserver(forName: NSApplication.didHideNotification, object: NSApp, queue: .main, using: notify),
+      center.addObserver(forName: NSApplication.didUnhideNotification, object: NSApp, queue: .main, using: notify),
+    ]
+    reportWindowVisibilityIfChanged()
+  }
+
+  private func removeWindowVisibilityObservers() {
+    let center = NotificationCenter.default
+    for observer in windowVisibilityObservers {
+      center.removeObserver(observer)
+    }
+    windowVisibilityObservers.removeAll()
+  }
+
+  private func reportWindowVisibilityIfChanged() {
+    let visible = !self.isMiniaturized && self.isVisible && !NSApp.isHidden && self.occlusionState.contains(.visible)
+    guard visible != lastReportedVisible else { return }
+    lastReportedVisible = visible
+    windowChannel?.invokeMethod("windowVisibilityChanged", arguments: visible)
   }
 
   @IBAction func openPikoSettings(_ sender: Any?) {
@@ -690,6 +731,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   }
 
   override func close() {
+    removeWindowVisibilityObservers()
     browserBridge?.closeAuthWindowProgrammatically()
     super.close()
   }

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../features/auth/auth_controller.dart';
 import '../core/platform/desktop_tray.dart';
+import '../core/platform/window_bridge.dart';
 import '../features/auth/login_screen.dart';
 import '../features/settings/settings_controller.dart';
 import '../features/startup/alpha_notice_gate.dart';
@@ -28,6 +29,8 @@ class PikoApp extends ConsumerStatefulWidget {
 
 class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   bool _paused = false;
+  bool _windowVisible = true;
+  StreamSubscription<bool>? _visibilitySub;
 
   @override
   void initState() {
@@ -37,12 +40,24 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
         keepInTray: () => ref.read(settingsControllerProvider).minimizeToTray,
       ),
     );
+    _visibilitySub = ref
+        .read(windowBridgeProvider)
+        .onWindowVisibilityChanged
+        .listen((visible) {
+          if (!visible) {
+            PikoImageCache.trimBackgroundCaches();
+          }
+          if (visible != _windowVisible && mounted) {
+            setState(() => _windowVisible = visible);
+          }
+        });
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_handleZoomKey);
   }
 
   @override
   void dispose() {
+    _visibilitySub?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleZoomKey);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -111,7 +126,7 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
     final shouldPause =
         state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
     if (shouldPause) {
-      PikoImageCache.trimKeepAlive();
+      PikoImageCache.trimBackgroundCaches();
     }
     if (shouldPause != _paused && mounted) {
       setState(() => _paused = shouldPause);
@@ -173,7 +188,7 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
             );
           },
           home: TickerMode(
-            enabled: !_paused,
+            enabled: !_paused && _windowVisible,
             child: PikoUpdateGate(
               child: AlphaNoticeGate(
                 child: auth.isSignedIn

@@ -15,8 +15,8 @@ abstract final class PikoImageCache {
   // The bundled Fluent emoji set contains hundreds of separate SVGs. Keep
   // enough compiled vectors resident to avoid reparsing them during fast
   // picker scrolling, while retaining a bounded memory budget.
-  static const int defaultSvgMaxEntries = 1024;
-  static const int defaultSvgMaxBytes = 24 << 20;
+  static const int defaultSvgMaxEntries = 256;
+  static const int defaultSvgMaxBytes = 8 << 20;
 
   static const List<int> _buckets = <int>[64, 128, 256, 384, 512, 768, 1024];
 
@@ -35,6 +35,14 @@ abstract final class PikoImageCache {
   /// currently mounted in the tree.
   static void trimKeepAlive() {
     PaintingBinding.instance.imageCache.clear();
+  }
+
+  /// Drops offscreen keep-alive raster entries and compiled SVG cache entries
+  /// when the window is hidden, minimized, or occluded. Mounted live raster
+  /// images remain retained, and SVGs re-parse on demand when visible again.
+  static void trimBackgroundCaches() {
+    PaintingBinding.instance.imageCache.clear();
+    svg.cache.clear();
   }
 
   /// Schedules [trimKeepAlive] after the current frame so it is safe to call

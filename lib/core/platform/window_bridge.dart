@@ -28,9 +28,13 @@ class WindowBridge {
       StreamController<void>.broadcast();
   final StreamController<bool> _maximizedController =
       StreamController<bool>.broadcast();
+  final StreamController<bool> _windowVisibilityController =
+      StreamController<bool>.broadcast();
 
   Stream<void> get onOpenSettings => _openSettingsController.stream;
   Stream<void> get onCheckForUpdates => _checkForUpdatesController.stream;
+  Stream<bool> get onWindowVisibilityChanged =>
+      _windowVisibilityController.stream;
 
   Stream<bool> watchMaximized() => Stream.multi((controller) {
     var receivedUpdate = false;
@@ -58,6 +62,10 @@ class WindowBridge {
         call.arguments is bool &&
         !_maximizedController.isClosed) {
       _maximizedController.add(call.arguments as bool);
+    } else if (call.method == 'windowVisibilityChanged' &&
+        call.arguments is bool &&
+        !_windowVisibilityController.isClosed) {
+      _windowVisibilityController.add(call.arguments as bool);
     }
   }
 
@@ -101,6 +109,7 @@ class WindowBridge {
     _openSettingsController.close();
     _checkForUpdatesController.close();
     _maximizedController.close();
+    _windowVisibilityController.close();
   }
 }
 
