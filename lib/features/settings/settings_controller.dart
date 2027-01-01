@@ -43,6 +43,7 @@ class PikoSettingsState {
     this.useHetznerProxy = true,
     this.useBinaryRealtime = false,
     this.developerMode = false,
+    this.performanceMonitor = false,
     this.highContrast = false,
     this.useNativeTitleBar,
     this.changingTitleBar = false,
@@ -88,6 +89,7 @@ class PikoSettingsState {
   final bool useHetznerProxy;
   final bool useBinaryRealtime;
   final bool developerMode;
+  final bool performanceMonitor;
   final bool highContrast;
   /// Effective native mode, once the desktop runner has accepted the preference.
   final bool? useNativeTitleBar;
@@ -144,6 +146,7 @@ class PikoSettingsState {
     bool? useHetznerProxy,
     bool? useBinaryRealtime,
     bool? developerMode,
+    bool? performanceMonitor,
     bool? highContrast,
     bool? useNativeTitleBar,
     bool? changingTitleBar,
@@ -190,6 +193,7 @@ class PikoSettingsState {
       useHetznerProxy: useHetznerProxy ?? this.useHetznerProxy,
       useBinaryRealtime: useBinaryRealtime ?? this.useBinaryRealtime,
       developerMode: developerMode ?? this.developerMode,
+      performanceMonitor: performanceMonitor ?? this.performanceMonitor,
       highContrast: highContrast ?? this.highContrast,
       useNativeTitleBar: useNativeTitleBar ?? this.useNativeTitleBar,
       changingTitleBar: changingTitleBar ?? this.changingTitleBar,
@@ -244,6 +248,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
   static const String _kHetzner = 'piko.settings.useHetznerProxy';
   static const String _kBinaryRt = 'piko.settings.useBinaryRealtime';
   static const String _kDevMode = 'piko.settings.developerMode';
+  static const String _kMonitor = 'piko.settings.performanceMonitor';
   static const String _kNativeTitleBar = 'piko.settings.useNativeTitleBar';
   static const String _kHighContrast = 'piko.settings.highContrast';
   static const String _kDisableAllDecorations =
@@ -335,6 +340,7 @@ class SettingsController extends Notifier<PikoSettingsState> {
         useHetznerProxy: prefs.getBool(_kHetzner) ?? state.useHetznerProxy,
         useBinaryRealtime: prefs.getBool(_kBinaryRt) ?? state.useBinaryRealtime,
         developerMode: prefs.getBool(_kDevMode) ?? state.developerMode,
+        performanceMonitor: prefs.getBool(_kMonitor) ?? state.performanceMonitor,
         highContrast: prefs.getBool(_kHighContrast) ?? state.highContrast,
         disableAllDecorations:
             prefs.getBool(_kDisableAllDecorations) ??
@@ -733,6 +739,11 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.useBinaryRealtime;
     state = state.copyWith(useBinaryRealtime: next);
     _save((p) => p.setBool(_kBinaryRt, next));
+  }
+
+  void setPerformanceMonitor(bool enabled) {
+    state = state.copyWith(performanceMonitor: enabled);
+    _save((prefs) => prefs.setBool(_kMonitor, enabled));
   }
 
   void toggleDeveloperMode() {

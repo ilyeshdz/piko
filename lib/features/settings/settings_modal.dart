@@ -2831,6 +2831,14 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
           ),
         ),
         PikoSettingTile(
+          title: 'Performance monitor',
+          description: 'Show live RAM, CPU, frame times and cache usage over the workspace. Sampling pauses when hidden.',
+          trailing: PikoSwitch(
+            value: settings.performanceMonitor,
+            onChanged: ref.read(settingsControllerProvider.notifier).setPerformanceMonitor,
+          ),
+        ),
+        PikoSettingTile(
           title: 'Developer mode',
           description: 'Show internal IDs and protocol diagnostics.',
           trailing: PikoSwitch(

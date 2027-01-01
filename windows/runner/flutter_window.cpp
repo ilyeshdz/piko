@@ -62,7 +62,20 @@ void FlutterWindow::RegisterWindowChannel() {
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto& method = call.method_name();
     HWND window = GetHandle();
-    if (method == "setNativeTitleBar") {
+    if (method == "processCpuMicros") {
+      FILETIME created{}, exited{}, kernel{}, user{};
+      if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel,
+                           &user)) {
+        result->Success();
+        return;
+      }
+      const auto ticks = [](FILETIME t) {
+        return (static_cast<uint64_t>(t.dwHighDateTime) << 32) |
+               t.dwLowDateTime;
+      };
+      result->Success(flutter::EncodableValue(
+          static_cast<int64_t>((ticks(kernel) + ticks(user)) / 10)));
+    } else if (method == "setNativeTitleBar") {
       const auto* native = std::get_if<bool>(call.arguments());
       if (!native) {
         result->Error("invalid_arguments", "Expected a titlebar preference.");

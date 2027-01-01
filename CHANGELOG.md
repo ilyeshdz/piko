@@ -8,6 +8,7 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 
 ### Added
 
+- Turn on the performance monitor in Settings → Advanced to see RAM, CPU, frame timings and cache usage while chatting. Move or collapse the panel and copy a snapshot without message content.
 - Join encrypted server voice channels with a Yapin-style call stage, sidebar connection panel, participant profiles, mute, deafen, camera, screen sharing, speaking indicators, and automatic reconnection. Voice settings include device selection, volume, microphone processing, push-to-talk, and a live local microphone test on macOS.
 - Choose a screen or application window, content optimization (`Sharp text` or `Smooth motion`), resolution (`720p`, `1080p`, `1440p`, or `Source`), and frame rate (`15`, `30`, or `60 fps`) from the screen-share picker before going live, and switch between multiple active screen shares in the call stage.
 - Configure server notifications by message level, suppress @everyone and role mentions, and mute a server for a chosen duration from its menu.
@@ -16,6 +17,7 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 
 ### Changed
 
+- Busy conversations use less work per message and keep a bounded live history. Loading older messages can now extend beyond 400 rows while the channel stays open.
 - Server member lists now apply live joins, leaves, and nickname updates, and refresh after reconnects.
 - Clicking a channel mention in a message now jumps straight to that channel.
 - Edit messages directly in their chat row, with the composer’s mention and emoji autocomplete.

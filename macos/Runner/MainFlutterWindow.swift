@@ -613,6 +613,15 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         return
       }
       switch call.method {
+      case "processCpuMicros":
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else {
+          result(nil)
+          return
+        }
+        let seconds = Int64(usage.ru_utime.tv_sec) + Int64(usage.ru_stime.tv_sec)
+        let micros = Int64(usage.ru_utime.tv_usec) + Int64(usage.ru_stime.tv_usec)
+        result(seconds * 1_000_000 + micros)
       case "startDragging":
         if let event = NSApp.currentEvent {
           self.performDrag(with: event)

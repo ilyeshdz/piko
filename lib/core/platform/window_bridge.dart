@@ -74,6 +74,9 @@ class WindowBridge {
   Future<bool> setNativeTitleBar(bool native) async =>
       await _invoke<bool>('setNativeTitleBar', native) ?? false;
 
+  /// Cumulative user + kernel time across all threads in this process.
+  Future<int?> processCpuMicros() => _invoke<int>('processCpuMicros');
+
   Future<void> startDragging() => _invoke<void>('startDragging');
 
   Future<void> zoom() => _invoke<void>('zoom');

@@ -1,6 +1,7 @@
 #include "window_chrome.h"
 
 #include <cstring>
+#include <sys/resource.h>
 
 namespace {
 
@@ -62,7 +63,14 @@ void handle_call(FlMethodChannel*, FlMethodCall* call, gpointer user_data) {
   const char* method = fl_method_call_get_name(call);
   g_autoptr(FlValue) result = nullptr;
 
-  if (std::strcmp(method, "setNativeTitleBar") == 0) {
+  if (std::strcmp(method, "processCpuMicros") == 0) {
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+      result = fl_value_new_int(
+          (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000000LL +
+          usage.ru_utime.tv_usec + usage.ru_stime.tv_usec);
+    }
+  } else if (std::strcmp(method, "setNativeTitleBar") == 0) {
     FlValue* args = fl_method_call_get_args(call);
     if (fl_value_get_type(args) != FL_VALUE_TYPE_BOOL) {
       fl_method_call_respond_error(call, "invalid_arguments",

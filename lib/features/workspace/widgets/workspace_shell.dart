@@ -16,6 +16,7 @@ import '../../../core/platform/window_bridge.dart';
 import '../../../core/realtime/realtime_models.dart';
 import '../../../ui/piko_ui.dart';
 import '../../auth/auth_controller.dart';
+import '../../performance/performance_monitor.dart';
 import '../../settings/settings_controller.dart';
 import '../../settings/settings_modal.dart';
 import '../../updates/update_widgets.dart';
@@ -1226,7 +1227,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         children: <Widget>[
           const WindowTitleBar(),
           const PikoUpdateBar(),
-          Expanded(child: body),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                body,
+                if (settings.performanceMonitor) const PerformanceMonitor(),
+              ],
+            ),
+          ),
         ],
       ),
     );
