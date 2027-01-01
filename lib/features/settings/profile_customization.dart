@@ -80,10 +80,7 @@ extension _ProfileCustomization on _SettingsModalState {
   Widget _buildProfileTab(BuildContext context, YapinProfile? profile) {
     final workspace = ref.watch(workspaceControllerProvider);
     final servers = workspace.servers;
-    final selectedServer = servers
-        .where((server) => server.id == _profileScopeServerId)
-        .firstOrNull;
-    final serverScoped = selectedServer != null;
+    final serverScoped = _profileScopeServerId != null;
     final preview =
         (profile ?? const YapinProfile(id: 'preview', username: 'user'))
             .copyWith(
@@ -213,6 +210,7 @@ extension _ProfileCustomization on _SettingsModalState {
                   ...servers.map((server) => server.id),
                 ],
                 width: constraints.maxWidth,
+                expand: true,
                 labelBuilder: (id) => id == '__global_profile__'
                     ? 'Global profile'
                     : servers
@@ -238,28 +236,15 @@ extension _ProfileCustomization on _SettingsModalState {
                   return PikoServerIcon(
                     initials: server.initials,
                     imageUrl: YapinMediaUrlBuilder.resolve(
-                      'servers',
+                      'icons',
                       server.iconPath,
                     ),
-                    size: 32,
+                    size: 24,
                     borderRadius: PikoRadii.md,
                   );
                 },
                 onChanged: (id) =>
                     _selectProfileScope(id == '__global_profile__' ? null : id),
-                searchable: servers.length > 8,
-                searchLabel: 'Search profiles',
-                searchHintText: 'Search servers...',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              serverScoped
-                  ? 'This profile is only visible in ${selectedServer.name} and overrides your global profile.'
-                  : 'Your global profile is visible everywhere unless you set a profile for a specific community.',
-              style: TextStyle(
-                color: context.pikoColors.textSecondary,
-                height: 1.45,
               ),
             ),
             const SizedBox(height: 20),

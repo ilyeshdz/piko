@@ -17,6 +17,7 @@ class PikoDropdown<T> extends StatefulWidget {
     required this.labelBuilder,
     required this.onChanged,
     this.width,
+    this.expand = false,
     this.enabled = true,
     this.leadingBuilder,
     this.searchable = false,
@@ -30,6 +31,7 @@ class PikoDropdown<T> extends StatefulWidget {
   final String Function(T value) labelBuilder;
   final ValueChanged<T>? onChanged;
   final double? width;
+  final bool expand;
   final bool enabled;
   final Widget? Function(T value)? leadingBuilder;
   final bool searchable;
@@ -189,7 +191,9 @@ class _PikoDropdownState<T> extends State<PikoDropdown<T>> {
                   ),
                 ),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisSize: widget.expand
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
                   children: <Widget>[
                     if (widget.leadingBuilder?.call(widget.value)
                         case final leading?) ...[
