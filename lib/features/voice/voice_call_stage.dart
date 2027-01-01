@@ -129,15 +129,84 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
   bool _effectiveShare(_StageParticipant participant) =>
       participant.sharing && (!participant.isSelf || _showScreenShare);
 
-  void _openMemberFromContext(
-    BuildContext anchorContext,
+  void _openMemberAtAnchor(String userId, Offset anchor) {
+    widget.onOpenMember(userId, anchor);
+  }
+
+  void _toggleFocus(String userId, {required bool isCurrentlyFocused}) {
+    setState(() {
+      if (isCurrentlyFocused && !_gridView) {
+        _focusedParticipantId = null;
+        _gridView = true;
+      } else {
+        _focusedParticipantId = userId;
+        _gridView = false;
+      }
+    });
+  }
+
+  void _focusParticipant(String userId) {
+    setState(() {
+      _focusedParticipantId = userId;
+      _gridView = false;
+    });
+  }
+
+  void _showParticipantMenu(
     _StageParticipant participant,
-  ) {
-    final box = anchorContext.findRenderObject() as RenderBox?;
-    final anchor = box != null && box.hasSize
-        ? box.localToGlobal(Offset(box.size.width, box.size.height))
-        : Offset.zero;
-    widget.onOpenMember(participant.userId, anchor);
+    Offset globalPosition, {
+    required bool isFocused,
+  }) {
+    final entries = <PikoMenuEntry>[
+      PikoMenuEntry(
+        label: isFocused && !_gridView ? 'Switch to grid view' : 'Focus on stage',
+        icon: isFocused && !_gridView
+            ? LucideIcons.layoutGrid
+            : LucideIcons.maximize2,
+        onTap: () => _toggleFocus(
+          participant.userId,
+          isCurrentlyFocused: isFocused,
+        ),
+      ),
+      PikoMenuEntry(
+        label: 'View profile',
+        icon: LucideIcons.user,
+        onTap: () => _openMemberAtAnchor(participant.userId, globalPosition),
+      ),
+      if (participant.isSelf && participant.sharing) ...<PikoMenuEntry>[
+        const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Stop sharing screen',
+          icon: LucideIcons.screenShareOff,
+          isDanger: true,
+          onTap: () => unawaited(handleVoiceScreenShareAction(context, ref)),
+        ),
+      ],
+      if (participant.isSelf && participant.camera) ...<PikoMenuEntry>[
+        if (!participant.sharing) const PikoMenuEntry.divider(),
+        PikoMenuEntry(
+          label: 'Turn off camera',
+          icon: LucideIcons.videoOff,
+          isDanger: true,
+          onTap: () => unawaited(handleVoiceCameraAction(context, ref)),
+        ),
+      ],
+      const PikoMenuEntry.divider(),
+      PikoMenuEntry(
+        label: 'Grid view',
+        icon: LucideIcons.layoutGrid,
+        checked: _gridView,
+        onTap: () => setState(() => _gridView = !_gridView),
+      ),
+    ];
+    unawaited(
+      showPikoPopoverMenu(
+        context: context,
+        position: globalPosition,
+        width: 224,
+        entries: entries,
+      ),
+    );
   }
 
   void _showMoreMenu(BuildContext anchorContext) {
@@ -147,9 +216,9 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
     unawaited(
       showPikoPopoverMenu(
         context: context,
-        position: Offset(origin.dx + box.size.width / 2 - 120, origin.dy - 8),
+        position: Offset(origin.dx + box.size.width / 2 - 134, origin.dy - 8),
         anchorBottom: true,
-        width: 240,
+        width: 268,
         entries: <PikoMenuEntry>[
           PikoMenuEntry(
             label: 'Grid view',
@@ -237,10 +306,22 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
               sharers: sharers,
               showSharePreviews: _showScreenSharePreviews,
               focusedParticipantId: _focusedParticipantId,
-              onFocusSharer: (userId) =>
-                  setState(() => _focusedParticipantId = userId),
-              onOpenMember: (participant, anchorContext) =>
-                  _openMemberFromContext(anchorContext, participant),
+              onFocusSharer: _focusParticipant,
+              onToggleFocus: _toggleFocus,
+              onFocusParticipant: _focusParticipant,
+              onOpenProfile: (participant, anchorContext) {
+                final box = anchorContext.findRenderObject() as RenderBox?;
+                final anchor = box != null && box.hasSize
+                    ? box.localToGlobal(Offset(box.size.width, box.size.height))
+                    : Offset.zero;
+                _openMemberAtAnchor(participant.userId, anchor);
+              },
+              onShowMenu: (participant, position, isFocused) =>
+                  _showParticipantMenu(
+                    participant,
+                    position,
+                    isFocused: isFocused,
+                  ),
             ),
           ),
           Positioned(
@@ -306,8 +387,23 @@ class _VoiceCallStageState extends ConsumerState<VoiceCallStage> {
                         ),
                       ),
                     ),
-                    if (call.phase == VoicePhase.connected)
+                    if (call.phase == VoicePhase.connected) ...<Widget>[
+                      PikoIconButton(
+                        icon: _gridView
+                            ? LucideIcons.panelLeft
+                            : LucideIcons.layoutGrid,
+                        tooltip: _gridView
+                            ? 'Switch to focus view'
+                            : 'Switch to grid view',
+                        size: 30,
+                        iconSize: 15,
+                        active: _gridView,
+                        onPressed: () =>
+                            setState(() => _gridView = !_gridView),
+                      ),
+                      const SizedBox(width: 8),
                       _StatusDot(label: call.canSpeak ? 'Voice' : 'Listening'),
+                    ],
                   ],
                 ),
               ),
@@ -553,7 +649,10 @@ class _StagePanel extends StatelessWidget {
     required this.showSharePreviews,
     required this.focusedParticipantId,
     required this.onFocusSharer,
-    required this.onOpenMember,
+    required this.onToggleFocus,
+    required this.onFocusParticipant,
+    required this.onOpenProfile,
+    required this.onShowMenu,
   });
 
   final VoiceCall call;
@@ -566,7 +665,12 @@ class _StagePanel extends StatelessWidget {
   final bool showSharePreviews;
   final String? focusedParticipantId;
   final ValueChanged<String> onFocusSharer;
-  final void Function(_StageParticipant, BuildContext) onOpenMember;
+  final void Function(String userId, {required bool isCurrentlyFocused})
+  onToggleFocus;
+  final ValueChanged<String> onFocusParticipant;
+  final void Function(_StageParticipant, BuildContext) onOpenProfile;
+  final void Function(_StageParticipant, Offset position, bool isFocused)
+  onShowMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -614,8 +718,7 @@ class _StagePanel extends StatelessWidget {
     }
     if (focusedParticipantId != null) {
       for (final participant in list) {
-        if (participant.userId == focusedParticipantId &&
-            effectiveShare(participant)) {
+        if (participant.userId == focusedParticipantId) {
           return participant;
         }
       }
@@ -623,12 +726,15 @@ class _StagePanel extends StatelessWidget {
     return list.firstWhere(
       (participant) =>
           effectiveShare(participant) && participant.screenShareTrack != null,
-      orElse: () => prioritizeSpeakers
-          ? list.firstWhere(
-              (participant) => participant.speaking,
-              orElse: () => list.first,
-            )
-          : list.first,
+      orElse: () => list.firstWhere(
+        (participant) => effectiveShare(participant),
+        orElse: () => prioritizeSpeakers
+            ? list.firstWhere(
+                (participant) => participant.speaking,
+                orElse: () => list.first,
+              )
+            : list.first,
+      ),
     );
   }
 
@@ -682,12 +788,17 @@ class _StagePanel extends StatelessWidget {
             itemCount: participants.length,
             itemBuilder: (context, index) {
               final participant = participants[index];
+              final isFocused = participants.length == 1;
               return _ParticipantTile(
                 participant: participant,
-                large: participants.length == 1,
+                large: isFocused,
+                focused: isFocused,
                 cameraVisible: effectiveCamera(participant),
                 shareVisible: effectiveShare(participant),
-                onOpenMember: onOpenMember,
+                onTap: () => onFocusParticipant(participant.userId),
+                onOpenProfile: (anchorCtx) =>
+                    onOpenProfile(participant, anchorCtx),
+                onShowMenu: (pos) => onShowMenu(participant, pos, isFocused),
               );
             },
           );
@@ -701,17 +812,80 @@ class _StagePanel extends StatelessWidget {
             Positioned.fill(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  others.isEmpty ? 14 : 168,
+                  others.isEmpty ? 14 : 184,
                   14,
                   14,
                   86,
                 ),
-                child: _ParticipantTile(
-                  participant: primary,
-                  large: true,
-                  cameraVisible: effectiveCamera(primary),
-                  shareVisible: effectiveShare(primary),
-                  onOpenMember: onOpenMember,
+                child: DragTarget<String>(
+                  onWillAcceptWithDetails: (details) =>
+                      details.data != primary.userId,
+                  onAcceptWithDetails: (details) =>
+                      onFocusParticipant(details.data),
+                  builder: (context, candidateData, _) {
+                    final dropping = candidateData.isNotEmpty;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        _ParticipantTile(
+                          participant: primary,
+                          large: true,
+                          focused: true,
+                          cameraVisible: effectiveCamera(primary),
+                          shareVisible: effectiveShare(primary),
+                          onTap: () => onToggleFocus(
+                            primary.userId,
+                            isCurrentlyFocused: others.isNotEmpty,
+                          ),
+                          onOpenProfile: (anchorCtx) =>
+                              onOpenProfile(primary, anchorCtx),
+                          onShowMenu: (pos) => onShowMenu(primary, pos, true),
+                        ),
+                        if (dropping)
+                          IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: colors.accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(
+                                  PikoRadii.lg,
+                                ),
+                                border: Border.all(
+                                  color: colors.accent,
+                                  width: 2,
+                                ),
+                              ),
+                              child: Center(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceElevated.withValues(
+                                      alpha: 0.92,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      PikoRadii.md,
+                                    ),
+                                    border: Border.all(color: colors.accent),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                    child: Text(
+                                      'Drop to focus',
+                                      style: TextStyle(
+                                        color: colors.textPrimary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -720,21 +894,39 @@ class _StagePanel extends StatelessWidget {
                 left: 14,
                 top: 14,
                 bottom: 86,
-                width: 144,
+                width: 158,
                 child: ListView.separated(
                   itemCount: others.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final participant = others[index];
-                    return AspectRatio(
-                      aspectRatio: 1.25,
+                    final tile = AspectRatio(
+                      aspectRatio: 1.32,
                       child: _ParticipantTile(
                         participant: participant,
                         large: false,
+                        focused: false,
                         cameraVisible: effectiveCamera(participant),
                         shareVisible: effectiveShare(participant),
-                        onOpenMember: onOpenMember,
+                        onTap: () => onFocusParticipant(participant.userId),
+                        onOpenProfile: (anchorCtx) =>
+                            onOpenProfile(participant, anchorCtx),
+                        onShowMenu: (pos) =>
+                            onShowMenu(participant, pos, false),
                       ),
+                    );
+                    return Draggable<String>(
+                      data: participant.userId,
+                      dragAnchorStrategy: pointerDragAnchorStrategy,
+                      feedback: Material(
+                        color: Colors.transparent,
+                        child: SizedBox(
+                          width: 158,
+                          child: Opacity(opacity: 0.88, child: tile),
+                        ),
+                      ),
+                      childWhenDragging: Opacity(opacity: 0.4, child: tile),
+                      child: tile,
                     );
                   },
                 ),
@@ -750,16 +942,22 @@ class _ParticipantTile extends StatefulWidget {
   const _ParticipantTile({
     required this.participant,
     required this.large,
+    required this.focused,
     required this.cameraVisible,
     required this.shareVisible,
-    required this.onOpenMember,
+    required this.onTap,
+    required this.onOpenProfile,
+    required this.onShowMenu,
   });
 
   final _StageParticipant participant;
   final bool large;
+  final bool focused;
   final bool cameraVisible;
   final bool shareVisible;
-  final void Function(_StageParticipant, BuildContext) onOpenMember;
+  final VoidCallback onTap;
+  final ValueChanged<BuildContext> onOpenProfile;
+  final ValueChanged<Offset> onShowMenu;
 
   @override
   State<_ParticipantTile> createState() => _ParticipantTileState();
@@ -813,7 +1011,9 @@ class _ParticipantTileState extends State<_ParticipantTile> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => widget.onOpenMember(participant, context),
+        onTap: widget.onTap,
+        onSecondaryTapUp: (details) =>
+            widget.onShowMenu(details.globalPosition),
         child: Semantics(
           button: true,
           label: _label,
@@ -903,7 +1103,92 @@ class _ParticipantTileState extends State<_ParticipantTile> {
                       ),
                     ),
                   ),
-                if (speaking)
+                if (hasLiveShare)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.danger,
+                        borderRadius: BorderRadius.circular(PikoRadii.xs),
+                      ),
+                      child: const Text(
+                        'LIVE',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (_hovered)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surfaceElevated.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(PikoRadii.sm),
+                        border: Border.all(color: colors.borderStrong),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Builder(
+                              builder: (profileCtx) => PikoIconButton(
+                                icon: LucideIcons.user,
+                                tooltip: 'View profile',
+                                size: 24,
+                                iconSize: 13,
+                                onPressed: () =>
+                                    widget.onOpenProfile(profileCtx),
+                              ),
+                            ),
+                            PikoIconButton(
+                              icon: widget.focused
+                                  ? LucideIcons.layoutGrid
+                                  : LucideIcons.maximize2,
+                              tooltip: widget.focused
+                                  ? 'Switch to grid view'
+                                  : 'Focus on stage',
+                              size: 24,
+                              iconSize: 13,
+                              onPressed: widget.onTap,
+                            ),
+                            Builder(
+                              builder: (menuCtx) => PikoIconButton(
+                                icon: LucideIcons.ellipsis,
+                                tooltip: 'More options',
+                                size: 24,
+                                iconSize: 13,
+                                onPressed: () {
+                                  final box =
+                                      menuCtx.findRenderObject() as RenderBox?;
+                                  if (box == null || !box.hasSize) return;
+                                  final origin = box.localToGlobal(Offset.zero);
+                                  widget.onShowMenu(
+                                    Offset(
+                                      origin.dx,
+                                      origin.dy + box.size.height + 4,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else if (speaking)
                   Positioned(
                     top: 10,
                     right: 10,

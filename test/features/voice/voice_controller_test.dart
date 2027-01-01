@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -593,7 +594,10 @@ void main() {
       expect(find.text('In voice chat'), findsOneWidget);
       expect(find.text('Lounge/Test'), findsOneWidget);
 
-      await tester.tap(find.text('Tester (tester)'));
+      await tester.tap(find.text('Tester (tester)'), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(find.text('View profile'), findsOneWidget);
+      await tester.tap(find.text('View profile'));
       await tester.pumpAndSettle();
       expect(find.byType(MemberProfilePopover), findsOneWidget);
       await tester.tapAt(const Offset(8, 8));

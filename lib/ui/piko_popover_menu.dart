@@ -281,7 +281,8 @@ class _MenuRowState extends State<_MenuRow> {
                     ],
                   ),
                 ),
-                if (entry.checked != null)
+                if (entry.checked != null) ...<Widget>[
+                  const SizedBox(width: 12),
                   Container(
                     width: 17,
                     height: 17,
@@ -303,8 +304,9 @@ class _MenuRowState extends State<_MenuRow> {
                             color: Colors.white,
                           )
                         : null,
-                  )
-                else if (entry.icon != null)
+                  ),
+                ] else if (entry.icon != null) ...<Widget>[
+                  const SizedBox(width: 12),
                   Icon(
                     entry.icon,
                     size: 16,
@@ -312,6 +314,7 @@ class _MenuRowState extends State<_MenuRow> {
                         ? colors.danger
                         : colors.textSecondary,
                   ),
+                ],
                 if (entry.hasSubmenu ||
                     (entry.submenuEntries != null &&
                         entry.submenuEntries!.isNotEmpty))
@@ -439,11 +442,22 @@ Future<void> showPikoPopoverMenu({
           final estimatedHeight = openBelow
               ? math.min(preferredHeight, belowHeight)
               : preferredHeight;
+          final useBottomAnchor = anchorBottom && !openBelow;
+          final anchorBottomOffset = (size.height - localPosition.dy)
+              .clamp(12.0, math.max(12.0, size.height - 12.0))
+              .toDouble();
+          final maxMenuHeight = useBottomAnchor
+              ? math.min(
+                  preferredHeight,
+                  math.max(0.0, size.height - anchorBottomOffset - 12.0),
+                )
+              : math.min(
+                  estimatedHeight,
+                  math.max(0.0, size.height - (openBelow ? belowTop : localPosition.dy.clamp(12.0, math.max(12.0, size.height - estimatedHeight - 12)).toDouble()) - 12.0),
+                );
           final top = openBelow
               ? belowTop
-              : (anchorBottom
-                        ? localPosition.dy - estimatedHeight
-                        : localPosition.dy)
+              : localPosition.dy
                     .clamp(
                       12.0,
                       math.max(12.0, size.height - estimatedHeight - 12),
@@ -453,15 +467,11 @@ Future<void> showPikoPopoverMenu({
             children: <Widget>[
               Positioned(
                 left: left,
-                top: top,
+                top: useBottomAnchor ? null : top,
+                bottom: useBottomAnchor ? anchorBottomOffset : null,
                 child: PikoPopoverSurface(
                   width: menuWidth,
-                  constraints: BoxConstraints(
-                    maxHeight: math.min(
-                      estimatedHeight,
-                      math.max(0.0, size.height - top - 12),
-                    ),
-                  ),
+                  constraints: BoxConstraints(maxHeight: maxMenuHeight),
                   child: SingleChildScrollView(
                     child: PikoMenuList(
                       entries: entries,
