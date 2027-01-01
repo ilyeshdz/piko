@@ -2732,6 +2732,28 @@ class _SettingsModalState extends ConsumerState<SettingsModal> {
         ),
         const SizedBox(height: 18),
         PikoSettingTile(
+          title: 'Desktop notifications',
+          description: 'Show system notifications for new messages while Piko is in the background.',
+          trailing: PikoSwitch(
+            value: settings.desktopNotifications,
+            onChanged: (value) => ref
+                .read(settingsControllerProvider.notifier)
+                .setDesktopNotifications(value),
+          ),
+        ),
+        const SizedBox(height: 8),
+        PikoSettingTile(
+          title: 'Keep running in the system tray',
+          description: 'Closing the window hides Piko so it can keep receiving messages.',
+          trailing: PikoSwitch(
+            value: settings.minimizeToTray,
+            onChanged: (value) => ref
+                .read(settingsControllerProvider.notifier)
+                .setMinimizeToTray(value),
+          ),
+        ),
+        const SizedBox(height: 18),
+        PikoSettingTile(
           title: 'Automatic updates on launch',
           description: 'Check for newer alpha builds and download them automatically whenever Piko opens.',
           trailing: PikoSwitch(

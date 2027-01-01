@@ -47,6 +47,8 @@ class PikoSettingsState {
     this.showNameTextEffects = true,
     this.reduceMotion = false,
     this.autoUpdateOnLaunch = true,
+    this.desktopNotifications = true,
+    this.minimizeToTray = true,
     this.keybindOverrides = const <String, int>{},
   });
 
@@ -86,6 +88,8 @@ class PikoSettingsState {
   final bool showNameTextEffects;
   final bool reduceMotion;
   final bool autoUpdateOnLaunch;
+  final bool desktopNotifications;
+  final bool minimizeToTray;
   final Map<String, int> keybindOverrides;
 
   PikoCosmeticsConfig get cosmeticsConfig => PikoCosmeticsConfig(
@@ -134,6 +138,8 @@ class PikoSettingsState {
     bool? showNameTextEffects,
     bool? reduceMotion,
     bool? autoUpdateOnLaunch,
+    bool? desktopNotifications,
+    bool? minimizeToTray,
     Map<String, int>? keybindOverrides,
   }) {
     return PikoSettingsState(
@@ -175,6 +181,8 @@ class PikoSettingsState {
       showNameTextEffects: showNameTextEffects ?? this.showNameTextEffects,
       reduceMotion: reduceMotion ?? this.reduceMotion,
       autoUpdateOnLaunch: autoUpdateOnLaunch ?? this.autoUpdateOnLaunch,
+      desktopNotifications: desktopNotifications ?? this.desktopNotifications,
+      minimizeToTray: minimizeToTray ?? this.minimizeToTray,
       keybindOverrides: keybindOverrides ?? this.keybindOverrides,
     );
   }
@@ -223,6 +231,8 @@ class SettingsController extends Notifier<PikoSettingsState> {
       'piko.settings.showNameTextEffects';
   static const String _kReduceMotion = 'piko.settings.reduceMotion';
   static const String _kAutoUpdateOnLaunch = 'piko.settings.autoUpdateOnLaunch';
+  static const String _kDesktopNotifications = 'piko.settings.desktopNotifications';
+  static const String _kMinimizeToTray = 'piko.settings.minimizeToTray';
   static const String _kKeybinds = 'piko.settings.keybinds';
 
   SharedPreferences? _prefs;
@@ -308,6 +318,9 @@ class SettingsController extends Notifier<PikoSettingsState> {
         reduceMotion: prefs.getBool(_kReduceMotion) ?? state.reduceMotion,
         autoUpdateOnLaunch:
             prefs.getBool(_kAutoUpdateOnLaunch) ?? state.autoUpdateOnLaunch,
+        desktopNotifications:
+            prefs.getBool(_kDesktopNotifications) ?? state.desktopNotifications,
+        minimizeToTray: prefs.getBool(_kMinimizeToTray) ?? state.minimizeToTray,
         keybindOverrides: _readKeybindOverrides(prefs.getString(_kKeybinds)),
       );
     } on Object {
@@ -698,6 +711,16 @@ class SettingsController extends Notifier<PikoSettingsState> {
     final next = !state.autoUpdateOnLaunch;
     state = state.copyWith(autoUpdateOnLaunch: next);
     _save((p) => p.setBool(_kAutoUpdateOnLaunch, next));
+  }
+
+  void setDesktopNotifications(bool value) {
+    state = state.copyWith(desktopNotifications: value);
+    _save((prefs) => prefs.setBool(_kDesktopNotifications, value));
+  }
+
+  void setMinimizeToTray(bool value) {
+    state = state.copyWith(minimizeToTray: value);
+    _save((prefs) => prefs.setBool(_kMinimizeToTray, value));
   }
 
   Map<String, int> _readKeybindOverrides(String? encoded) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import '../core/keyboard/keybind_registry.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/auth/auth_controller.dart';
+import '../core/platform/desktop_tray.dart';
 import '../features/auth/login_screen.dart';
 import '../features/settings/settings_controller.dart';
 import '../features/startup/alpha_notice_gate.dart';
@@ -28,6 +31,9 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    unawaited(DesktopTrayRuntime.instance.initialize(
+      keepInTray: () => ref.read(settingsControllerProvider).minimizeToTray,
+    ));
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_handleZoomKey);
   }

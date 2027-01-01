@@ -1,8 +1,13 @@
+// Current plugins retain the single-window adapter used by Piko's native
+// desktop shell while the nativeapi migration settles.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:window_manager/window_manager.dart' show windowManager;
 import 'package:uuid/uuid.dart';
 
 import '../../core/cache/piko_cache_store.dart';
@@ -21,6 +26,7 @@ import '../../core/models/server_onboarding.dart';
 import '../../core/models/server_template.dart';
 import '../../core/network/yapin_http_client.dart';
 import '../../core/platform/native_media_bridge.dart';
+import '../../core/platform/desktop_notifications.dart';
 import '../../core/realtime/realtime_models.dart';
 import '../../core/realtime/yapin_realtime_client.dart';
 import '../../core/repositories/workspace_repository.dart';
@@ -5041,6 +5047,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
 
     if (event.operation == 'INSERT' && msg.authorId != state.currentUserId) {
+      final settings = ref.read(settingsControllerProvider);
+      if (settings.desktopNotifications &&
+          msg.channelId != state.activeChannelId) {
+        unawaited(_notifyForMessage(msg));
+      }
       _clearTyping(msg.channelId, msg.authorId);
       if (msg.channelId == state.activeChannelId) {
         unawaited(_repo?.markRead(msg.channelId).catchError((_) {}));
@@ -5050,6 +5061,27 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         state = state.copyWith(unreadByChannel: unread);
       }
     }
+  }
+
+  Future<void> _notifyForMessage(YapinMessage message) async {
+    try {
+      if (await windowManager.isFocused()) return;
+    } on Object {
+      // Missing desktop window support is expected in widget tests.
+    }
+    if (!ref.mounted || !ref.read(settingsControllerProvider).desktopNotifications) {
+      return;
+    }
+    final channel = state.channels.where((item) => item.id == message.channelId).firstOrNull;
+    final profile = state.profiles[message.authorId];
+    final author = profile?.displayName ?? profile?.username ?? 'New message';
+    final location = channel?.name ?? 'Direct message';
+    final body = message.content.trim().isEmpty ? 'Sent an attachment' : message.content.trim();
+    await DesktopNotifications.instance.showMessage(
+      id: message.id.hashCode & 0x7fffffff,
+      title: '$author · $location',
+      body: body.length > 180 ? '${body.substring(0, 177)}…' : body,
+    );
   }
 
   void _handleReactionEvent(RtReactionEvent event) {

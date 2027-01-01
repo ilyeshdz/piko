@@ -206,7 +206,15 @@ void main() {
         container.read(settingsControllerProvider).autoUpdateOnLaunch,
         isTrue,
       );
-      await tester.tap(find.byType(PikoSwitch));
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(
+            PikoSettingTile,
+            'Automatic updates on launch',
+          ),
+          matching: find.byType(PikoSwitch),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(
         container.read(settingsControllerProvider).autoUpdateOnLaunch,
