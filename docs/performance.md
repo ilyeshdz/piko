@@ -344,6 +344,96 @@ The `yapin.gg` preview ran inside T3 Code's embedded Electron host (`dpr=1`, CSS
 
 ---
 
+## Phase 4: Deep memory profiling, leak fixes, plateau & 15-minute soak
+
+Building on Phase 3 (`4c0c85f`), Phase 4 profiled the live signed-in `Malloc Small` footprint (`114.2 MiB` dirty), audited macOS engine memory-pressure hooks, added adaptive RAM budgets and lifecycle trimming, fixed real image-handle/disposal leaks, isolated `PerformanceMonitor` updates, and validated stability across a **3-loop repeated 50-server tour** (`150` server visits / `288` channels) and a **15-minute continuous recovery soak** (`849` live samples across `893.6 s`).
+
+### Native allocator call-site attribution (`MallocStackLogging=lite`)
+
+`heap -s` on the `MallocStackLogging=lite`-instrumented release tour (`/tmp/piko_phase4_profile.json`, `200,923` live nodes / `72.15 MB` at recovery under profiling overhead) derived **1,290** non-object C++/Skia/CoreGraphics/ColorSync/Metal call sites:
+
+| Call site / subsystem | Live bytes | Nodes | Owner / control |
+| --- | ---: | ---: | --- |
+| `sk_malloc_flags` (malloc + calloc) | **10.93 MB** | 7,468 + 12 | Skia CPU buffers inside `FlutterMacOS` |
+| `CGGlyphBuilderLockBitmaps` + `CGGlyphBitmapCreate` + `SkTypeface_Mac::onCreateScalerContext` | **10.42 MB** | 1,760 + 13,332 + 545 | CoreGraphics + Skia glyph/scaler cache |
+| `CMMParaCurveTag::MakeInvertedTRC` + `MakeTRC` | **8.41 MB** | 48 + 12 | macOS ColorSync ICC LUTs (fixed at startup) |
+| `MTLCompilerFSCache` + `MTLResourceList` + `AGX::G14::VertexProgramVariant` | **4.54 MB** *(~5–6 MB total incl. smaller variants)* | 512 + 32 + 259 | Apple Metal compiled shaders & resource pools |
+| `SSLFilter::InitializeBuffers` + `OPENSSL_malloc` *(at `initial_idle` before Pass A)* | **4.04 MB** | 184 + 10,047 | Dart BoringSSL/TLS sockets — now capped via `PikoHttpOverrides` |
+| `Foundation` `__DataStorage._bytes` | **1.89 MB** | 613 | Cached HTTP/image/IO data buffers |
+| `CG::Path::reserve_space` | **1.86 MB** | 1,071 | CoreGraphics path geometry |
+| `libsystem_malloc` small-magazine retention *(Pass C recovery `vmmap` vs `heap -s`)* | **~34.4 MiB** frag + **15.7 MiB** empty | — | `98.1 MiB` dirty `Malloc Small` vs `63.7 MiB` live (`200,084` nodes); empty small pages shrank to `1.31 MiB` and `Malloc Large (empty)` dropped to `0` after extended idle |
+
+### macOS `FlutterEngine` memory-pressure hook finding
+
+Inspecting `FlutterMacOS` (`3.50.1`) via `otool -ov` confirmed that while the engine compiles in `FlutterEngineNotifyLowMemoryWarning`, `Shell::NotifyLowMemoryWarning`, `Dart_NotifyLowMemory`, and `StrikeCache::internalPurge`, **macOS `FlutterEngine` exposes no public ObjC/Swift selector or `DispatchSource` memory-pressure listener** (unlike iOS's `UIApplicationDidReceiveMemoryWarningNotification`). Private ivars/embedder structs were intentionally avoided so builds stay ABI-safe across Flutter upgrades.
+
+### Phase 4 progression (`1280×800`, frontmost 50-server signed-in tour)
+
+| Metric | Phase 3 Baseline (`00addbf`) | Phase 3 Optimized (`4c0c85f`) | Phase 4 Pass A (`ced5602`) | **Phase 4 Pass C (`8a3f46d`)** | `yapin.gg` renderer only (`PID 2230`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial idle footprint (median) | 117.1 MiB | 119.4 MiB | 120.7 MiB | **114.4 MiB** *(settled `107.4`; `96.9` occluded)* | 181.9 MiB |
+| Initial idle RSS (median) | 177.8 MiB | 182.7 MiB | 179.0 MiB | **173.1 MiB** | 293.0 MiB |
+| Tour peak footprint (`vmmap` peak) | 317.4 MiB (`391.3`) | 266.7 MiB (`294.2`) | 253.5 MiB (`267.7`) | **239.4 MiB** (`279.9`) | 846.9 MiB (`850.5`) |
+| Tour median footprint | 264.4 MiB | 203.9 MiB | 200.4 MiB | **198.0 MiB** | 702.9 MiB |
+| Tour peak RSS | 345.1 MiB | 350.2 MiB | 347.0 MiB | **328.1 MiB** | 1,082.0 MiB |
+| Post-tour recovery (+20 s, median) | 264.9 MiB | 208.4 MiB | 191.0 MiB | **195.4 MiB** *(`-68.6%` vs `yapin.gg`)* | 623.2 MiB |
+| Post-tour idle CPU (1 core) | 0.21% *(occluded)* | 1.17% *(monitor on)* | 1.33% *(monitor on)* | **0.25%** *(last 8 s `0.00%`, `+0.00 MiB/s`; `-98.8%` vs `yapin.gg`)* | 21.00% |
+| `imageCacheLive` @ recovery | — | — | 10 | **0** | — |
+| `svgCacheEntries` @ peak / recovery | — | 152 *(prior)* | 13 / 16 | **15 / 18** | — |
+| `heap -s` live malloc @ recovery | — | `62.7 MiB` (`192,863` nodes) | `58.9 MiB` (`182,246` nodes) | `63.7 MiB` (`200,084` nodes) | — |
+
+**Transparency note on `performanceMonitor`:** `~/Library/Preferences/dev.piko.app.plist` had `flutter.piko.settings.performanceMonitor = True` left enabled during the Phase 3 optimized and Phase 4 Pass A/B tours. Native `sample` tracing showed `io.flutter.io` was completely idle (0% CPU) while the 1-second debug HUD rebuilt 34 `Text` paragraphs on the main thread every second. Pass C both isolated those 1-second ticks into a `RepaintBoundary` leaf widget and added `performanceMonitorSuppressedProvider` so automated tours suppress the overlay in memory without touching user preferences.
+
+### 3-loop repeated tour plateau (`150` server visits / `288` channels)
+
+Built with `PIKO_TOUR_LOOPS=3` and `PIKO_TOUR_CHECKPOINTS=20,60,300,900` (`1280×800`, monitor suppressed):
+
+| Loop | Window state | Duration | CPU (1 core) | Median footprint | Peak footprint | End footprint | End RSS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Loop 1 (servers 1–50) | Frontmost active | 148.2 s | 27.44% | **194.7 MiB** | 250.9 MiB | 202.7 MiB | 319.7 MiB |
+| Loop 2 (servers 51–100) | Frontmost active | 144.3 s | 27.63% | **195.4 MiB** *(+0.7 MiB)* | **241.6 MiB** *(-9.2 MiB)* | **194.1 MiB** *(-8.5 MiB)* | **318.7 MiB** |
+| Loop 3 (servers 101–150) | Occluded mid-loop (`~372 s`) | 240.1 s | 7.40% | 173.3 MiB | 231.2 MiB | 177.6 MiB | 334.6 MiB |
+
+Loop 1 → Loop 2 (both fully active and frontmost) proves a flat plateau across doubled navigation volume. During Loop 3, macOS window occlusion around `~372 s` engaged `trimBackgroundCaches()`, lowering Skia and image caches further. At loop 3 end, all workspace caches remained strictly capped: `cachedChannels: 6`, `cachedMessages: 21`, `cachedMemberLists: 3`, `cachedMemberRolesServers: 1`, `cachedCommandsServers: 3`, `inviteCardsByCode: 16`, `profiles: 912`, `emojisById: 1,040`.
+
+### Timed recovery curve (`20 s`, `1 min`, `5 min`, `15 min`)
+
+Sampled continuously for `893.6 s` (`849` valid 1-second samples; note that the window stayed occluded/backgrounded from `~372 s` onward, so `imageCache=0`, `svgCache=0–2`, and `IOSurface=4 MiB`):
+
+| Checkpoint | Dart footprint | RSS | Dart CPU (1 core) | Recent 10 s OS CPU | Frames | `Malloc Small` dirty / empty | `Untagged` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **20 s** | **181.13 MiB** | 338.05 MiB | 0.36% | 0.48% | 0 *(6 WS updates)* | — / `1.31 MiB` | `60.6 MiB` |
+| **1 min (60 s)** | **176.38 MiB** | 333.30 MiB | 0.34% | 0.11% | 0 *(7 WS updates)* | `91.5` / `1.31 MiB` | `55.8 MiB` |
+| **5 min (300 s)** | **178.42 MiB** | 335.34 MiB | 0.14% | 0.00% | 0 *(9 WS updates)* | `87.7` / `5.16 MiB` | `57.9 MiB` |
+| **15 min (900 s)** | **184.97 MiB** | 258.67 MiB *(OS compressed)* | 0.15% | — *(exit race)* | 4 *(22 WS updates)* | `Malloc Large (empty)` absent (`0`) | — |
+
+Across the full `893.6 s` live OS window before exit, `fp_min = 168.92 MiB`, `fp_median = 178.38 MiB`, `fp_max = 191.92 MiB`, and average OS CPU was **`0.144%`** of one core (`100.13 s → 101.42 s` CPU time) — zero unbounded drift over 15 minutes of live WebSocket activity. The final `900 s` external `proc_pid_rusage` poll overlapped `exit(0)`, so the table reports the pre-exit Dart snapshot alongside the `893.6 s` live OS summary.
+
+### Quantitative evaluation against Phase 4 targets
+
+| Metric | Phase 4 target | Measured (`1280×800`, Pass C) | Status / technical limit |
+| --- | ---: | ---: | --- |
+| Signed-in idle | 80–100 MiB | `114.4 MiB` frontmost med (`107.4` settled; **`96.9 MiB`** occluded 1-surface) | Close on active frontmost; **met when occluded** |
+| Tour peak (50 servers) | 150–180 MiB | `239.4 MiB` (`vmmap` peak `279.9 MiB`, `-31.6%` Pass A / `-24.6%` Pass C vs baseline `317.4`) | Constrained by macOS Flutter floor + peak decode burst |
+| Post-tour recovery | 110–130 MiB | `195.4 MiB` frontmost (+20 s); `176.4–185.0 MiB` backgrounded 1–15 min | Constrained by non-purgeable native caches below |
+| Post-tour idle CPU | **< 0.3%** | **`0.25%`** frontmost (`0.00%` final 8 s); **`0.144%`** 15-min soak | **Met** |
+
+**Why signed-in recovery plateaus around ~175–195 MiB on macOS without engine forks:** even with empty Flutter image/SVG caches (`0 MiB` live), a signed-in macOS Flutter process carries a largely fixed native stack totaling ~140–170 MiB of dirty/resident footprint after visiting 50 servers: Dart AOT/runtime + workspace state (`~34–44 MiB` `Untagged` on single tour, `~56–61 MiB` after 3 loops), Metal textures & buffers (`~22–29 MiB` `owned unmapped (graphics)`), display surface (`4–8 MiB` `IOSurface`), Skia CPU buffers (`10.9 MB`), CoreGraphics + Skia glyph/scaler cache (`10.4 MB` — not purgeable publicly on macOS), ColorSync ICC LUTs (`8.4 MB`), Metal compiler/pipeline cache (`~5–6 MB`), and `libsystem_malloc` small-magazine retention/fragmentation (`~30–35 MB` beyond live nodes). Reaching `110–130 MiB` post-tour recovery would require an upstream/forked Flutter macOS engine exposing `NotifyLowMemoryWarning` / `SkStrikeCache::PurgeAll` plus a tighter native allocator configuration (and possibly moving large profile/emoji maps to a disk-backed store like SQLite).
+
+### Phase 4 commit index
+
+- `d1eb67c` — `docs(readme): highlight lightweight architecture and macOS benchmarks`
+- `a0061f5` — `perf(network): cap HTTP connections per host and idle TLS timeout`
+- `7b9dee6` — `perf(memory): add adaptive RAM budgets and OS memory-pressure relief`
+- `ae7e794` — `perf(cache): release disk cache mirrors and trim inactive workspace state`
+- `641e8e0` — `perf(ui): pause small animated emojis at rest and quantize styled font sizes`
+- `ced5602` — `test(benchmark): add malloc profiling, multi-loop, and idle diagnostics`
+- `283069b` — `perf(media): fix fallback image handle leak and pause animated fallbacks`
+- `8a3f46d` — `perf(ui): eliminate still-image disposal leak, pause webp nameplates, and isolate perf monitor`
+- `85d14d1` — `test(benchmark): summarize multi-loop plateau and timed recovery checkpoints`
+
+---
+
 ## Reproduction commands
 
 ```bash
@@ -363,10 +453,26 @@ python3 tool/benchmark/macos_bench.py stress --app /path/to/stress.app
 python3 tool/benchmark/macos_bench.py soak --app /path/to/soak.app
 python3 tool/benchmark/macos_bench.py sample --pid <PID> --seconds 30
 
-# 4. Inspect memory regions and Retina surfaces of a live release build
+# 4. Real-account read-only 50-server tour (single run, malloc profile, or 3-loop 15-min soak)
+flutter build macos --release -t test/benchmark/real_tour.dart \
+  --dart-define=PIKO_TOUR_MANIFEST=/tmp/piko_tour_manifest.json
+python3 tool/benchmark/real_tour_bench.py piko \
+  --app build/macos/Build/Products/Release/Piko.app \
+  --width 1280 --height 800 --timeout 380 --capture-heap \
+  --out /tmp/piko_tour.json
+
+flutter build macos --release -t test/benchmark/real_tour.dart \
+  --dart-define=PIKO_TOUR_LOOPS=3 --dart-define=PIKO_TOUR_CHECKPOINTS=20,60,300,900 \
+  --dart-define=PIKO_TOUR_MANIFEST=/tmp/piko_soak_manifest.json
+python3 tool/benchmark/real_tour_bench.py piko \
+  --app build/macos/Build/Products/Release/Piko.app \
+  --width 1280 --height 800 --timeout 1800 \
+  --out /tmp/piko_soak.json
+
+# 5. Inspect memory regions and Retina surfaces of a live release build
 vmmap -summary <PID>
 vmmap <PID> | grep 'SurfaceID:.*FlutterMacOS'
 
-# 5. Rebuild production client before packaging or regular use
+# 6. Rebuild production client before packaging or regular use
 flutter build macos --release -t lib/main.dart
 ```

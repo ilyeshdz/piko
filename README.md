@@ -51,12 +51,12 @@ Results from a read-only signed-in **50-server tour** on a MacBook Air M2 at `12
 
 | Metric | Piko | Yapin Web |
 |---|---:|---:|
-| Initial idle memory | 119 MiB | 182 MiB |
-| Peak memory | 267 MiB | 847 MiB |
-| Post-navigation memory | 208 MiB | 623 MiB |
-| Post-navigation CPU | 1.17% | 21% |
+| Initial idle memory | 114 MiB | 182 MiB |
+| Peak memory | 239 MiB | 847 MiB |
+| Post-navigation memory | 195 MiB | 623 MiB |
+| Post-navigation CPU | 0.25% | 21% |
 
-After extensive navigation, Piko used approximately **67% less memory** and **94% less CPU** than the measured Yapin Web renderer.
+After extensive navigation, Piko used approximately **69% less memory** and **99% less CPU** than the measured Yapin Web renderer.
 
 Notes on these measurements:
 

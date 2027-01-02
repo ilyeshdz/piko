@@ -20,6 +20,8 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 - Animated avatars, decorations, names, server icons and sidebar banners now play on hover. Turn on continuous playback in Settings → Appearance → Autoplay decorative animations.
 - Reduced memory usage, peak RAM, and idle CPU on desktop by switching macOS to the Skia Metal backend, capping Skia's GPU resource cache, releasing offscreen image and SVG caches when hidden or switching servers, pausing text cursor animations while unfocused, evicting stale server caches, and isolating workspace pane rebuilds during live activity.
 - Inline image, banner, forum, profile, and staged attachment previews now decode smaller display-sized bitmaps, load verified first-party CDN thumbnails with automatic fallback to originals, and evict full-resolution lightbox images when closed.
+- Piko now adapts image, SVG, Skia, and workspace cache budgets to system RAM (`<= 4 GiB`, `<= 8 GiB`, and standard tiers), responds to macOS OS memory-pressure warnings, releases idle disk-cache mirrors and stale workspace state automatically, and caps HTTP connections and idle TLS keep-alive sockets.
+- Small animated emojis and animated WebP nameplates now pause at rest and play on hover when decorative autoplay is off, styled display-name font sizes are quantized to cut font scaler overhead, and the performance monitor isolates its 1-second metric refreshes inside its own repaint boundary.
 - Piko now keeps live message histories bounded in busy conversations. Loading older messages can now extend beyond 400 rows while the channel stays open.
 - Server member lists now apply live joins, leaves, and nickname updates, and refresh after reconnects.
 - Clicking a channel mention in a message now jumps straight to that channel.
@@ -28,6 +30,7 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 
 ### Fixed
 
+- Fixed image handle leaks, unpaused animated fallbacks when a `.still.webp` preview is missing, and cancelled single-frame still decodes throwing after rapid channel switches.
 - Fixed a multi-gigabyte memory spike when opening the macOS screen-share picker by listing screens and windows natively with bounded thumbnails, guarding WebRTC thumbnail resizing against extreme window aspect ratios, and stopping background 3-second source polling.
 
 ## [0.1.0-alpha.9] - 2026-12-31
