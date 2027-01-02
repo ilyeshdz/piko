@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:piko/core/network/yapin_media_url.dart';
+import 'package:piko/core/platform/memory_budget.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -1226,14 +1227,13 @@ void main() {
     expect(find.byType(SvgPicture), findsOneWidget);
     final images = tester.widgetList<Image>(find.byType(Image)).toList();
     expect(images, hasLength(2));
-    for (final img in images) {
-      expect(img.image, isA<ResizeImage>());
-      final resized = img.image as ResizeImage;
-      expect(resized.policy, ResizeImagePolicy.fit);
-      expect(resized.allowUpscaling, isFalse);
-      expect(resized.width, 64);
-      expect(resized.height, 64);
-    }
+    final pngResized = images.first.image as ResizeImage;
+    expect(pngResized.policy, ResizeImagePolicy.fit);
+    expect(pngResized.allowUpscaling, isFalse);
+    expect(pngResized.width, 64);
+    expect(pngResized.height, 64);
+    // Small GIF emojis pause onto a single-frame still at rest by default.
+    expect(images.last.image, isA<PikoStillImage>());
   });
 
   test(
@@ -1252,12 +1252,18 @@ void main() {
       expect(PikoImageCache.quantize(520), 768);
       expect(PikoImageCache.quantize(2000, max: 1024), 1024);
 
-      expect(PikoImageCache.defaultMaxEntries, 64);
-      expect(PikoImageCache.defaultMaxBytes, 10 << 20);
-      expect(PikoImageCache.activeSkiaResourceCacheBytes, 16 << 20);
-      expect(PikoImageCache.backgroundSkiaResourceCacheBytes, 4 << 20);
+      expect(PikoImageCache.defaultMaxEntries, 56);
+      expect(PikoImageCache.defaultMaxBytes, 8 << 20);
+      expect(PikoImageCache.activeSkiaResourceCacheBytes, 12 << 20);
+      expect(PikoImageCache.backgroundSkiaResourceCacheBytes, 3 << 20);
 
-      PikoImageCache.configureCaches();
+      PikoImageCache.configureCaches(budget: PikoMemoryBudget.low);
+      expect(PaintingBinding.instance.imageCache.maximumSize, 32);
+      expect(PaintingBinding.instance.imageCache.maximumSizeBytes, 5 << 20);
+      expect(svg.cache.maximumSize, 48);
+      expect(svg.cache.maximumByteSize, 2 << 20);
+
+      PikoImageCache.configureCaches(budget: PikoMemoryBudget.standard);
       expect(
         PaintingBinding.instance.imageCache.maximumSize,
         PikoImageCache.defaultMaxEntries,
@@ -1268,11 +1274,14 @@ void main() {
       );
       expect(svg.cache.maximumSize, PikoImageCache.defaultSvgMaxEntries);
       expect(svg.cache.maximumByteSize, PikoImageCache.defaultSvgMaxBytes);
-      expect(PikoImageCache.defaultSvgMaxEntries, 256);
-      expect(PikoImageCache.defaultSvgMaxBytes, 8 << 20);
+      expect(PikoImageCache.defaultSvgMaxEntries, 80);
+      expect(PikoImageCache.defaultSvgMaxBytes, 3 << 20);
 
       PikoImageCache.setSkiaResourceCacheLimit(8 << 20);
       PikoImageCache.restoreForegroundCaches();
+      PikoImageCache.trimTransientCaches(clearSvg: true, aggressive: true);
+      expect(PaintingBinding.instance.imageCache.currentSize, 0);
+      expect(svg.cache.count, 0);
 
       PikoImageCache.trimBackgroundCaches();
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
@@ -1281,6 +1290,46 @@ void main() {
       PikoImageCache.clearAll(includeLive: true);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
       expect(svg.cache.count, 0);
+    },
+  );
+
+  testWidgets(
+    'PikoMediaImage pauses small animated emoji GIFs at rest and respects autoplay',
+    (tester) async {
+      const gifUrl = 'https://files.yapper.website/emojis/e1/wave.gif';
+      await tester.pumpWidget(
+        _wrap(
+          const PikoCosmeticsScope(
+            config: PikoCosmeticsConfig(autoplayDecorations: false),
+            child: PikoMediaImage(
+              url: gifUrl,
+              width: 24,
+              height: 24,
+              cacheWidth: 64,
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(PikoDecorativeMotion), findsOneWidget);
+      final pausedImg = tester.widget<Image>(find.byType(Image));
+      expect(pausedImg.image, isA<PikoStillImage>());
+
+      await tester.pumpWidget(
+        _wrap(
+          const PikoCosmeticsScope(
+            config: PikoCosmeticsConfig(autoplayDecorations: true),
+            child: PikoMediaImage(
+              url: gifUrl,
+              width: 24,
+              height: 24,
+              cacheWidth: 64,
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(PikoDecorativeMotion), findsNothing);
+      final playingImg = tester.widget<Image>(find.byType(Image));
+      expect(playingImg.image, isA<ResizeImage>());
     },
   );
 

@@ -776,10 +776,15 @@ class _PikoStyledNameState extends State<PikoStyledName> {
         break;
     }
 
+    // Quantize font size to reduce duplicate CoreGraphics/Skia scaler contexts.
+    final quantizedFontSize = widget.fontSize >= 12
+        ? widget.fontSize.roundToDouble()
+        : (widget.fontSize * 2).round() / 2;
+
     return TextStyle(
       fontFamily: family,
       fontFamilyFallback: fallback,
-      fontSize: widget.fontSize,
+      fontSize: quantizedFontSize,
       fontWeight: resolvedWeight,
       letterSpacing: resolvedSpacing,
       color: _withOpacity(widget.fallbackColor ?? colors.textPrimary),
