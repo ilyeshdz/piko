@@ -43,6 +43,28 @@
 > [!WARNING]
 > **Early alpha.** Piko is still very early in development and is not yet ready as a polished daily driver. Expect bugs, missing features, and rough edges, the project is actively worked on every day to improve and become the best experience possible.
 
+## Performance
+
+Piko is built as a standalone native desktop app rather than a browser tab or web wrapper, so it keeps memory and CPU usage low during long sessions and large server navigation.
+
+Results from a read-only signed-in **50-server tour** on a MacBook Air M2 at `1280×800` (see [docs/performance.md](docs/performance.md) for methodology and full details):
+
+| Metric | Piko | Yapin Web |
+|---|---:|---:|
+| Initial idle memory | 119 MiB | 182 MiB |
+| Peak memory | 267 MiB | 847 MiB |
+| Post-navigation memory | 208 MiB | 623 MiB |
+| Post-navigation CPU | 1.17% | 21% |
+
+After extensive navigation, Piko used approximately **67% less memory** and **94% less CPU** than the measured Yapin Web renderer.
+
+Notes on these measurements:
+
+- These benchmarks were conducted exclusively on macOS.
+- Windows and Linux performance has not yet been benchmarked.
+- Yapin Web measurements include only the browser renderer process, excluding shared browser processes.
+- Results may vary depending on hardware, account size, and workload.
+
 ## Download & automatic updates
 
 Grab the latest alpha build for **macOS**, **Windows**, or **Linux** from [GitHub Releases](https://github.com/ilyeshdz/piko/releases). See the [changelog](CHANGELOG.md) for what changed in each build.
