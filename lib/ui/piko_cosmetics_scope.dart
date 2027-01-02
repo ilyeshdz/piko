@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../core/network/yapin_media_url.dart';
 import 'piko_image_cache.dart';
 
 /// Controls visibility of decorative profile/member features and motion.
@@ -136,12 +135,11 @@ class PikoDecorativeImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paused = !TickerMode.valuesOf(context).enabled;
-    final still = !paused ? null : YapinMediaUrlBuilder.decorativeStill(url);
-    Widget image(String source, Widget error) => Image(
+    return Image(
       key: ValueKey(url),
       gaplessPlayback: true,
       image: PikoImageCache.decorativeProvider(
-        source,
+        url,
         paused: paused,
         maxWidth: decodePx,
         maxHeight: decodePx,
@@ -151,9 +149,7 @@ class PikoDecorativeImage extends StatelessWidget {
       fit: BoxFit.cover,
       opacity: opacity,
       filterQuality: FilterQuality.low,
-      errorBuilder: (_, _, _) => error,
+      errorBuilder: (_, _, _) => fallback,
     );
-    final original = image(url, fallback);
-    return still == null ? original : image(still, original);
   }
 }

@@ -223,17 +223,25 @@ abstract final class PikoImageCache {
     required int maxHeight,
   }) {
     if (paused) {
+      final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+      final mayBeAnimated =
+          path.endsWith('.gif') ||
+          (path.endsWith('.webp') && !path.endsWith('.still.webp'));
       final still = YapinMediaUrlBuilder.decorativeStill(url);
       if (still != null && !isKnownFailedVariant(still)) {
         return boundedProvider(
-          PikoFallbackNetworkImage(primaryUrl: still, fallbackUrl: url),
+          PikoFallbackNetworkImage(
+            primaryUrl: still,
+            fallbackUrl: url,
+            fallbackSingleFrame: mayBeAnimated,
+            fallbackWidth: maxWidth,
+            fallbackHeight: maxHeight,
+          ),
           maxWidth: maxWidth,
           maxHeight: maxHeight,
         );
       }
-      final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
-      if (path.endsWith('.gif') ||
-          (path.endsWith('.webp') && !path.endsWith('.still.webp'))) {
+      if (mayBeAnimated) {
         return PikoStillImage(
           NetworkImage(url),
           width: maxWidth,
@@ -298,10 +306,20 @@ class PikoFallbackNetworkImage extends ImageProvider<PikoFallbackNetworkImage> {
   const PikoFallbackNetworkImage({
     required this.primaryUrl,
     required this.fallbackUrl,
+    this.fallbackSingleFrame = false,
+    this.fallbackWidth,
+    this.fallbackHeight,
+    @visibleForTesting this.primaryProviderOverride,
+    @visibleForTesting this.fallbackProviderOverride,
   });
 
   final String primaryUrl;
   final String fallbackUrl;
+  final bool fallbackSingleFrame;
+  final int? fallbackWidth;
+  final int? fallbackHeight;
+  final ImageProvider<Object>? primaryProviderOverride;
+  final ImageProvider<Object>? fallbackProviderOverride;
 
   @override
   Future<PikoFallbackNetworkImage> obtainKey(
@@ -317,43 +335,145 @@ class PikoFallbackNetworkImage extends ImageProvider<PikoFallbackNetworkImage> {
     return _FallbackImageStreamCompleter(
       primaryUrl: primaryUrl,
       fallbackUrl: fallbackUrl,
+      fallbackSingleFrame: fallbackSingleFrame,
+      fallbackWidth: fallbackWidth,
+      fallbackHeight: fallbackHeight,
+      primaryProviderOverride: primaryProviderOverride,
+      fallbackProviderOverride: fallbackProviderOverride,
       startWithFallback: startWithFallback,
       decode: decode,
+      loadProviderStream: _loadProviderStream,
     );
   }
+
+  static ImageStreamCompleter _loadProviderStream(
+    ImageProvider<Object> provider,
+    Object key,
+    ImageDecoderCallback decode,
+  ) => provider.loadImage(key, decode);
 
   @override
   bool operator ==(Object other) =>
       other is PikoFallbackNetworkImage &&
       other.primaryUrl == primaryUrl &&
-      other.fallbackUrl == fallbackUrl;
+      other.fallbackUrl == fallbackUrl &&
+      other.fallbackSingleFrame == fallbackSingleFrame &&
+      other.fallbackWidth == fallbackWidth &&
+      other.fallbackHeight == fallbackHeight &&
+      other.primaryProviderOverride == primaryProviderOverride &&
+      other.fallbackProviderOverride == fallbackProviderOverride;
 
   @override
-  int get hashCode => Object.hash(primaryUrl, fallbackUrl);
+  int get hashCode => Object.hash(
+    primaryUrl,
+    fallbackUrl,
+    fallbackSingleFrame,
+    fallbackWidth,
+    fallbackHeight,
+    primaryProviderOverride,
+    fallbackProviderOverride,
+  );
 }
 
 class _FallbackImageStreamCompleter extends ImageStreamCompleter {
   _FallbackImageStreamCompleter({
     required this.primaryUrl,
     required this.fallbackUrl,
+    required this.fallbackSingleFrame,
+    required this.fallbackWidth,
+    required this.fallbackHeight,
+    required this.primaryProviderOverride,
+    required this.fallbackProviderOverride,
     required bool startWithFallback,
     required this.decode,
+    required this.loadProviderStream,
   }) {
     addOnLastListenerRemovedCallback(_detach);
-    _attach(startWithFallback ? fallbackUrl : primaryUrl, isFallback: startWithFallback);
+    _attach(
+      startWithFallback ? fallbackUrl : primaryUrl,
+      isFallback: startWithFallback,
+    );
   }
 
   final String primaryUrl;
   final String fallbackUrl;
+  final bool fallbackSingleFrame;
+  final int? fallbackWidth;
+  final int? fallbackHeight;
+  final ImageProvider<Object>? primaryProviderOverride;
+  final ImageProvider<Object>? fallbackProviderOverride;
   final ImageDecoderCallback decode;
+  final ImageStreamCompleter Function(
+    ImageProvider<Object> provider,
+    Object key,
+    ImageDecoderCallback decode,
+  )
+  loadProviderStream;
 
   ImageStreamCompleter? _activeStream;
   ImageStreamListener? _activeListener;
+  ImageStreamCompleterHandle? _innerKeepAlive;
+  bool _listeningInner = false;
   bool _disposed = false;
 
+  @override
+  void addListener(ImageStreamListener listener) {
+    final wasEmpty = !hasListeners;
+    super.addListener(listener);
+    if (wasEmpty && !_disposed) {
+      _resumeInner();
+    }
+  }
+
+  @override
+  void removeListener(ImageStreamListener listener) {
+    super.removeListener(listener);
+    if (!hasListeners && !_disposed) {
+      _pauseInner();
+    }
+  }
+
+  void _pauseInner() {
+    final stream = _activeStream;
+    final listener = _activeListener;
+    if (!_listeningInner || stream == null || listener == null) return;
+    _innerKeepAlive ??= stream.keepAlive();
+    stream.removeListener(listener);
+    _listeningInner = false;
+  }
+
+  void _resumeInner() {
+    final stream = _activeStream;
+    final listener = _activeListener;
+    if (_listeningInner || stream == null || listener == null) return;
+    _listeningInner = true;
+    stream.addListener(listener);
+    _innerKeepAlive?.dispose();
+    _innerKeepAlive = null;
+  }
+
+  ImageProvider<Object> _providerFor(String url, {required bool isFallback}) {
+    if (!isFallback && primaryProviderOverride != null) {
+      return primaryProviderOverride!;
+    }
+    final baseFallback = fallbackProviderOverride ?? NetworkImage(fallbackUrl);
+    if (isFallback &&
+        fallbackSingleFrame &&
+        fallbackWidth != null &&
+        fallbackHeight != null) {
+      return PikoStillImage(
+        baseFallback,
+        width: fallbackWidth!,
+        height: fallbackHeight!,
+      );
+    }
+    if (isFallback) return baseFallback;
+    return NetworkImage(url);
+  }
+
   Future<void> _attach(String url, {required bool isFallback}) async {
-    final provider = NetworkImage(url);
-    NetworkImage key;
+    final provider = _providerFor(url, isFallback: isFallback);
+    Object key;
     try {
       key = await provider.obtainKey(ImageConfiguration.empty);
     } on Object catch (error, stack) {
@@ -368,7 +488,7 @@ class _FallbackImageStreamCompleter extends ImageStreamCompleter {
     }
     if (_disposed) return;
 
-    final stream = provider.loadImage(key, decode);
+    final stream = loadProviderStream(provider, key, decode);
     late final ImageStreamListener listener;
     listener = ImageStreamListener(
       (ImageInfo info, bool synchronousCall) {
@@ -376,14 +496,22 @@ class _FallbackImageStreamCompleter extends ImageStreamCompleter {
           info.dispose();
           return;
         }
-        setImage(info.clone());
+        setImage(info);
+        if (_listeningInner && !hasListeners && !_disposed) {
+          _pauseInner();
+        }
       },
       onChunk: (ImageChunkEvent event) {
         if (!_disposed) reportImageChunkEvent(event);
       },
       onError: (Object error, StackTrace? stack) {
-        stream.removeListener(listener);
+        if (_listeningInner) {
+          stream.removeListener(listener);
+          _listeningInner = false;
+        }
         if (identical(_activeStream, stream)) {
+          _innerKeepAlive?.dispose();
+          _innerKeepAlive = null;
           _activeStream = null;
           _activeListener = null;
         }
@@ -398,6 +526,7 @@ class _FallbackImageStreamCompleter extends ImageStreamCompleter {
     );
     _activeStream = stream;
     _activeListener = listener;
+    _listeningInner = true;
     stream.addListener(listener);
   }
 
@@ -405,11 +534,15 @@ class _FallbackImageStreamCompleter extends ImageStreamCompleter {
     _disposed = true;
     final stream = _activeStream;
     final listener = _activeListener;
+    final wasListening = _listeningInner;
+    _listeningInner = false;
     _activeStream = null;
     _activeListener = null;
-    if (stream != null && listener != null) {
+    if (wasListening && stream != null && listener != null) {
       stream.removeListener(listener);
     }
+    _innerKeepAlive?.dispose();
+    _innerKeepAlive = null;
   }
 }
 
@@ -449,11 +582,17 @@ class PikoStillImage extends ImageProvider<PikoStillImage> {
     listener = ImageStreamListener(
       (info, _) {
         stream.removeListener(listener);
-        first.complete(info);
+        if (!first.isCompleted) {
+          first.complete(info);
+        } else {
+          info.dispose();
+        }
       },
       onError: (Object error, StackTrace? stack) {
         stream.removeListener(listener);
-        first.completeError(error, stack);
+        if (!first.isCompleted) {
+          first.completeError(error, stack);
+        }
       },
     );
     stream.addListener(listener);

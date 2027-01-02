@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
@@ -103,7 +104,12 @@ void main() {
               .enabled;
       String source() {
         final image = tester.widget<Image>(find.byType(Image).first);
-        return ((image.image as ResizeImage).imageProvider as NetworkImage).url;
+        final provider = (image.image as ResizeImage).imageProvider;
+        if (provider is PikoFallbackNetworkImage) {
+          expect(provider.fallbackSingleFrame, isTrue);
+          return provider.primaryUrl;
+        }
+        return (provider as NetworkImage).url;
       }
 
       await tester.pumpWidget(app(const PikoCosmeticsConfig()));
@@ -130,6 +136,129 @@ void main() {
       );
       expect(ticking(), isTrue);
       await mouse.removePointer();
+    },
+  );
+
+  testWidgets(
+    'PikoFallbackNetworkImage does not leak image handles when disposed',
+    (tester) async {
+      final bytes = base64Decode(
+        'R0lGODlhBAACAIAAAP8AAAAA/yH5BAAKAAAALAAAAAAEAAIAAAIHBEEQBEEQBQAh+QQACgAAACwAAAAABAACAAACBwzDMAzDMAUAOw==',
+      );
+      final provider = PikoFallbackNetworkImage(
+        primaryUrl: 'https://files.yapper.website/avatars/leak-check.png.w96.webp',
+        fallbackUrl: 'https://files.yapper.website/avatars/leak-check.png',
+        primaryProviderOverride: MemoryImage(bytes),
+      );
+      final key = await provider.obtainKey(ImageConfiguration.empty);
+      final completer = provider.loadImage(
+        key,
+        PaintingBinding.instance.instantiateImageCodecWithSize,
+      );
+      final received = Completer<ImageInfo>();
+      final listener = ImageStreamListener(
+        (info, _) {
+          if (!received.isCompleted) {
+            received.complete(info);
+          } else {
+            info.dispose();
+          }
+        },
+        onError: (e, s) {
+          if (!received.isCompleted) received.completeError(e, s);
+        },
+      );
+      completer.addListener(listener);
+      for (var i = 0; i < 50 && !received.isCompleted; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(received.isCompleted, isTrue);
+      final info = await received.future;
+      completer.removeListener(listener);
+      final openBeforeDispose = info.image.debugGetOpenHandleStackTraces();
+      expect(openBeforeDispose, hasLength(1));
+      info.dispose();
+      expect(info.image.debugDisposed, isTrue);
+      PikoImageCache.resetFailedVariantsForTest();
+    },
+  );
+
+  testWidgets(
+    'PikoFallbackNetworkImage falls back to a single frame when still fails',
+    (tester) async {
+      PikoImageCache.resetFailedVariantsForTest();
+      final gifBytes = base64Decode(
+        'R0lGODlhBAACAIAAAP8AAAAA/yH5BAAKAAAALAAAAAAEAAIAAAIHBEEQBEEQBQAh+QQACgAAACwAAAAABAACAAACBwzDMAzDMAUAOw==',
+      );
+      const stillUrl =
+          'https://files.yapper.website/avatars/missing-still.gif.still.webp';
+      const origUrl = 'https://files.yapper.website/avatars/missing-still.gif';
+      final provider = PikoFallbackNetworkImage(
+        primaryUrl: stillUrl,
+        fallbackUrl: origUrl,
+        fallbackSingleFrame: true,
+        fallbackWidth: 2,
+        fallbackHeight: 2,
+        primaryProviderOverride: const _FailingImageProvider(),
+        fallbackProviderOverride: MemoryImage(gifBytes),
+      );
+      await tester.pumpWidget(_wrap(Image(image: provider)));
+      for (var i = 0; i < 50; i++) {
+        if (tester.widget<RawImage>(find.byType(RawImage)).image != null) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(PikoImageCache.isKnownFailedVariant(stillUrl), isTrue);
+      final image = tester.widget<RawImage>(find.byType(RawImage)).image!;
+      expect(image.width, 2);
+      expect(image.height, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, same(image));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await provider.evict();
+      PikoImageCache.resetFailedVariantsForTest();
+    },
+  );
+
+  testWidgets(
+    'PikoFallbackNetworkImage forwards TickerMode pause to inner stream',
+    (tester) async {
+      final gifBytes = base64Decode(
+        'R0lGODlhBAACAIAAAP8AAAAA/yH5BAAKAAAALAAAAAAEAAIAAAIHBEEQBEEQBQAh+QQACgAAACwAAAAABAACAAACBwzDMAzDMAUAOw==',
+      );
+      final provider = PikoFallbackNetworkImage(
+        primaryUrl: 'https://files.yapper.website/avatars/paused-inner.gif',
+        fallbackUrl: 'https://files.yapper.website/avatars/paused-inner.gif',
+        primaryProviderOverride: MemoryImage(gifBytes),
+      );
+      await tester.pumpWidget(
+        _wrap(TickerMode(enabled: false, child: Image(image: provider))),
+      );
+      for (var i = 0; i < 50; i++) {
+        if (tester.widget<RawImage>(find.byType(RawImage)).image != null) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final firstFrame = tester.widget<RawImage>(find.byType(RawImage)).image!;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        tester.widget<RawImage>(find.byType(RawImage)).image,
+        same(firstFrame),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await provider.evict();
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -1973,3 +2102,19 @@ void main() {
 }
 
 void _ignoreEmoji(String? _) {}
+
+class _FailingImageProvider extends ImageProvider<_FailingImageProvider> {
+  const _FailingImageProvider();
+
+  @override
+  Future<_FailingImageProvider> obtainKey(ImageConfiguration configuration) =>
+      Future<_FailingImageProvider>.error(StateError('404'));
+
+  @override
+  ImageStreamCompleter loadImage(
+    _FailingImageProvider key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(
+    Future<ImageInfo>.error(StateError('404')),
+  );
+}
