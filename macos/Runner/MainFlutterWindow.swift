@@ -1,5 +1,6 @@
 import AVFoundation
 import Cocoa
+import Darwin
 import FlutterMacOS
 import UniformTypeIdentifiers
 import WebKit
@@ -811,6 +812,8 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var voiceAudioBridge: PikoVoiceAudioBridge?
   private var windowVisibilityObservers: [NSObjectProtocol] = []
   private var lastReportedVisible: Bool = true
+  private var memoryPressureSource: DispatchSourceMemoryPressure?
+  private let memoryWorkQueue = DispatchQueue(label: "dev.piko.memory-trim", qos: .utility)
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -878,6 +881,13 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
           return
         }
         result(Int64(info.ri_phys_footprint))
+      case "systemMemoryBytes":
+        result(Int64(ProcessInfo.processInfo.physicalMemory))
+      case "trimNativeMemory":
+        self.memoryWorkQueue.async {
+          malloc_zone_pressure_relief(nil, 0)
+        }
+        result(nil)
       case "startDragging":
         if let event = NSApp.currentEvent {
           self.performDrag(with: event)
@@ -936,10 +946,28 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     super.awakeFromNib()
     self.registerForDraggedTypes([.fileURL])
     registerWindowVisibilityObservers()
+    registerMemoryPressureObserver()
   }
 
   deinit {
     removeWindowVisibilityObservers()
+    memoryPressureSource?.cancel()
+    memoryPressureSource = nil
+  }
+
+  private func registerMemoryPressureObserver() {
+    memoryPressureSource?.cancel()
+    let source = DispatchSource.makeMemoryPressureSource(
+      eventMask: [.warning, .critical],
+      queue: .main
+    )
+    source.setEventHandler { [weak self] in
+      guard let self = self else { return }
+      let level = source.data.contains(.critical) ? "critical" : "warning"
+      self.windowChannel?.invokeMethod("memoryPressure", arguments: level)
+    }
+    source.resume()
+    memoryPressureSource = source
   }
 
   private func registerWindowVisibilityObservers() {
@@ -982,6 +1010,8 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   override func close() {
     removeWindowVisibilityObservers()
+    memoryPressureSource?.cancel()
+    memoryPressureSource = nil
     browserBridge?.closeAuthWindowProgrammatically()
     super.close()
   }

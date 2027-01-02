@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'memory_budget.dart';
+
 bool get supportsCustomWindowControls =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.windows ||
@@ -30,11 +32,14 @@ class WindowBridge {
       StreamController<bool>.broadcast();
   final StreamController<bool> _windowVisibilityController =
       StreamController<bool>.broadcast();
+  final StreamController<String> _memoryPressureController =
+      StreamController<String>.broadcast();
 
   Stream<void> get onOpenSettings => _openSettingsController.stream;
   Stream<void> get onCheckForUpdates => _checkForUpdatesController.stream;
   Stream<bool> get onWindowVisibilityChanged =>
       _windowVisibilityController.stream;
+  Stream<String> get onMemoryPressure => _memoryPressureController.stream;
 
   Stream<bool> watchMaximized() => Stream.multi((controller) {
     var receivedUpdate = false;
@@ -66,6 +71,10 @@ class WindowBridge {
         call.arguments is bool &&
         !_windowVisibilityController.isClosed) {
       _windowVisibilityController.add(call.arguments as bool);
+    } else if (call.method == 'memoryPressure' &&
+        call.arguments is String &&
+        !_memoryPressureController.isClosed) {
+      _memoryPressureController.add(call.arguments as String);
     }
   }
 
@@ -87,6 +96,17 @@ class WindowBridge {
 
   /// OS-reported physical memory footprint in bytes when supported.
   Future<int?> processFootprintBytes() => _invoke<int>('processFootprintBytes');
+
+  /// Total physical RAM in bytes reported by the OS (falls back to Linux
+  /// `/proc/meminfo` when the native bridge does not implement the call).
+  Future<int?> systemMemoryBytes() async {
+    final reported = await _invoke<int>('systemMemoryBytes');
+    if (reported != null && reported > 0) return reported;
+    return PikoMemoryBudget.detectLinuxPhysicalMemoryBytes();
+  }
+
+  /// Requests asynchronous native allocator pressure relief when supported.
+  Future<void> trimNativeMemory() => _invoke<void>('trimNativeMemory');
 
   Future<void> startDragging() => _invoke<void>('startDragging');
 
@@ -113,6 +133,7 @@ class WindowBridge {
     _checkForUpdatesController.close();
     _maximizedController.close();
     _windowVisibilityController.close();
+    _memoryPressureController.close();
   }
 }
 

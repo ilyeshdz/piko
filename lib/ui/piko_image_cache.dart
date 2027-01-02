@@ -9,22 +9,24 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/network/yapin_media_url.dart';
+import '../core/platform/memory_budget.dart';
 
 /// Shared cache tuning, decode-size bucketing, Skia GPU cache caps, and
 /// bounded image providers so static images, animated GIFs/WebPs, previews,
 /// and SVGs stay lean on desktop RAM and GPU memory.
 abstract final class PikoImageCache {
-  static const int defaultMaxEntries = 64;
-  static const int defaultMaxBytes = 10 << 20;
+  static const int defaultMaxEntries = 56;
+  static const int defaultMaxBytes = 8 << 20;
   // Skia's default desktop Metal resource cache can retain ~96–256 MiB of
   // unreferenced textures across multi-server sessions. Cap it tightly.
-  static const int activeSkiaResourceCacheBytes = 16 << 20;
-  static const int backgroundSkiaResourceCacheBytes = 4 << 20;
-  // The bundled Fluent emoji set contains hundreds of separate SVGs. Keep
-  // enough compiled vectors resident to avoid reparsing them during fast
-  // picker scrolling, while retaining a bounded memory budget.
-  static const int defaultSvgMaxEntries = 256;
-  static const int defaultSvgMaxBytes = 8 << 20;
+  static const int activeSkiaResourceCacheBytes = 12 << 20;
+  static const int backgroundSkiaResourceCacheBytes = 3 << 20;
+  // Compiled vector cache budget for bundled Fluent emojis and remote SVGs.
+  static const int defaultSvgMaxEntries = 80;
+  static const int defaultSvgMaxBytes = 3 << 20;
+
+  static PikoMemoryBudget _budget = PikoMemoryBudget.standard;
+  static PikoMemoryBudget get activeBudget => _budget;
 
   static const int _maxFailedVariants = 512;
   static const List<int> _buckets = <int>[
@@ -46,12 +48,17 @@ abstract final class PikoImageCache {
 
   /// Applies desktop RAM and GPU cache budgets to Flutter's raster [ImageCache],
   /// Skia's Metal resource cache, and `flutter_svg`'s compiled vector cache.
-  static void configureCaches() {
-    PaintingBinding.instance.imageCache.maximumSize = defaultMaxEntries;
-    PaintingBinding.instance.imageCache.maximumSizeBytes = defaultMaxBytes;
-    setSkiaResourceCacheLimit(activeSkiaResourceCacheBytes);
-    svg.cache.maximumSize = defaultSvgMaxEntries;
-    svg.cache.maximumByteSize = defaultSvgMaxBytes;
+  static void configureCaches({PikoMemoryBudget? budget}) {
+    if (budget != null) {
+      _budget = budget;
+    }
+    PaintingBinding.instance.imageCache.maximumSize =
+        _budget.imageCacheMaxEntries;
+    PaintingBinding.instance.imageCache.maximumSizeBytes =
+        _budget.imageCacheMaxBytes;
+    setSkiaResourceCacheLimit(_budget.skiaActiveMaxBytes);
+    svg.cache.maximumSize = _budget.svgMaxEntries;
+    svg.cache.maximumByteSize = _budget.svgMaxBytes;
   }
 
   /// Sets Skia's GPU resource cache byte cap safely (no-op when unsupported).
@@ -65,24 +72,45 @@ abstract final class PikoImageCache {
 
   /// Restores active Skia GPU cache budget when the window returns foreground.
   static void restoreForegroundCaches() {
-    setSkiaResourceCacheLimit(activeSkiaResourceCacheBytes);
+    setSkiaResourceCacheLimit(_budget.skiaActiveMaxBytes);
   }
 
   /// Drops offscreen keep-alive raster entries without touching images
-  /// currently mounted in the tree, and pulses Skia's cache ceiling so
-  /// unreferenced Metal textures release promptly.
+  /// currently mounted in the tree, trims oversized SVG caches, and pulses
+  /// Skia's cache ceiling so unreferenced Metal textures release promptly.
   static void trimKeepAlive() {
     PaintingBinding.instance.imageCache.clear();
+    if (svg.cache.count > (_budget.svgMaxEntries ~/ 2)) {
+      svg.cache.clear();
+    }
     _pulseSkiaResourceCacheTrim();
+  }
+
+  /// Trims transient raster/SVG/Skia caches, optionally forcing full SVG
+  /// eviction and keeping Skia at its low background limit under critical OS
+  /// memory pressure.
+  static void trimTransientCaches({
+    bool clearSvg = false,
+    bool aggressive = false,
+  }) {
+    PaintingBinding.instance.imageCache.clear();
+    if (clearSvg || svg.cache.count > (_budget.svgMaxEntries ~/ 2)) {
+      svg.cache.clear();
+    }
+    if (aggressive) {
+      setSkiaResourceCacheLimit(_budget.skiaBackgroundMaxBytes);
+    } else {
+      _pulseSkiaResourceCacheTrim();
+    }
   }
 
   static void _pulseSkiaResourceCacheTrim() {
     if (_skiaTrimPending) return;
     _skiaTrimPending = true;
-    setSkiaResourceCacheLimit(backgroundSkiaResourceCacheBytes);
+    setSkiaResourceCacheLimit(_budget.skiaBackgroundMaxBytes);
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _skiaTrimPending = false;
-      setSkiaResourceCacheLimit(activeSkiaResourceCacheBytes);
+      setSkiaResourceCacheLimit(_budget.skiaActiveMaxBytes);
     });
   }
 
@@ -92,7 +120,7 @@ abstract final class PikoImageCache {
   static void trimBackgroundCaches() {
     PaintingBinding.instance.imageCache.clear();
     svg.cache.clear();
-    setSkiaResourceCacheLimit(backgroundSkiaResourceCacheBytes);
+    setSkiaResourceCacheLimit(_budget.skiaBackgroundMaxBytes);
   }
 
   /// Schedules [trimKeepAlive] after the current frame so it is safe to call

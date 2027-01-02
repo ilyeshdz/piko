@@ -9,13 +9,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/auth/auth_controller.dart';
+import '../core/cache/piko_cache_store.dart';
 import '../core/platform/desktop_tray.dart';
+import '../core/platform/memory_budget.dart';
 import '../core/platform/window_bridge.dart';
 import '../features/auth/login_screen.dart';
 import '../features/settings/custom_theme.dart';
 import '../features/settings/settings_controller.dart';
 import '../features/startup/alpha_notice_gate.dart';
 import '../features/updates/update_widgets.dart';
+import '../features/workspace/workspace_controller.dart';
 import '../features/workspace/widgets/workspace_shell.dart';
 import '../features/workspace/widgets/message_formatters.dart';
 import '../ui/piko_ui.dart';
@@ -32,6 +35,7 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   bool _paused = false;
   bool _windowVisible = true;
   StreamSubscription<bool>? _visibilitySub;
+  StreamSubscription<String>? _memoryPressureSub;
   (
     PikoThemePreset,
     String,
@@ -53,19 +57,36 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
         ),
       );
     });
-    _visibilitySub = ref
-        .read(windowBridgeProvider)
-        .onWindowVisibilityChanged
-        .listen((visible) {
-          if (!visible) {
-            PikoImageCache.trimBackgroundCaches();
-          } else {
-            PikoImageCache.restoreForegroundCaches();
-          }
-          if (visible != _windowVisible && mounted) {
-            setState(() => _windowVisible = visible);
-          }
-        });
+    final bridge = ref.read(windowBridgeProvider);
+    unawaited(
+      bridge.systemMemoryBytes().then((bytes) {
+        if (!mounted) return;
+        final budget = PikoMemoryBudget.forPhysicalMemoryBytes(bytes);
+        PikoImageCache.configureCaches(budget: budget);
+        ref.read(workspaceControllerProvider.notifier).applyMemoryBudget(budget);
+      }),
+    );
+    _visibilitySub = bridge.onWindowVisibilityChanged.listen((visible) {
+      if (!visible) {
+        PikoImageCache.trimBackgroundCaches();
+        ref.read(pikoCacheStoreProvider).releaseInMemoryCache();
+        unawaited(bridge.trimNativeMemory());
+      } else {
+        PikoImageCache.restoreForegroundCaches();
+      }
+      if (visible != _windowVisible && mounted) {
+        setState(() => _windowVisible = visible);
+      }
+    });
+    _memoryPressureSub = bridge.onMemoryPressure.listen((level) {
+      final critical = level == 'critical';
+      PikoImageCache.trimTransientCaches(clearSvg: true, aggressive: critical);
+      ref.read(pikoCacheStoreProvider).releaseInMemoryCache();
+      ref
+          .read(workspaceControllerProvider.notifier)
+          .handleMemoryPressure(critical: critical);
+      unawaited(bridge.trimNativeMemory());
+    });
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_handleZoomKey);
   }
@@ -73,6 +94,7 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _visibilitySub?.cancel();
+    _memoryPressureSub?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleZoomKey);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -142,6 +164,8 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
         state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
     if (shouldPause) {
       PikoImageCache.trimBackgroundCaches();
+      ref.read(pikoCacheStoreProvider).releaseInMemoryCache();
+      unawaited(ref.read(windowBridgeProvider).trimNativeMemory());
     } else if (state == AppLifecycleState.resumed) {
       PikoImageCache.restoreForegroundCaches();
     }
