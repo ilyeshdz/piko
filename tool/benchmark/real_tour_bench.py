@@ -42,6 +42,17 @@ def parse_vmmap_surface(pid):
   ][:4]
 
 
+def heap_summary(pid, max_lines=40):
+  try:
+    out = subprocess.check_output(
+        ["heap", "-s", str(pid)], text=True, stderr=subprocess.DEVNULL
+    )
+  except (subprocess.SubprocessError, FileNotFoundError):
+    return []
+  lines = out.splitlines()
+  return lines[:max_lines]
+
+
 def parse_vmmap_metrics(lines):
   parsed = {}
   for line in lines:
@@ -152,7 +163,7 @@ def run_piko(args, helper):
           dart_telemetry.append(payload)
           print(f"  dart {payload['phase']}: {json.dumps(payload)}", flush=True)
         elif line.startswith("[SUMMARY] ") or line.startswith("[TOUR] "):
-          print(f"  {line}", flush=True)
+          print(f"  [{time.monotonic() - start:6.1f}s] {line}", flush=True)
 
     t = threading.Thread(target=reader, daemon=True)
     t.start()
@@ -163,6 +174,8 @@ def run_piko(args, helper):
     vm_idle = []
     vm_peak = []
     vm_recovery = []
+    heap_idle = []
+    heap_recovery = []
     samples = []
     start = time.monotonic()
 
@@ -173,6 +186,7 @@ def run_piko(args, helper):
 
         if not resized and elapsed >= 1.5 and args.width and args.height:
           res = osascript(
+              f'tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true\n'
               f'tell application "System Events" to tell window 1 of '
               f'(first process whose unix id is {pid}) to set {{position, size}} '
               f'to {{{{40, 40}}, {{{args.width}, {args.height}}}}}'
@@ -210,11 +224,15 @@ def run_piko(args, helper):
           # Wait briefly into initial_idle.
           if sum(1 for s in samples if s["phase"] == "initial_idle") >= 4:
             vm_idle = vmmap_highlights(pid)
+            if args.capture_heap:
+              heap_idle = heap_summary(pid, max_lines=45)
         elif phase == "tour_peak" and not vm_peak:
           vm_peak = vmmap_highlights(pid)
         elif phase == "recovery_idle" and not vm_recovery:
           if sum(1 for s in samples if s["phase"] == "recovery_idle") >= 16:
             vm_recovery = vmmap_highlights(pid)
+            if args.capture_heap:
+              heap_recovery = heap_summary(pid, max_lines=45)
 
         if elapsed > args.timeout:
           print(f"  timeout ({args.timeout}s) reached, terminating.", flush=True)
@@ -249,11 +267,17 @@ def run_piko(args, helper):
       "vmmap_idle_raw": vm_idle,
       "vmmap_peak_raw": vm_peak,
       "vmmap_recovery_raw": vm_recovery,
+      "heap_idle_raw": heap_idle,
+      "heap_recovery_raw": heap_recovery,
       "timeseries": samples,
   }
   with open(args.out, "w", encoding="utf-8") as fh:
     json.dump(out_data, fh, indent=2)
   print(f"Saved Piko tour report -> {args.out}")
+  if args.capture_heap and heap_recovery:
+    print("=== heap -s (recovery_idle, top 30) ===")
+    for line in heap_recovery[:30]:
+      print(" ", line)
   print(json.dumps({
       "overall_peak_fp_mib": peak_fp,
       "overall_peak_rss_mib": peak_rss,
@@ -388,6 +412,7 @@ def main():
   p_piko.add_argument("--width", type=int, default=1280)
   p_piko.add_argument("--height", type=int, default=800)
   p_piko.add_argument("--timeout", type=int, default=240)
+  p_piko.add_argument("--capture-heap", action="store_true")
   p_piko.add_argument("--out", required=True)
 
   p_proc = sub.add_parser("sample-process")
