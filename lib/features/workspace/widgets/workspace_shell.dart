@@ -60,6 +60,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       GlobalKey<ChannelSidebarState>();
   final ValueNotifier<int> _voiceShortcutTrigger = ValueNotifier<int>(0);
   StreamSubscription<void>? _openSettingsSub;
+  Timer? _serverTrimTimer;
   bool _isQuickSwitcherOpen = false;
   bool _isSettingsOpen = false;
   late final AppLifecycleListener _voiceFocus;
@@ -86,6 +87,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     _voiceFocus.dispose();
     _openSettingsSub?.cancel();
+    _serverTrimTimer?.cancel();
     _searchFocusNode.dispose();
     _voiceShortcutTrigger.dispose();
     super.dispose();
@@ -703,6 +705,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       (previous, next) {
         if (previous != next) {
           PikoImageCache.scheduleTrimKeepAlive();
+          _serverTrimTimer?.cancel();
+          _serverTrimTimer = Timer(const Duration(seconds: 10), () {
+            if (!mounted) return;
+            unawaited(ref.read(windowBridgeProvider).trimNativeMemory());
+          });
         }
       },
     );

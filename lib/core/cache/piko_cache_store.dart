@@ -37,6 +37,7 @@ class PikoCacheStats {
 class PikoCacheStore {
   static const int maxCachedProfiles = 2000;
   static const int maxCachedEmojis = 1000;
+  static const Duration idleReleaseDelay = Duration(seconds: 12);
 
   PikoCacheStore({Directory? directory})
     : _directory = directory ?? _defaultCacheDirectory(),
@@ -48,14 +49,48 @@ class PikoCacheStore {
   final bool _inMemoryOnly;
 
   // Keep typed models instead of the raw decoded JSON maps so cached entries
-  // share a single representation with the workspace state.
+  // share a single representation with the workspace state. Disk-backed stores
+  // release these mirrors after idle periods or memory pressure.
   Map<String, YapinProfile>? _profiles;
   Map<String, YapinEmoji>? _emojis;
   Future<Map<String, YapinProfile>>? _profilesLoadFuture;
   Future<Map<String, YapinEmoji>>? _emojisLoadFuture;
+  Timer? _idleReleaseTimer;
   Future<void> _writeChain = Future<void>.value();
   final Map<String, _CacheWriteJob> _writeJobs = <String, _CacheWriteJob>{};
   int _tmpCounter = 0;
+
+  @visibleForTesting
+  bool get hasInMemoryMirrors => _profiles != null || _emojis != null;
+
+  /// Releases disk-backed in-memory profile/emoji mirrors immediately when no
+  /// write job is pending. No-op in in-memory mode.
+  void releaseInMemoryCache() {
+    if (_inMemoryOnly) return;
+    _idleReleaseTimer?.cancel();
+    _idleReleaseTimer = null;
+    if (_writeJobs.isNotEmpty ||
+        _profilesLoadFuture != null ||
+        _emojisLoadFuture != null) {
+      return;
+    }
+    _profiles = null;
+    _emojis = null;
+  }
+
+  void _scheduleIdleRelease() {
+    if (_inMemoryOnly) return;
+    _idleReleaseTimer?.cancel();
+    _idleReleaseTimer = Timer(idleReleaseDelay, () {
+      _idleReleaseTimer = null;
+      releaseInMemoryCache();
+    });
+  }
+
+  void dispose() {
+    _idleReleaseTimer?.cancel();
+    _idleReleaseTimer = null;
+  }
   // Retained only in in-memory mode (used by tests) so disk-backed sessions
   // never hold duplicate raw bootstrap JSON maps in RAM after startup.
   final Map<String, Map<String, dynamic>> _inMemoryBootstraps =
@@ -259,6 +294,8 @@ class PikoCacheStore {
   }
 
   Future<void> clearAll() async {
+    _idleReleaseTimer?.cancel();
+    _idleReleaseTimer = null;
     await _writeChain;
     _profiles = <String, YapinProfile>{};
     _emojis = <String, YapinEmoji>{};
@@ -278,6 +315,7 @@ class PikoCacheStore {
 
   Future<Map<String, YapinProfile>> _loadProfiles() {
     if (_profiles != null) {
+      _scheduleIdleRelease();
       return Future<Map<String, YapinProfile>>.value(_profiles!);
     }
     final pending = _profilesLoadFuture;
@@ -299,6 +337,7 @@ class PikoCacheStore {
       }
       _profiles = map;
       _profilesLoadFuture = null;
+      _scheduleIdleRelease();
       return map;
     }();
     _profilesLoadFuture = future;
@@ -307,6 +346,7 @@ class PikoCacheStore {
 
   Future<Map<String, YapinEmoji>> _loadEmojis() {
     if (_emojis != null) {
+      _scheduleIdleRelease();
       return Future<Map<String, YapinEmoji>>.value(_emojis!);
     }
     final pending = _emojisLoadFuture;
@@ -326,6 +366,7 @@ class PikoCacheStore {
       }
       _emojis = map;
       _emojisLoadFuture = null;
+      _scheduleIdleRelease();
       return map;
     }();
     _emojisLoadFuture = future;
@@ -390,6 +431,9 @@ class PikoCacheStore {
         }
       } finally {
         _writeJobs.remove(name);
+        if (_writeJobs.isEmpty) {
+          _scheduleIdleRelease();
+        }
       }
     });
     return job.done;
@@ -414,6 +458,8 @@ class _CacheWriteJob {
   Future<void> done = Future<void>.value();
 }
 
-final pikoCacheStoreProvider = Provider<PikoCacheStore>(
-  (ref) => PikoCacheStore(),
-);
+final pikoCacheStoreProvider = Provider<PikoCacheStore>((ref) {
+  final store = PikoCacheStore();
+  ref.onDispose(store.dispose);
+  return store;
+});

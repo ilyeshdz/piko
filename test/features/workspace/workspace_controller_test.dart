@@ -21,6 +21,7 @@ import 'package:piko/core/models/message.dart';
 import 'package:piko/core/models/media_picker.dart';
 import 'package:piko/core/models/profile.dart';
 import 'package:piko/core/models/server.dart';
+import 'package:piko/core/platform/memory_budget.dart';
 import 'package:piko/core/models/server_member_profile.dart';
 import 'package:piko/core/models/server_notification_settings.dart';
 import 'package:piko/core/models/server_event.dart';
@@ -2526,6 +2527,101 @@ void main() {
       expect(
         container.read(workspaceControllerProvider).presenceByUser['u-3'],
         isNull,
+      );
+    },
+  );
+
+  test(
+    'applyMemoryBudget and handleMemoryPressure release non-active caches',
+    () async {
+      final servers = List<YapinServer>.generate(
+        5,
+        (i) => YapinServer(id: 's-$i', name: 'Server $i', ownerId: 'u-me'),
+      );
+      final channels = <YapinChannel>[
+        for (var i = 0; i < 5; i++)
+          YapinChannel(id: 'c-$i', serverId: 's-$i', kind: 'text', name: 'c$i'),
+      ];
+      final profiles = <String, YapinProfile>{
+        'u-me': const YapinProfile(
+          id: 'u-me',
+          username: 'me',
+          displayName: 'Me',
+        ),
+        for (var i = 0; i < 800; i++)
+          'u-$i': YapinProfile(
+            id: 'u-$i',
+            username: 'user_$i',
+            displayName: 'User $i',
+          ),
+      };
+      final fakeRepo = _FakeWorkspaceRepo()
+        ..bootstrapOverride = BootstrapPayload(
+          profiles: profiles,
+          servers: servers,
+          categories: const <ChannelCategory>[],
+          channels: channels,
+          dmChannels: const <YapinChannel>[],
+          membersByServer: <String, List<String>>{
+            for (final s in servers) s.id: <String>['u-me'],
+          },
+          memberNicknames: <String, Map<String, String>>{
+            for (final s in servers) s.id: <String, String>{'u-me': 'Me'},
+          },
+          memberRolesByServer: <String, Map<String, List<String>>>{
+            for (final s in servers)
+              s.id: <String, List<String>>{
+                'u-me': <String>['r-${s.id}'],
+              },
+          },
+          rolesByServer: const <String, List<YapinRole>>{},
+          friends: const <String, String>{},
+          blockedIds: const <String>{},
+          unreadByChannel: const <String, int>{},
+          mentionsByChannel: const <String, int>{},
+          mutedChannelIds: const <String>{},
+          featureFlags: const <String>{},
+        );
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(fakeRepo),
+          sessionStorageProvider.overrideWithValue(InMemorySessionStorage()),
+          pikoCacheStoreProvider.overrideWithValue(PikoCacheStore.inMemory()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(workspaceControllerProvider);
+      await _pumpMicrotasks();
+      final notifier = container.read(workspaceControllerProvider.notifier);
+      for (final ch in channels) {
+        await notifier.selectChannel(ch.id);
+        await _pumpMicrotasks();
+      }
+      notifier.applyMemoryBudget(PikoMemoryBudget.low);
+      await _pumpMicrotasks();
+      var state = container.read(workspaceControllerProvider);
+      expect(
+        state.membersByServer.length,
+        lessThanOrEqualTo(PikoMemoryBudget.low.maxRetainedServerMemberLists),
+      );
+      expect(
+        state.profiles.length,
+        lessThanOrEqualTo(
+          PikoMemoryBudget.low.maxRetainedProfiles +
+              PikoMemoryBudget.low.profilePruneSlack,
+        ),
+      );
+
+      notifier.handleMemoryPressure(critical: true);
+      await _pumpMicrotasks();
+      state = container.read(workspaceControllerProvider);
+      expect(state.membersByServer.length, lessThanOrEqualTo(1));
+      expect(state.messagesByChannel.length, lessThanOrEqualTo(1));
+      expect(state.inviteCardsByCode, isEmpty);
+      expect(
+        state.profiles.length,
+        lessThanOrEqualTo(PikoMemoryBudget.low.maxRetainedProfiles ~/ 2),
       );
     },
   );

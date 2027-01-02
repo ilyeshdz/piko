@@ -196,6 +196,14 @@ void main() {
       expect(await file.exists(), isTrue);
       await file.delete();
       expect(await store.getBootstrapSnapshot('u-big'), isNull);
+
+      expect(store.hasInMemoryMirrors, isTrue);
+      store.releaseInMemoryCache();
+      expect(store.hasInMemoryMirrors, isFalse);
+      final reloaded = await store.getCachedProfiles();
+      expect(reloaded.length, 260);
+      store.dispose();
+      reopened.dispose();
     },
   );
 }

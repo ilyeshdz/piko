@@ -29,6 +29,7 @@ import '../../core/models/server_template.dart';
 import '../../core/network/yapin_http_client.dart';
 import '../../core/platform/native_media_bridge.dart';
 import '../../core/platform/desktop_notifications.dart';
+import '../../core/platform/memory_budget.dart';
 import '../../core/realtime/realtime_models.dart';
 import '../../core/realtime/yapin_realtime_client.dart';
 import '../../core/repositories/workspace_repository.dart';
@@ -99,12 +100,84 @@ final workspaceControllerProvider =
 
 class WorkspaceController extends Notifier<WorkspaceState> {
   static const Uuid _uuid = Uuid();
-  static const int maxCachedChannels = 8;
-  static const int maxMessagesPerInactiveChannel = 80;
+  static const int maxCachedChannels = 6;
+  static const int maxMessagesPerInactiveChannel = 60;
   static const int maxMessagesPerActiveChannel = 400;
-  static const int maxRetainedServerMemberLists = 4;
-  static const int maxRetainedProfiles = 1200;
-  static const int _profilePruneSlack = 200;
+  static const int maxRetainedServerMemberLists = 3;
+  static const int maxRetainedProfiles = 900;
+
+  PikoMemoryBudget _budget = PikoMemoryBudget.standard;
+
+  /// Applies an adaptive memory budget and trims retained workspace caches.
+  void applyMemoryBudget(PikoMemoryBudget budget) {
+    _budget = budget;
+    if (_recentServerMemberLists.length > _budget.maxRetainedServerMemberLists) {
+      _recentServerMemberLists.removeRange(
+        _budget.maxRetainedServerMemberLists,
+        _recentServerMemberLists.length,
+      );
+    }
+    _enforceServerMemberListBudget();
+    final bounded = _boundedHistory(state);
+    if (!identical(bounded, state)) state = bounded;
+    _pruneInviteCardsIfNeeded();
+    _pruneProfilesIfNeeded();
+  }
+
+  /// Drops non-essential cached histories, member lists, roles, commands,
+  /// invite cards, presence entries, and profiles on OS memory pressure.
+  void handleMemoryPressure({bool critical = false}) {
+    final activeServer = state.activeServerId ?? state.activeChannel?.serverId;
+    _recentServerMemberLists.clear();
+    if (activeServer != null && activeServer.isNotEmpty) {
+      _recentServerMemberLists.add(activeServer);
+    }
+    _enforceServerMemberListBudget();
+
+    final activeChannel = state.activeChannelId;
+    if (state.messagesByChannel.length > 1 && activeChannel != null) {
+      final keepRows = state.messagesByChannel[activeChannel];
+      final retained = <String, List<YapinMessage>>{
+        activeChannel: ?keepRows,
+        for (final entry in state.messagesByChannel.entries)
+          if (entry.key != activeChannel &&
+              entry.value.any((m) => m.sendStatus != MessageSendStatus.sent))
+            entry.key: entry.value,
+      };
+      final retainedIds = <String>{
+        for (final rows in retained.values)
+          for (final row in rows) row.id,
+      };
+      Map<String, T> keepByMsg<T>(Map<String, T> source) {
+        if (source.isEmpty) return source;
+        return Map<String, T>.from(source)
+          ..removeWhere((id, _) => !retainedIds.contains(id));
+      }
+
+      _recentChannelIds
+        ..clear()
+        ..add(activeChannel);
+      _loadedHistoryChannels.removeWhere((id) => !retained.containsKey(id));
+      state = state.copyWith(
+        messagesByChannel: retained,
+        reactionsByMessage: keepByMsg(state.reactionsByMessage),
+        pollsByMessageId: keepByMsg(state.pollsByMessageId),
+        ephemeralRepliesByMessage: keepByMsg(state.ephemeralRepliesByMessage),
+        inviteCardsByCode: critical
+            ? const <String, YapinInviteCard>{}
+            : state.inviteCardsByCode,
+      );
+    } else if (critical && state.inviteCardsByCode.isNotEmpty) {
+      state = state.copyWith(
+        inviteCardsByCode: const <String, YapinInviteCard>{},
+      );
+    }
+
+    final targetProfiles = critical
+        ? (_budget.maxRetainedProfiles ~/ 2)
+        : _budget.maxRetainedProfiles;
+    _pruneProfilesIfNeeded(maxEntriesOverride: targetProfiles, slackOverride: 0);
+  }
 
   WorkspaceRepository? _repo;
   StreamSubscription<RealtimeEvent>? _eventSub;
@@ -3253,8 +3326,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final prevCount = unread.remove(channelId);
     mentions.remove(channelId);
     if (prevCount != null && prevCount > 0) {
-      final banners = Map<String, int>.from(state.unreadBannerByChannel)
-        ..[channelId] = prevCount;
+      final banners = <String, int>{channelId: prevCount};
       state = state.copyWith(
         unreadByChannel: unread,
         unreadBannerByChannel: banners,
@@ -3264,6 +3336,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       if (repo != null) {
         unawaited(repo.markRead(channelId).catchError((_) {}));
       }
+    } else if (state.unreadBannerByChannel.keys.any((id) => id != channelId)) {
+      final keep = state.unreadBannerByChannel[channelId];
+      state = state.copyWith(
+        unreadBannerByChannel: keep != null
+            ? <String, int>{channelId: keep}
+            : const <String, int>{},
+      );
     }
 
     if (state.channels.any(
@@ -3294,7 +3373,8 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       _recentServerMemberLists.add(activeServerId);
     }
     for (final server in state.servers) {
-      if (_recentServerMemberLists.length >= maxRetainedServerMemberLists) {
+      if (_recentServerMemberLists.length >=
+          _budget.maxRetainedServerMemberLists) {
         break;
       }
       if (!_recentServerMemberLists.contains(server.id)) {
@@ -3308,9 +3388,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (serverId.isEmpty) return;
     _recentServerMemberLists.remove(serverId);
     _recentServerMemberLists.insert(0, serverId);
-    if (_recentServerMemberLists.length > maxRetainedServerMemberLists) {
+    if (_recentServerMemberLists.length >
+        _budget.maxRetainedServerMemberLists) {
       _recentServerMemberLists.removeRange(
-        maxRetainedServerMemberLists,
+        _budget.maxRetainedServerMemberLists,
         _recentServerMemberLists.length,
       );
     }
@@ -3360,13 +3441,18 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _pruneProfilesIfNeeded();
   }
 
-  /// Keeps the profile cache bounded on long sessions. Profiles referenced by
-  /// the current user, DMs, friends/blocks, and cached messages are always
-  /// retained; profiles from the active server are preferred; oldest others go
-  /// first and are lazily re-fetched when needed again.
-  void _pruneProfilesIfNeeded() {
+  /// Keeps the profile and presence caches bounded on long sessions. Profiles
+  /// referenced by the current user, DMs, friends/blocks, and cached messages
+  /// are always retained; profiles from the active server are preferred;
+  /// oldest others go first and are lazily re-fetched when needed again.
+  void _pruneProfilesIfNeeded({
+    int? maxEntriesOverride,
+    int? slackOverride,
+  }) {
+    final maxEntries = maxEntriesOverride ?? _budget.maxRetainedProfiles;
+    final slack = slackOverride ?? _budget.profilePruneSlack;
     final profiles = state.profiles;
-    if (profiles.length <= maxRetainedProfiles + _profilePruneSlack) return;
+    if (profiles.length <= maxEntries + slack) return;
 
     final essential = <String>{};
     if (state.currentUserId.isNotEmpty) {
@@ -3397,16 +3483,16 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final activeServerId = state.activeServerId ?? activeChannel?.serverId;
     if (activeServerId != null) {
       final memberIds = state.membersByServer[activeServerId];
-      if (memberIds != null && memberIds.length <= maxRetainedProfiles) {
+      if (memberIds != null && memberIds.length <= maxEntries) {
         preferred.addAll(memberIds);
       }
       final roleMap = state.memberRolesByServer[activeServerId];
-      if (roleMap != null && roleMap.length <= maxRetainedProfiles) {
+      if (roleMap != null && roleMap.length <= maxEntries) {
         preferred.addAll(roleMap.keys);
       }
     }
 
-    final excess = profiles.length - maxRetainedProfiles;
+    final excess = profiles.length - maxEntries;
     final removable = <String>[
       for (final id in profiles.keys)
         if (!essential.contains(id) && !preferred.contains(id)) id,
@@ -3415,9 +3501,30 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     ];
     if (removable.isEmpty) return;
     final drop = removable.take(excess).toSet();
-    final next = Map<String, YapinProfile>.from(profiles)
+    final nextProfiles = Map<String, YapinProfile>.from(profiles)
       ..removeWhere((id, _) => drop.contains(id));
-    state = state.copyWith(profiles: next);
+    final keepPresence = <String>{...essential, ...preferred};
+    final hasStalePresence = state.presenceByUser.keys.any(
+      (id) => !keepPresence.contains(id),
+    );
+    state = state.copyWith(
+      profiles: nextProfiles,
+      presenceByUser: hasStalePresence
+          ? (Map<String, String>.from(state.presenceByUser)
+              ..removeWhere((id, _) => !keepPresence.contains(id)))
+          : state.presenceByUser,
+    );
+  }
+
+  void _pruneInviteCardsIfNeeded() {
+    final cards = state.inviteCardsByCode;
+    final limit = _budget.maxInviteCards;
+    if (cards.length <= limit) return;
+    final next = Map<String, YapinInviteCard>.from(cards);
+    while (next.length > limit) {
+      next.remove(next.keys.first);
+    }
+    state = state.copyWith(inviteCardsByCode: next);
   }
 
   void _touchAndPruneChannelCache(String channelId, {int? requestedRows}) {
@@ -3451,7 +3558,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     for (final entry in histories.entries) {
       final limit = entry.key == active
           ? activeLimit
-          : maxMessagesPerInactiveChannel;
+          : _budget.maxMessagesPerInactiveChannel;
       if (entry.value.length <= limit) continue;
       final rows = entry.value;
       var drop = rows.length - limit;
@@ -3470,14 +3577,14 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       (changed ??= Map.of(histories))[entry.key] = kept;
       (more ??= Map.of(snapshot.hasMoreByChannel))[entry.key] = true;
     }
-    if (histories.length > maxCachedChannels) {
+    if (histories.length > _budget.maxCachedChannels) {
       // Background-only channels have lower priority than visited histories.
       final candidates = [
         ...histories.keys.where((id) => !_recentChannelIds.contains(id)),
         ..._recentChannelIds,
       ];
       for (final id in candidates) {
-        if ((changed ?? histories).length <= maxCachedChannels) break;
+        if ((changed ?? histories).length <= _budget.maxCachedChannels) break;
         final rows = (changed ?? histories)[id];
         if (id == active ||
             rows == null ||
@@ -3762,7 +3869,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
         if (card != null) {
           final cards = Map<String, YapinInviteCard>.from(
             state.inviteCardsByCode,
-          )..[code] = card;
+          )..remove(code)..[code] = card;
+          while (cards.length > _budget.maxInviteCards) {
+            cards.remove(cards.keys.first);
+          }
           state = state.copyWith(inviteCardsByCode: cards);
         }
       } on Object {
