@@ -2429,8 +2429,8 @@ class _ServerBannerHeader extends StatelessWidget {
                 image: PikoImageCache.decorativeProvider(
                   bannerUrl,
                   paused: !TickerMode.valuesOf(context).enabled,
-                  maxWidth: 512,
-                  maxHeight: 256,
+                  maxWidth: 384,
+                  maxHeight: 192,
                 ),
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.low,

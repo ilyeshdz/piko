@@ -1155,8 +1155,8 @@ class PikoInviteCardView extends StatelessWidget {
                 child: Image(
                   image: PikoImageCache.boundedNetworkProvider(
                     bannerUrl,
-                    maxWidth: 768,
-                    maxHeight: 256,
+                    maxWidth: 384,
+                    maxHeight: 128,
                   ),
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.low,
@@ -1322,6 +1322,7 @@ class PikoImagePreview extends StatelessWidget {
   final double maxHeight;
 
   void _openLightbox(BuildContext context) {
+    ImageProvider<Object>? lightboxProvider;
     showPikoDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.85),
@@ -1329,8 +1330,14 @@ class PikoImagePreview extends StatelessWidget {
       builder: (dlgCtx) {
         final size = MediaQuery.sizeOf(dlgCtx);
         final dpr = MediaQuery.devicePixelRatioOf(dlgCtx);
-        final maxW = (size.width * dpr).round().clamp(512, 1920);
-        final maxH = (size.height * dpr).round().clamp(512, 1440);
+        final maxW = (size.width * dpr).round().clamp(512, 1600);
+        final maxH = (size.height * dpr).round().clamp(512, 1200);
+        final provider = lightboxProvider ??=
+            PikoImageCache.boundedNetworkProvider(
+              imageUrl,
+              maxWidth: maxW,
+              maxHeight: maxH,
+            );
         return Stack(
           children: <Widget>[
             Positioned.fill(
@@ -1343,11 +1350,7 @@ class PikoImagePreview extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Image(
-                        image: PikoImageCache.boundedNetworkProvider(
-                          imageUrl,
-                          maxWidth: maxW,
-                          maxHeight: maxH,
-                        ),
+                        image: provider,
                         fit: BoxFit.contain,
                       ),
                     ),
@@ -1370,7 +1373,13 @@ class PikoImagePreview extends StatelessWidget {
           ],
         );
       },
-    );
+    ).whenComplete(() {
+      final provider = lightboxProvider;
+      if (provider != null) {
+        provider.evict();
+      }
+      PikoImageCache.scheduleTrimKeepAlive();
+    });
   }
 
   void _openImageMenu(
@@ -1426,10 +1435,11 @@ class PikoImagePreview extends StatelessWidget {
             child: Container(
               color: colors.railBg,
               child: Image(
-                image: PikoImageCache.boundedNetworkProvider(
+                image: PikoImageCache.previewProvider(
                   imageUrl,
-                  maxWidth: 768,
-                  maxHeight: 768,
+                  displayWidth: maxWidth,
+                  displayHeight: maxHeight,
+                  maxLongEdge: 320,
                 ),
                 fit: BoxFit.contain,
                 filterQuality: FilterQuality.low,

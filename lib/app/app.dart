@@ -59,6 +59,8 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
         .listen((visible) {
           if (!visible) {
             PikoImageCache.trimBackgroundCaches();
+          } else {
+            PikoImageCache.restoreForegroundCaches();
           }
           if (visible != _windowVisible && mounted) {
             setState(() => _windowVisible = visible);
@@ -140,6 +142,8 @@ class _PikoAppState extends ConsumerState<PikoApp> with WidgetsBindingObserver {
         state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
     if (shouldPause) {
       PikoImageCache.trimBackgroundCaches();
+    } else if (state == AppLifecycleState.resumed) {
+      PikoImageCache.restoreForegroundCaches();
     }
     if (shouldPause != _paused && mounted) {
       setState(() => _paused = shouldPause);

@@ -40,12 +40,14 @@ class _ProfileBanner extends StatelessWidget {
   const _ProfileBanner({
     required this.profile,
     required this.height,
-    this.cacheWidth = 512,
+    this.cacheWidth = 384,
+    this.cacheHeight = 192,
   });
 
   final YapinProfile profile;
   final double height;
   final int cacheWidth;
+  final int cacheHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -92,10 +94,12 @@ class _ProfileBanner extends StatelessWidget {
               errorBuilder: (_, _, _) => fallback,
             )
           : Image(
-              image: PikoImageCache.boundedNetworkProvider(
+              gaplessPlayback: true,
+              image: PikoImageCache.decorativeProvider(
                 bannerUrl,
+                paused: !TickerMode.valuesOf(context).enabled,
                 maxWidth: cacheWidth,
-                maxHeight: 384,
+                maxHeight: cacheHeight,
               ),
               fit: BoxFit.cover,
               filterQuality: FilterQuality.low,
@@ -643,7 +647,7 @@ Future<void> showMemberProfilePopover({
         ],
       );
     },
-  );
+  ).whenComplete(PikoImageCache.scheduleTrimKeepAlive);
 }
 
 class _ClickableProfileAvatar extends StatefulWidget {
@@ -1041,7 +1045,7 @@ Future<void> showFullProfileModal({
         onClose: () => Navigator.of(dialogContext).pop(),
       );
     },
-  );
+  ).whenComplete(PikoImageCache.scheduleTrimKeepAlive);
 }
 
 enum _ProfileModalTab { overview, mutualFriends, mutualServers }
@@ -1212,7 +1216,8 @@ class _FullProfileModalState extends State<FullProfileModal> {
                     _ProfileBanner(
                       profile: profile,
                       height: 150,
-                      cacheWidth: 768,
+                      cacheWidth: 512,
+                      cacheHeight: 256,
                     ),
                     Positioned(
                       top: 12,

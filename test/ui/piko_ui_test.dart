@@ -1232,7 +1232,7 @@ void main() {
       expect(resized.policy, ResizeImagePolicy.fit);
       expect(resized.allowUpscaling, isFalse);
       expect(resized.width, 64);
-      expect(resized.height, 128);
+      expect(resized.height, 64);
     }
   });
 
@@ -1247,9 +1247,15 @@ void main() {
       expect(PikoImageCache.avatarBucket(44), 256);
 
       expect(PikoImageCache.quantize(40), 64);
-      expect(PikoImageCache.quantize(192), 256);
+      expect(PikoImageCache.quantize(192), 192);
+      expect(PikoImageCache.quantize(200), 256);
       expect(PikoImageCache.quantize(520), 768);
       expect(PikoImageCache.quantize(2000, max: 1024), 1024);
+
+      expect(PikoImageCache.defaultMaxEntries, 64);
+      expect(PikoImageCache.defaultMaxBytes, 10 << 20);
+      expect(PikoImageCache.activeSkiaResourceCacheBytes, 16 << 20);
+      expect(PikoImageCache.backgroundSkiaResourceCacheBytes, 4 << 20);
 
       PikoImageCache.configureCaches();
       expect(
@@ -1265,6 +1271,9 @@ void main() {
       expect(PikoImageCache.defaultSvgMaxEntries, 256);
       expect(PikoImageCache.defaultSvgMaxBytes, 8 << 20);
 
+      PikoImageCache.setSkiaResourceCacheLimit(8 << 20);
+      PikoImageCache.restoreForegroundCaches();
+
       PikoImageCache.trimBackgroundCaches();
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
       expect(svg.cache.count, 0);
@@ -1274,6 +1283,73 @@ void main() {
       expect(svg.cache.count, 0);
     },
   );
+
+  test(
+    'PikoImageCache previewProvider and failed-variant memoization stay bounded',
+    () {
+      PikoImageCache.resetFailedVariantsForTest();
+      const url = 'https://files.yapper.website/attachments/c1/big.png';
+      final preview =
+          PikoImageCache.previewProvider(
+                url,
+                displayWidth: 440,
+                displayHeight: 320,
+              )
+              as ResizeImage;
+      expect(preview.width, 320);
+      expect(preview.height, 256);
+      expect(preview.imageProvider, isA<PikoFallbackNetworkImage>());
+      final fb = preview.imageProvider as PikoFallbackNetworkImage;
+      expect(fb.primaryUrl, '$url.w400.webp');
+      expect(fb.fallbackUrl, url);
+
+      PikoImageCache.markVariantFailed(fb.primaryUrl);
+      expect(PikoImageCache.isKnownFailedVariant(fb.primaryUrl), isTrue);
+      final afterFail =
+          PikoImageCache.boundedNetworkProvider(
+                url,
+                maxWidth: 320,
+                maxHeight: 256,
+              )
+              as ResizeImage;
+      expect(afterFail.imageProvider, isA<NetworkImage>());
+
+      final pausedGif = PikoImageCache.previewProvider(
+        'https://files.yapper.website/avatars/u1/a.gif',
+        displayWidth: 400,
+        displayHeight: 400,
+        paused: true,
+      );
+      expect(pausedGif, isA<ResizeImage>());
+      expect(
+        (pausedGif as ResizeImage).imageProvider,
+        isA<PikoFallbackNetworkImage>(),
+      );
+      final pausedFb = pausedGif.imageProvider as PikoFallbackNetworkImage;
+      expect(
+        pausedFb.primaryUrl,
+        'https://files.yapper.website/avatars/u1/a.gif.still.webp',
+      );
+      PikoImageCache.resetFailedVariantsForTest();
+    },
+  );
+
+  testWidgets('PikoMediaImage caps default height tightly when omitted', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const PikoMediaImage(
+          url: 'https://cdn.example.com/banners/hero.png',
+          cacheWidth: 320,
+        ),
+      ),
+    );
+    final img = tester.widget<Image>(find.byType(Image));
+    final resized = img.image as ResizeImage;
+    expect(resized.width, 320);
+    expect(resized.height, 320);
+  });
 
   testWidgets('PikoNameplate passes through none and paints built-in scrim', (
     tester,

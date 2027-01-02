@@ -69,5 +69,133 @@ void main() {
         '${YapinEndpoints.supabaseUrl}/storage/v1/object/public/proofs/case/file.png',
       );
     });
+
+    test('responsiveVariant selects verified CDN width buckets safely', () {
+      const cdn = YapinEndpoints.filesCdnUrl;
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/avatars/u1/pic.png',
+          targetWidthPx: 40,
+        ),
+        '$cdn/avatars/u1/pic.png.w48.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/avatars/u1/pic.webp',
+          targetWidthPx: 80,
+        ),
+        '$cdn/avatars/u1/pic.webp.w96.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/icons/s1/logo.jpg',
+          targetWidthPx: 256,
+        ),
+        '$cdn/icons/s1/logo.jpg.w192.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/emojis/e1/wave.png',
+          targetWidthPx: 48,
+        ),
+        '$cdn/emojis/e1/wave.png.w48.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/stickers/s1/hi.png',
+          targetWidthPx: 140,
+        ),
+        '$cdn/stickers/s1/hi.png.w160.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/banners/s1/hero.png',
+          targetWidthPx: 384,
+        ),
+        '$cdn/banners/s1/hero.png.w480.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/attachments/c1/shot.png',
+          targetWidthPx: 320,
+        ),
+        '$cdn/attachments/c1/shot.png.w400.webp',
+      );
+      // Skip GIFs, SVGs, derived variants, query URLs, and third-party hosts.
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/avatars/u1/anim.gif',
+          targetWidthPx: 48,
+        ),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/avatars/u1/icon.svg',
+          targetWidthPx: 48,
+        ),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/avatars/u1/pic.png.w48.webp',
+          targetWidthPx: 48,
+        ),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/avatars/u1/pic.png.still.webp',
+          targetWidthPx: 48,
+        ),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          '$cdn/attachments/c1/shot.png?sig=1',
+          targetWidthPx: 320,
+        ),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.responsiveVariant(
+          'https://cdn.example.com/attachments/c1/shot.png',
+          targetWidthPx: 320,
+        ),
+        isNull,
+      );
+    });
+
+    test('decorativeStill covers first-party avatar, icon, and banner GIF/WebP', () {
+      const cdn = YapinEndpoints.filesCdnUrl;
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$cdn/avatars/u1/a.gif'),
+        '$cdn/avatars/u1/a.gif.still.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$cdn/icons/s1/i.webp'),
+        '$cdn/icons/s1/i.webp.still.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$cdn/banners/s1/b.gif'),
+        '$cdn/banners/s1/b.gif.still.webp',
+      );
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$cdn/avatars/u1/a.gif.still.webp'),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$cdn/attachments/c1/x.gif'),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$cdn/avatars/u1/a.png'),
+        isNull,
+      );
+      expect(
+        YapinMediaUrlBuilder.decorativeStill('$cdn/avatars/u1/a.gif?s=1'),
+        isNull,
+      );
+    });
   });
 }

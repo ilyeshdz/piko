@@ -393,7 +393,8 @@ class _ServerPreviewCard extends StatelessWidget {
                             child: PikoMediaImage(
                               url: bannerUrl!,
                               fit: BoxFit.cover,
-                              cacheWidth: 960,
+                              cacheWidth: 512,
+                              cacheHeight: 256,
                             ),
                           ),
                   ),

@@ -192,8 +192,8 @@ class ServerLobbyView extends ConsumerWidget {
                                 image: PikoImageCache.decorativeProvider(
                                   banner,
                                   paused: !TickerMode.valuesOf(context).enabled,
-                                  maxWidth: 1024,
-                                  maxHeight: 512,
+                                  maxWidth: 640,
+                                  maxHeight: 320,
                                 ),
                                 fit: BoxFit.cover,
                                 filterQuality: FilterQuality.low,

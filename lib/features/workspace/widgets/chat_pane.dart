@@ -4455,8 +4455,8 @@ class _StagedAttachmentChipState extends State<_StagedAttachmentChip> {
                   if (file.isImage)
                     Image.file(
                       File(file.path),
-                      cacheWidth: 480,
-                      cacheHeight: 360,
+                      cacheWidth: 256,
+                      cacheHeight: 192,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => _filePreview(colors, file),
                     )

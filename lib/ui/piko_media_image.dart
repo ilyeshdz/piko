@@ -62,7 +62,7 @@ class PikoMediaImage extends StatelessWidget {
         : null;
     final maxH = cacheHeight != null
         ? PikoImageCache.quantize(cacheHeight!)
-        : (maxW != null ? PikoImageCache.quantize(maxW * 2, max: 1024) : null);
+        : (maxW != null ? PikoImageCache.quantize(maxW, max: 512) : null);
 
     return Image(
       image: PikoImageCache.boundedNetworkProvider(

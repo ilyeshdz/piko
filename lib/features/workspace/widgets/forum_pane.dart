@@ -376,8 +376,8 @@ class _ForumPostCard extends StatelessWidget {
                         ? Image(
                             image: PikoImageCache.boundedNetworkProvider(
                               image,
-                              maxWidth: 768,
-                              maxHeight: 512,
+                              maxWidth: 320,
+                              maxHeight: 256,
                             ),
                             fit: BoxFit.cover,
                             filterQuality: FilterQuality.low,
