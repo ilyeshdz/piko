@@ -14,7 +14,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piko/app/app.dart';
+import 'package:piko/core/cache/piko_cache_store.dart';
 import 'package:piko/core/models/profile.dart';
+import 'package:piko/core/network/piko_http_overrides.dart';
 import 'package:piko/core/platform/window_bridge.dart';
 import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/performance/performance_controller.dart';
@@ -42,6 +44,28 @@ const int _idleAfterSeconds = int.fromEnvironment(
   'PIKO_TOUR_IDLE_AFTER_SECS',
   defaultValue: 20,
 );
+const int _tourLoops = int.fromEnvironment(
+  'PIKO_TOUR_LOOPS',
+  defaultValue: 1,
+);
+const String _recoveryCheckpointsCsv = String.fromEnvironment(
+  'PIKO_TOUR_CHECKPOINTS',
+  defaultValue: '',
+);
+
+List<int> _parseCheckpoints() {
+  final raw = _recoveryCheckpointsCsv.trim();
+  if (raw.isEmpty) return <int>[_idleAfterSeconds];
+  final parsed = raw
+      .split(',')
+      .map((s) => int.tryParse(s.trim()))
+      .whereType<int>()
+      .where((v) => v > 0)
+      .toSet()
+      .toList()
+    ..sort();
+  return parsed.isEmpty ? <int>[_idleAfterSeconds] : parsed;
+}
 
 ScrollController? _findMessageListScrollController() {
   ScrollController? found;
@@ -118,6 +142,8 @@ Future<void> _printPhase(
   List<FrameTiming> timings, {
   int? cpuBefore,
   int? timeBefore,
+  int? wsStateChanges,
+  PikoCacheStats? cacheStats,
 }) async {
   final cpuAfter = await bridge.processCpuMicros();
   final fp = await bridge.processFootprintBytes();
@@ -130,6 +156,7 @@ Future<void> _printPhase(
     0,
     (sum, list) => sum + list.length,
   );
+  final focus = FocusManager.instance.primaryFocus;
   final builds = [for (final t in timings) t.buildDuration.inMicroseconds];
   final rasters = [for (final t in timings) t.rasterDuration.inMicroseconds];
   final data = <String, dynamic>{
@@ -142,6 +169,10 @@ Future<void> _printPhase(
     'frames': timings.length,
     'p95BuildMs': _p95Ms(builds),
     'p95RasterMs': _p95Ms(rasters),
+    'wsStateChanges': wsStateChanges,
+    'primaryFocus': focus == null
+        ? null
+        : '${focus.runtimeType}(${focus.debugLabel ?? ""})',
     'imageCacheBytesMiB': double.parse(_mib(ic.currentSizeBytes)),
     'imageCacheEntries': ic.currentSize,
     'imageCacheLive': ic.liveImageCount,
@@ -154,12 +185,32 @@ Future<void> _printPhase(
     'cachedMemberRolesServers': ws.memberRolesByServer.length,
     'cachedCommandsServers': ws.commandsByServer.length,
     'cachedReactionsMsgs': ws.reactionsByMessage.length,
+    'stateMapSizes': <String, int>{
+      'servers': ws.servers.length,
+      'channels': ws.channels.length,
+      'dmChannels': ws.dmChannels.length,
+      'rolesByServer': ws.rolesByServer.length,
+      'channelOverridesByServer': ws.channelOverridesByServer.length,
+      'emojisById': ws.emojisById.length,
+      'stickersById': ws.stickersById.length,
+      'presenceByUser': ws.presenceByUser.length,
+      'unreadBannerByChannel': ws.unreadBannerByChannel.length,
+      'inviteCardsByCode': ws.inviteCardsByCode.length,
+      'profiles': ws.profiles.length,
+    },
+    if (cacheStats != null)
+      'diskCache': <String, dynamic>{
+        'profiles': cacheStats.profileCount,
+        'emojis': cacheStats.emojiCount,
+        'bytesOnDisk': cacheStats.bytesOnDisk,
+      },
   };
   stdout.writeln('[TELEMETRY] ${jsonEncode(data)}');
   await stdout.flush();
 }
 
 Future<void> main() async {
+  HttpOverrides.global = PikoHttpOverrides();
   final clock = Stopwatch()..start();
   final binding = WidgetsFlutterBinding.ensureInitialized();
   PikoImageCache.configureCaches();
@@ -236,10 +287,19 @@ Future<void> main() async {
       .firstOrNull
       ?.name;
 
+  // Track workspace state churn during idle windows.
+  var wsStateChanges = 0;
+  final wsSub = container.listen<WorkspaceState>(
+    workspaceControllerProvider,
+    (_, _) => wsStateChanges++,
+  );
+  final cacheStore = container.read(pikoCacheStoreProvider);
+
   // Phase 1: Initial idle baseline.
   stdout.writeln('[PHASE] initial_idle_start');
   await stdout.flush();
   timings.clear();
+  wsStateChanges = 0;
   var cpu0 = await bridge.processCpuMicros();
   var t0 = clock.elapsedMicroseconds;
   await Future<void>.delayed(const Duration(seconds: _idleBeforeSeconds));
@@ -251,9 +311,11 @@ Future<void> main() async {
     timings,
     cpuBefore: cpu0,
     timeBefore: t0,
+    wsStateChanges: wsStateChanges,
+    cacheStats: await cacheStore.getStats(),
   );
 
-  // Phase 2: Read-only full account tour.
+  // Phase 2: Read-only full account tour (optionally repeated for plateau testing).
   stdout.writeln('[PHASE] tour_start');
   await stdout.flush();
   timings.clear();
@@ -269,10 +331,19 @@ Future<void> main() async {
   var dmVisited = false;
   var settingsOpened = false;
 
-  for (var sIdx = 0; sIdx < servers.length; sIdx++) {
-    final server = servers[sIdx];
-    stdout.writeln('[TOUR] server=${sIdx + 1}/${servers.length}');
-    await stdout.flush();
+  for (var loopIdx = 0; loopIdx < _tourLoops; loopIdx++) {
+    if (_tourLoops > 1) {
+      stdout.writeln('[PHASE] tour_loop_${loopIdx + 1}');
+      await stdout.flush();
+    }
+    for (var sIdx = 0; sIdx < servers.length; sIdx++) {
+      final server = servers[sIdx];
+      stdout.writeln(
+        _tourLoops > 1
+            ? '[TOUR] loop=${loopIdx + 1}/$_tourLoops server=${sIdx + 1}/${servers.length}'
+            : '[TOUR] server=${sIdx + 1}/${servers.length}',
+      );
+      await stdout.flush();
     await controller.selectServer(server.id).timeout(
       const Duration(seconds: 5),
       onTimeout: () {},
@@ -407,10 +478,25 @@ Future<void> main() async {
       }
     }
 
-    manifestServers.add(<String, dynamic>{
-      'name': server.name,
-      'channels': visitedNames,
-    });
+    if (loopIdx == 0) {
+      manifestServers.add(<String, dynamic>{
+        'name': server.name,
+        'channels': visitedNames,
+      });
+    }
+  }
+  if (_tourLoops > 1) {
+    await _printPhase(
+      'tour_loop_${loopIdx + 1}_end',
+      clock,
+      bridge,
+      container.read(workspaceControllerProvider),
+      timings,
+      cpuBefore: cpu0,
+      timeBefore: t0,
+      cacheStats: await cacheStore.getStats(),
+    );
+  }
   }
 
   // Visit DMs briefly.
@@ -465,18 +551,34 @@ Future<void> main() async {
   stdout.writeln('[PHASE] recovery_idle_start');
   await stdout.flush();
   timings.clear();
+  wsStateChanges = 0;
   cpu0 = await bridge.processCpuMicros();
   t0 = clock.elapsedMicroseconds;
-  await Future<void>.delayed(const Duration(seconds: _idleAfterSeconds));
-  await _printPhase(
-    'recovery_idle',
-    clock,
-    bridge,
-    container.read(workspaceControllerProvider),
-    timings,
-    cpuBefore: cpu0,
-    timeBefore: t0,
-  );
+  final checkpoints = _parseCheckpoints();
+  var waitedSecs = 0;
+  for (final targetSecs in checkpoints) {
+    final delta = targetSecs - waitedSecs;
+    if (delta > 0) {
+      await Future<void>.delayed(Duration(seconds: delta));
+      waitedSecs = targetSecs;
+    }
+    stdout.writeln('[PHASE] recovery_checkpoint_${targetSecs}s');
+    await stdout.flush();
+    await _printPhase(
+      targetSecs == checkpoints.last
+          ? 'recovery_idle'
+          : 'recovery_checkpoint_${targetSecs}s',
+      clock,
+      bridge,
+      container.read(workspaceControllerProvider),
+      timings,
+      cpuBefore: cpu0,
+      timeBefore: t0,
+      wsStateChanges: wsStateChanges,
+      cacheStats: await cacheStore.getStats(),
+    );
+  }
+  wsSub.close();
 
   final manifest = <String, dynamic>{
     'initialServerName': initialServerName,

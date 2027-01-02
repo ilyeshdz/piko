@@ -53,6 +53,54 @@ def heap_summary(pid, max_lines=40):
   return lines[:max_lines]
 
 
+def vmmap_malloc_zones(pid):
+  try:
+    out = subprocess.check_output(
+        ["vmmap", "-summary", str(pid)], text=True, stderr=subprocess.DEVNULL
+    )
+  except (subprocess.SubprocessError, FileNotFoundError):
+    return []
+  lines = out.splitlines()
+  for idx, line in enumerate(lines):
+    if "MALLOC ZONE" in line or line.strip().startswith("ZONE NAME"):
+      return lines[idx:idx + 30]
+  return []
+
+
+def malloc_history_top(pid, max_lines=140):
+  try:
+    res = subprocess.run(
+        ["malloc_history", str(pid), "-allBySize"],
+        text=True,
+        capture_output=True,
+        timeout=45,
+        check=False,
+    )
+  except (subprocess.SubprocessError, FileNotFoundError):
+    return {"lines": [], "stderr": "unavailable"}
+  return {
+      "returncode": res.returncode,
+      "lines": res.stdout.splitlines()[:max_lines],
+      "stderr": res.stderr.strip()[:400],
+  }
+
+
+def footprint_summary(pid, max_lines=50):
+  try:
+    res = subprocess.run(
+        ["footprint", str(pid)],
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+  except (subprocess.SubprocessError, FileNotFoundError):
+    return []
+  if res.returncode != 0:
+    return []
+  return res.stdout.splitlines()[:max_lines]
+
+
 def parse_vmmap_metrics(lines):
   parsed = {}
   for line in lines:
@@ -128,6 +176,10 @@ def run_piko(args, helper):
   dart_telemetry = []
   error_lines = []
 
+  env = dict(os.environ)
+  if args.profile_malloc:
+    env["MallocStackLogging"] = "lite"
+
   with tempfile.TemporaryFile("w+") as err_f:
     proc = subprocess.Popen(
         [exe],
@@ -135,8 +187,11 @@ def run_piko(args, helper):
         stderr=err_f,
         text=True,
         bufsize=1,
+        env=env,
     )
     pid = proc.pid
+
+    checkpoint_vmmaps = {}
 
     def reader():
       for raw in proc.stdout:
@@ -155,6 +210,8 @@ def run_piko(args, helper):
               current_phase[0] = "tour_peak"
             elif name == "recovery_idle_start":
               current_phase[0] = "recovery_idle"
+            elif name.startswith("recovery_checkpoint_"):
+              checkpoint_vmmaps[name] = vmmap_highlights(pid)
             elif name == "recovery_idle_end":
               current_phase[0] = "done"
           print(f"  phase -> {name}", flush=True)
@@ -176,6 +233,12 @@ def run_piko(args, helper):
     vm_recovery = []
     heap_idle = []
     heap_recovery = []
+    zones_idle = []
+    zones_recovery = []
+    fp_idle = []
+    fp_recovery = []
+    malloc_idle = None
+    malloc_recovery = None
     samples = []
     start = time.monotonic()
 
@@ -224,15 +287,23 @@ def run_piko(args, helper):
           # Wait briefly into initial_idle.
           if sum(1 for s in samples if s["phase"] == "initial_idle") >= 4:
             vm_idle = vmmap_highlights(pid)
-            if args.capture_heap:
+            if args.capture_heap or args.profile_malloc:
               heap_idle = heap_summary(pid, max_lines=45)
+            if args.profile_malloc:
+              zones_idle = vmmap_malloc_zones(pid)
+              fp_idle = footprint_summary(pid)
+              malloc_idle = malloc_history_top(pid, max_lines=140)
         elif phase == "tour_peak" and not vm_peak:
           vm_peak = vmmap_highlights(pid)
         elif phase == "recovery_idle" and not vm_recovery:
           if sum(1 for s in samples if s["phase"] == "recovery_idle") >= 16:
             vm_recovery = vmmap_highlights(pid)
-            if args.capture_heap:
+            if args.capture_heap or args.profile_malloc:
               heap_recovery = heap_summary(pid, max_lines=45)
+            if args.profile_malloc:
+              zones_recovery = vmmap_malloc_zones(pid)
+              fp_recovery = footprint_summary(pid)
+              malloc_recovery = malloc_history_top(pid, max_lines=140)
 
         if elapsed > args.timeout:
           print(f"  timeout ({args.timeout}s) reached, terminating.", flush=True)
@@ -269,14 +340,35 @@ def run_piko(args, helper):
       "vmmap_recovery_raw": vm_recovery,
       "heap_idle_raw": heap_idle,
       "heap_recovery_raw": heap_recovery,
+      "malloc_zones_idle": zones_idle,
+      "malloc_zones_recovery": zones_recovery,
+      "footprint_idle": fp_idle,
+      "footprint_recovery": fp_recovery,
+      "malloc_history_idle": malloc_idle,
+      "malloc_history_recovery": malloc_recovery,
+      "checkpoint_vmmaps": checkpoint_vmmaps,
       "timeseries": samples,
   }
   with open(args.out, "w", encoding="utf-8") as fh:
     json.dump(out_data, fh, indent=2)
   print(f"Saved Piko tour report -> {args.out}")
-  if args.capture_heap and heap_recovery:
+  if (args.capture_heap or args.profile_malloc) and heap_recovery:
     print("=== heap -s (recovery_idle, top 30) ===")
     for line in heap_recovery[:30]:
+      print(" ", line)
+  if args.profile_malloc and zones_recovery:
+    print("=== MALLOC ZONE (recovery_idle, top 15) ===")
+    for line in zones_recovery[:15]:
+      print(" ", line)
+  if args.profile_malloc and fp_recovery:
+    print("=== footprint (recovery_idle) ===")
+    for line in fp_recovery[:30]:
+      print(" ", line)
+  if args.profile_malloc and malloc_recovery:
+    print(f"=== malloc_history -allBySize (recovery_idle, rc={malloc_recovery.get('returncode')}, top 80) ===")
+    if malloc_recovery.get("stderr"):
+      print("  stderr:", malloc_recovery["stderr"])
+    for line in malloc_recovery.get("lines", [])[:80]:
       print(" ", line)
   print(json.dumps({
       "overall_peak_fp_mib": peak_fp,
@@ -413,6 +505,7 @@ def main():
   p_piko.add_argument("--height", type=int, default=800)
   p_piko.add_argument("--timeout", type=int, default=240)
   p_piko.add_argument("--capture-heap", action="store_true")
+  p_piko.add_argument("--profile-malloc", action="store_true")
   p_piko.add_argument("--out", required=True)
 
   p_proc = sub.add_parser("sample-process")
