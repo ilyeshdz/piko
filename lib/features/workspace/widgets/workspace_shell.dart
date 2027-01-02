@@ -698,6 +698,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       ),
     );
     final controller = ref.read(workspaceControllerProvider.notifier);
+    ref.listen<String?>(
+      workspaceControllerProvider.select((s) => s.activeServerId),
+      (previous, next) {
+        if (previous != next) {
+          PikoImageCache.scheduleTrimKeepAlive();
+        }
+      },
+    );
     ref.listen(voiceControllerProvider.select((state) => state.message), (
       _,
       message,

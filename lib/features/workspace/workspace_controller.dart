@@ -99,12 +99,12 @@ final workspaceControllerProvider =
 
 class WorkspaceController extends Notifier<WorkspaceState> {
   static const Uuid _uuid = Uuid();
-  static const int maxCachedChannels = 12;
-  static const int maxMessagesPerInactiveChannel = 120;
+  static const int maxCachedChannels = 8;
+  static const int maxMessagesPerInactiveChannel = 80;
   static const int maxMessagesPerActiveChannel = 400;
-  static const int maxRetainedServerMemberLists = 8;
-  static const int maxRetainedProfiles = 4000;
-  static const int _profilePruneSlack = 500;
+  static const int maxRetainedServerMemberLists = 4;
+  static const int maxRetainedProfiles = 1200;
+  static const int _profilePruneSlack = 200;
 
   WorkspaceRepository? _repo;
   StreamSubscription<RealtimeEvent>? _eventSub;
@@ -3317,16 +3317,28 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _enforceServerMemberListBudget();
   }
 
-  /// Drops member lists (and nicknames) for servers outside the recent LRU
-  /// window. Their lists are re-fetched when the server is selected again.
+  /// Drops member lists, nicknames, member role maps, and command lists for
+  /// servers outside the recent LRU window. Their data is re-fetched when the
+  /// server is selected again.
   void _enforceServerMemberListBudget() {
     final keep = _recentServerMemberLists.toSet();
     _hydratedMembersServers.removeWhere((sid) => !keep.contains(sid));
     final members = state.membersByServer;
     final nicknames = state.memberNicknames;
+    final memberRoles = state.memberRolesByServer;
+    final commands = state.commandsByServer;
     final hasStaleMembers = members.keys.any((sid) => !keep.contains(sid));
     final hasStaleNicknames = nicknames.keys.any((sid) => !keep.contains(sid));
-    if (!hasStaleMembers && !hasStaleNicknames) return;
+    final hasStaleMemberRoles = memberRoles.keys.any(
+      (sid) => !keep.contains(sid),
+    );
+    final hasStaleCommands = commands.keys.any((sid) => !keep.contains(sid));
+    if (!hasStaleMembers &&
+        !hasStaleNicknames &&
+        !hasStaleMemberRoles &&
+        !hasStaleCommands) {
+      return;
+    }
     state = state.copyWith(
       membersByServer: hasStaleMembers
           ? (Map<String, List<String>>.from(members)
@@ -3336,7 +3348,16 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           ? (Map<String, Map<String, String>>.from(nicknames)
               ..removeWhere((sid, _) => !keep.contains(sid)))
           : nicknames,
+      memberRolesByServer: hasStaleMemberRoles
+          ? (Map<String, Map<String, List<String>>>.from(memberRoles)
+              ..removeWhere((sid, _) => !keep.contains(sid)))
+          : memberRoles,
+      commandsByServer: hasStaleCommands
+          ? (Map<String, List<YapinCommand>>.from(commands)
+              ..removeWhere((sid, _) => !keep.contains(sid)))
+          : commands,
     );
+    _pruneProfilesIfNeeded();
   }
 
   /// Keeps the profile cache bounded on long sessions. Profiles referenced by

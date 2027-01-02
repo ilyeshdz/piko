@@ -1107,6 +1107,12 @@ void main() {
           for (final server in servers)
             server.id: <String, String>{'u-me': 'Me'},
         },
+        memberRolesByServer: <String, Map<String, List<String>>>{
+          for (final server in servers)
+            server.id: <String, List<String>>{
+              'u-me': <String>['r-${server.id}'],
+            },
+        },
         rolesByServer: const <String, List<YapinRole>>{},
         friends: const <String, String>{},
         blockedIds: const <String>{},
@@ -1135,20 +1141,33 @@ void main() {
       state.memberNicknames.length,
       WorkspaceController.maxRetainedServerMemberLists,
     );
+    expect(
+      state.memberRolesByServer.length,
+      WorkspaceController.maxRetainedServerMemberLists,
+    );
     expect(state.membersByServer.containsKey('s-0'), isTrue);
-    expect(state.membersByServer.containsKey('s-9'), isFalse);
+    expect(state.membersByServer.containsKey('s-5'), isFalse);
 
     await container
         .read(workspaceControllerProvider.notifier)
-        .selectServer('s-9');
+        .selectServer('s-5');
     await _pumpMicrotasks();
     state = container.read(workspaceControllerProvider);
     expect(
       state.membersByServer.length,
       WorkspaceController.maxRetainedServerMemberLists,
     );
-    expect(state.membersByServer.containsKey('s-9'), isTrue);
-    expect(state.membersByServer.containsKey('s-7'), isFalse);
+    expect(
+      state.memberRolesByServer.length,
+      lessThanOrEqualTo(WorkspaceController.maxRetainedServerMemberLists),
+    );
+    expect(
+      state.commandsByServer.length,
+      lessThanOrEqualTo(WorkspaceController.maxRetainedServerMemberLists),
+    );
+    expect(state.membersByServer.containsKey('s-5'), isTrue);
+    expect(state.membersByServer.containsKey('s-3'), isFalse);
+    expect(state.memberRolesByServer.containsKey('s-3'), isFalse);
   });
 
   test('loads message history one page at a time on demand', () async {
@@ -1216,7 +1235,7 @@ void main() {
     await controller.selectChannel('c2');
     expect(
       container.read(workspaceControllerProvider).messagesByChannel['c1'],
-      hasLength(120),
+      hasLength(WorkspaceController.maxMessagesPerInactiveChannel),
     );
   });
 
@@ -1767,7 +1786,10 @@ void main() {
       var snapshot = container.read(workspaceControllerProvider);
       expect(snapshot.activeMessages, hasLength(400));
       expect(snapshot.activeMessages.first.id, 'c1-50');
-      expect(snapshot.messagesByChannel['c2'], hasLength(120));
+      expect(
+        snapshot.messagesByChannel['c2'],
+        hasLength(WorkspaceController.maxMessagesPerInactiveChannel),
+      );
       expect(snapshot.hasMoreByChannel['c2'], isTrue);
       expect(repo.markedRead, ['c1']);
       repo.readBarrier!.complete();
