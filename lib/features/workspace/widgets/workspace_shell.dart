@@ -16,6 +16,7 @@ import '../../../core/platform/window_bridge.dart';
 import '../../../core/realtime/realtime_models.dart';
 import '../../../ui/piko_ui.dart';
 import '../../auth/auth_controller.dart';
+import '../../performance/performance_controller.dart';
 import '../../performance/performance_monitor.dart';
 import '../../settings/settings_controller.dart';
 import '../../settings/settings_modal.dart';
@@ -863,11 +864,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
               children: [
                 body,
                 Consumer(
-                  builder: (context, ref, _) => ref.watch(
-                    settingsControllerProvider.select(
-                      (s) => s.performanceMonitor,
-                    ),
-                  )
+                  builder: (context, ref, _) =>
+                      !ref.watch(performanceMonitorSuppressedProvider) &&
+                          ref.watch(
+                            settingsControllerProvider.select(
+                              (s) => s.performanceMonitor,
+                            ),
+                          )
                       ? const PerformanceMonitor()
                       : const SizedBox.shrink(),
                 ),

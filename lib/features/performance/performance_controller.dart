@@ -9,6 +9,10 @@ import '../../core/platform/window_bridge.dart';
 
 final firstFrameProvider = FutureProvider<Duration?>((ref) => null);
 
+/// Allows automated read-only tours to suppress the debug overlay in memory
+/// without modifying the user's persisted preferences.
+final performanceMonitorSuppressedProvider = Provider<bool>((ref) => false);
+
 typedef PerformanceSample = ({
   int rss,
   int peak,

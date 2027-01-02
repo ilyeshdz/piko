@@ -566,9 +566,19 @@ class PikoStillImage extends ImageProvider<PikoStillImage> {
   ImageStreamCompleter loadImage(
     PikoStillImage key,
     ImageDecoderCallback decode,
-  ) => OneFrameImageStreamCompleter(_load(decode));
+  ) => _SafeOneFrameImageStreamCompleter(
+    (isDisposed, onCancelRegistered) => _load(
+      decode,
+      isDisposed: isDisposed,
+      onCancelRegistered: onCancelRegistered,
+    ),
+  );
 
-  Future<ImageInfo> _load(ImageDecoderCallback decode) async {
+  Future<ImageInfo?> _load(
+    ImageDecoderCallback decode, {
+    required bool Function() isDisposed,
+    required void Function(VoidCallback cancel) onCancelRegistered,
+  }) async {
     final provider = ResizeImage(
       source,
       width: width,
@@ -576,27 +586,49 @@ class PikoStillImage extends ImageProvider<PikoStillImage> {
       policy: ResizeImagePolicy.fit,
     );
     final key = await provider.obtainKey(ImageConfiguration.empty);
+    if (isDisposed()) return null;
     final stream = provider.loadImage(key, decode);
-    final first = Completer<ImageInfo>();
+    final first = Completer<ImageInfo?>();
     late final ImageStreamListener listener;
+    var removed = false;
+    void detachInner() {
+      if (removed) return;
+      removed = true;
+      stream.removeListener(listener);
+    }
+
     listener = ImageStreamListener(
       (info, _) {
-        stream.removeListener(listener);
-        if (!first.isCompleted) {
+        detachInner();
+        if (!first.isCompleted && !isDisposed()) {
           first.complete(info);
         } else {
           info.dispose();
+          if (!first.isCompleted) first.complete(null);
         }
       },
       onError: (Object error, StackTrace? stack) {
-        stream.removeListener(listener);
+        detachInner();
         if (!first.isCompleted) {
-          first.completeError(error, stack);
+          if (isDisposed()) {
+            first.complete(null);
+          } else {
+            first.completeError(error, stack);
+          }
         }
       },
     );
     stream.addListener(listener);
+    onCancelRegistered(() {
+      detachInner();
+      if (!first.isCompleted) first.complete(null);
+    });
     final frame = await first.future;
+    if (frame == null) return null;
+    if (isDisposed()) {
+      frame.dispose();
+      return null;
+    }
     final image = frame.image;
     if (image.width <= width && image.height <= height) return frame;
     final ratio = math.min(width / image.width, height / image.height);
@@ -611,7 +643,12 @@ class PikoStillImage extends ImageProvider<PikoStillImage> {
     );
     final picture = recorder.endRecording();
     try {
-      return ImageInfo(image: await picture.toImage(w, h), scale: frame.scale);
+      final resized = await picture.toImage(w, h);
+      if (isDisposed()) {
+        resized.dispose();
+        return null;
+      }
+      return ImageInfo(image: resized, scale: frame.scale);
     } finally {
       picture.dispose();
       frame.dispose();
@@ -627,4 +664,55 @@ class PikoStillImage extends ImageProvider<PikoStillImage> {
 
   @override
   int get hashCode => Object.hash(source, width, height);
+}
+
+/// One-frame stream completer that cancels in-flight decodes and skips
+/// [setImage] if all listeners detach before the frame finishes decoding.
+class _SafeOneFrameImageStreamCompleter extends ImageStreamCompleter {
+  _SafeOneFrameImageStreamCompleter(
+    Future<ImageInfo?> Function(
+      bool Function() isDisposed,
+      void Function(VoidCallback cancel) onCancelRegistered,
+    )
+    loader,
+  ) {
+    addOnLastListenerRemovedCallback(_onDisposed);
+    loader(
+      () => _disposed,
+      (cb) {
+        if (_disposed) {
+          cb();
+        } else {
+          _cancelInner = cb;
+        }
+      },
+    ).then<void>(
+      (ImageInfo? info) {
+        if (_disposed || info == null) {
+          info?.dispose();
+          return;
+        }
+        setImage(info);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (_disposed) return;
+        reportError(
+          context: ErrorDescription('resolving a single-frame image stream'),
+          exception: error,
+          stack: stack,
+          silent: true,
+        );
+      },
+    );
+  }
+
+  bool _disposed = false;
+  VoidCallback? _cancelInner;
+
+  void _onDisposed() {
+    _disposed = true;
+    final cancel = _cancelInner;
+    _cancelInner = null;
+    cancel?.call();
+  }
 }

@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
+import 'dart:ui' as ui show Image;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/services.dart';
 import 'package:piko/core/network/yapin_media_url.dart';
 import 'package:piko/core/platform/memory_budget.dart';
@@ -259,6 +261,32 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await provider.evict();
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PikoStillImage cancels cleanly without throwing when disposed early',
+    (tester) async {
+      final slow = _DelayedImageProvider();
+      final still = PikoStillImage(slow, width: 32, height: 32);
+      await tester.pumpWidget(_wrap(Image(image: still)));
+      await tester.pump();
+      // Unmount before the underlying decode finishes.
+      await tester.pumpWidget(const SizedBox.shrink());
+      final codec = await tester.runAsync(
+        () => instantiateImageCodec(
+          base64Decode(
+            'R0lGODlhBAACAIAAAP8AAAAA/yH5BAAKAAAALAAAAAAEAAIAAAIHBEEQBEEQBQAh+QQACgAAACwAAAAABAACAAACBwzDMAzDMAUAOw==',
+          ),
+        ),
+      );
+      final frame = await tester.runAsync(() => codec!.getNextFrame());
+      codec!.dispose();
+      slow.complete(ImageInfo(image: frame!.image));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+      expect(slow.lastCompletedImage?.debugDisposed, isTrue);
+      await still.evict();
     },
   );
 
@@ -1563,6 +1591,54 @@ void main() {
   });
 
   testWidgets(
+    'PikoNameplate pauses both GIF and WebP nameplates at rest and plays on hover',
+    (tester) async {
+      for (final ext in const <String>['gif', 'webp']) {
+        final path = 'c:users/u1/plate.$ext';
+        await tester.pumpWidget(
+          _wrap(
+            PikoCosmeticsScope(
+              config: const PikoCosmeticsConfig(autoplayDecorations: false),
+              child: PikoNameplate(
+                value: path,
+                child: const Text('Plate row'),
+              ),
+            ),
+          ),
+        );
+        final pausedImg = tester.widget<Image>(find.byType(Image));
+        final pausedResized = pausedImg.image as ResizeImage;
+        expect(pausedResized.imageProvider, isA<PikoFallbackNetworkImage>());
+        final fb = pausedResized.imageProvider as PikoFallbackNetworkImage;
+        expect(fb.fallbackSingleFrame, isTrue);
+        expect(fb.primaryUrl, endsWith('plate.$ext.still.webp'));
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(find.byType(PikoNameplate)));
+        await tester.pump();
+        final hoveredImg = tester.widget<Image>(find.byType(Image));
+        final hoveredResized = hoveredImg.image as ResizeImage;
+        if (ext == 'gif') {
+          expect(hoveredResized.imageProvider, isA<NetworkImage>());
+          expect(
+            (hoveredResized.imageProvider as NetworkImage).url,
+            endsWith('plate.gif'),
+          );
+        } else {
+          expect(hoveredResized.imageProvider, isA<PikoFallbackNetworkImage>());
+          final hoveredFb =
+              hoveredResized.imageProvider as PikoFallbackNetworkImage;
+          expect(hoveredFb.fallbackUrl, endsWith('plate.webp'));
+          expect(hoveredFb.fallbackSingleFrame, isFalse);
+        }
+        await mouse.removePointer();
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets(
     'PikoTooltip rapid enter/exit without frame does not corrupt MouseTracker',
     (tester) async {
       await tester.pumpWidget(
@@ -2117,4 +2193,26 @@ class _FailingImageProvider extends ImageProvider<_FailingImageProvider> {
   ) => OneFrameImageStreamCompleter(
     Future<ImageInfo>.error(StateError('404')),
   );
+}
+
+class _DelayedImageProvider extends ImageProvider<_DelayedImageProvider> {
+  final Completer<ImageInfo> _completer = Completer<ImageInfo>();
+  ui.Image? lastCompletedImage;
+
+  void complete(ImageInfo info) {
+    lastCompletedImage = info.image;
+    if (!_completer.isCompleted) {
+      _completer.complete(info);
+    }
+  }
+
+  @override
+  Future<_DelayedImageProvider> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<_DelayedImageProvider>(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _DelayedImageProvider key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(_completer.future);
 }

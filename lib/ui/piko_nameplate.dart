@@ -59,24 +59,6 @@ class PikoNameplate extends StatefulWidget {
 
 class _PikoNameplateState extends State<PikoNameplate> {
   bool _hovered = false;
-  bool _stillFailed = false;
-
-  @override
-  void didUpdateWidget(covariant PikoNameplate oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value) {
-      _stillFailed = false;
-    }
-  }
-
-  void _markStillFailed() {
-    if (_stillFailed || !mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_stillFailed) {
-        setState(() => _stillFailed = true);
-      }
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,17 +79,13 @@ class _PikoNameplateState extends State<PikoNameplate> {
     final builtin = _palettes.containsKey(key) ? key : null;
     final path = key.startsWith('c:') ? raw.substring(2).trim() : raw;
     final cleanPath = path.toLowerCase().split('?').first.split('#').first;
-    final isGif = cleanPath.endsWith('.gif');
     final isSvg = cleanPath.endsWith('.svg');
-    final stillUrl = builtin != null || path.isEmpty
+    final mediaUrl = builtin != null || path.isEmpty
         ? null
-        : YapinMediaUrlBuilder.resolve(
-            'avatars',
-            isGif ? '$path.still.webp' : path,
-          );
-    final animatedUrl = isGif && path.isNotEmpty
-        ? YapinMediaUrlBuilder.resolve('avatars', path)
-        : null;
+        : YapinMediaUrlBuilder.resolve('avatars', path);
+    final paused =
+        !((_hovered || cosmetics.autoplayDecorations) &&
+            !cosmetics.reduceMotion);
 
     final base =
         widget.scrimColor ??
@@ -148,50 +126,33 @@ class _PikoNameplateState extends State<PikoNameplate> {
                   fit: StackFit.expand,
                   children: <Widget>[
                     if (builtin != null) _BuiltinPlate(name: builtin),
-                    if (stillUrl != null && !_stillFailed)
+                    if (mediaUrl != null)
                       isSvg
                           ? SvgPicture.network(
-                              stillUrl,
+                              mediaUrl,
                               fit: BoxFit.cover,
                               alignment: Alignment.centerRight,
                               errorBuilder: (_, _, _) =>
                                   const SizedBox.shrink(),
                             )
-                          : Image(
-                              image: PikoImageCache.boundedNetworkProvider(
-                                stillUrl,
-                                maxWidth: 384,
-                                maxHeight: 128,
+                          : TickerMode(
+                              enabled: !paused,
+                              child: Image(
+                                key: ValueKey(mediaUrl),
+                                gaplessPlayback: true,
+                                image: PikoImageCache.decorativeProvider(
+                                  mediaUrl,
+                                  paused: paused,
+                                  maxWidth: 384,
+                                  maxHeight: 128,
+                                ),
+                                fit: BoxFit.cover,
+                                alignment: Alignment.centerRight,
+                                filterQuality: FilterQuality.low,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
                               ),
-                              fit: BoxFit.cover,
-                              alignment: Alignment.centerRight,
-                              filterQuality: FilterQuality.low,
-                              errorBuilder: (_, _, _) {
-                                if (animatedUrl != null) {
-                                  _markStillFailed();
-                                }
-                                return const SizedBox.shrink();
-                              },
                             ),
-                    if (animatedUrl != null &&
-                        ((_hovered && !cosmetics.reduceMotion) || _stillFailed))
-                      TickerMode(
-                        enabled: _hovered && !cosmetics.reduceMotion,
-                        child: Image(
-                          key: ValueKey(animatedUrl),
-                          gaplessPlayback: true,
-                          image: PikoImageCache.decorativeProvider(
-                            animatedUrl,
-                            paused: !_hovered || cosmetics.reduceMotion,
-                            maxWidth: 384,
-                            maxHeight: 128,
-                          ),
-                          fit: BoxFit.cover,
-                          alignment: Alignment.centerRight,
-                          filterQuality: FilterQuality.low,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        ),
-                      ),
                     DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(

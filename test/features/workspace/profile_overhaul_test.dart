@@ -264,16 +264,18 @@ void main() {
       });
       expect(hasScrim, isTrue);
 
-      // Community GIF loads .still.webp at rest with single-axis cacheWidth.
+      // Community GIF loads .still.webp at rest with single-frame fallback.
       final communityImage = tester.widget<Image>(find.byType(Image).first);
       expect(communityImage.image, isA<ResizeImage>());
       final communityProvider =
           (communityImage.image as ResizeImage).imageProvider;
-      expect(communityProvider, isA<NetworkImage>());
+      expect(communityProvider, isA<PikoFallbackNetworkImage>());
+      final communityFb = communityProvider as PikoFallbackNetworkImage;
       expect(
-        (communityProvider as NetworkImage).url,
+        communityFb.primaryUrl,
         'https://files.yapper.website/avatars/12345678-1234-1234-1234-123456789012/nameplate.gif.still.webp',
       );
+      expect(communityFb.fallbackSingleFrame, isTrue);
       expect(find.byType(Image), findsOneWidget);
 
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);

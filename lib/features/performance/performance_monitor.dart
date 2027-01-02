@@ -8,7 +8,51 @@ import '../../ui/piko_ui.dart';
 import '../settings/settings_controller.dart';
 import '../voice/voice_controller.dart';
 import '../workspace/workspace_controller.dart';
+import '../workspace/workspace_state.dart';
 import 'performance_controller.dart';
+
+String _formatMemory(int bytes) =>
+    bytes > 0 ? '${(bytes / 1048576).toStringAsFixed(1)} MiB' : '—';
+
+String _formatMs(num micros) => '${(micros / 1000).toStringAsFixed(2)} ms';
+
+Map<String, String> _buildMetricsMap(
+  PerformanceSample sample,
+  Duration? startup,
+  WorkspaceState workspace,
+  VoiceState voice,
+) {
+  final histories = workspace.messagesByChannel.values;
+  final messages = histories.fold<int>(0, (n, rows) => n + rows.length);
+  final count = sample.frames;
+  return <String, String>{
+    'RAM · resident': _formatMemory(sample.rss),
+    if (sample.footprint != null && sample.footprint! > 0)
+      'RAM · footprint': _formatMemory(sample.footprint!),
+    'CPU · one core = 100%': sample.cpu == null
+        ? '—'
+        : '${sample.cpu!.toStringAsFixed(1)}%',
+    'Peak RAM': _formatMemory(sample.peak),
+    if (startup != null)
+      'Dart start → first frame': '${startup.inMilliseconds} ms',
+    'Frames this interval': '$count',
+    'Build · mean': count == 0 ? '—' : _formatMs(sample.buildMicros / count),
+    'Raster · mean': count == 0 ? '—' : _formatMs(sample.rasterMicros / count),
+    'Slowest build or raster':
+        count == 0 ? '—' : _formatMs(sample.worstStageMicros),
+    'Image cache': sample.imageBytes == 0
+        ? '0 MiB'
+        : _formatMemory(sample.imageBytes),
+    'Live images': '${sample.liveImages}',
+    'Cached messages': '$messages in ${histories.length} channels',
+    'Profiles': '${workspace.profiles.length}',
+    'Realtime': workspace.connectionState.name,
+    'Voice': voice.call?.phase.name ?? 'No call',
+    if (voice.call != null)
+      'Cameras / shares':
+          '${voice.cameras.length} / ${voice.screenShares.length}',
+  };
+}
 
 class PerformanceMonitor extends ConsumerStatefulWidget {
   const PerformanceMonitor({super.key});
@@ -26,44 +70,9 @@ class _PerformanceMonitorState extends ConsumerState<PerformanceMonitor> {
     // Piko disables TickerMode while the desktop window is hidden. Removing
     // this watch disposes the sampler, including its engine timing callback.
     if (!TickerMode.valuesOf(context).enabled) return const SizedBox.shrink();
-    final sample = ref.watch(performanceProvider);
-    if (sample == null) return const SizedBox.shrink();
+    final hasSample = ref.watch(performanceProvider.select((s) => s != null));
+    if (!hasSample) return const SizedBox.shrink();
     final colors = context.pikoColors;
-    final startup = ref.watch(firstFrameProvider).asData?.value;
-    final workspace = ref.read(workspaceControllerProvider);
-    final voice = ref.read(voiceControllerProvider);
-    final histories = workspace.messagesByChannel.values;
-    final messages = histories.fold<int>(0, (n, rows) => n + rows.length);
-    String memory(int bytes) =>
-        bytes > 0 ? '${(bytes / 1048576).toStringAsFixed(1)} MiB' : '—';
-    String ms(num micros) => '${(micros / 1000).toStringAsFixed(2)} ms';
-    final count = sample.frames;
-    final metrics = <String, String>{
-      'RAM · resident': memory(sample.rss),
-      if (sample.footprint != null && sample.footprint! > 0)
-        'RAM · footprint': memory(sample.footprint!),
-      'CPU · one core = 100%': sample.cpu == null
-          ? '—'
-          : '${sample.cpu!.toStringAsFixed(1)}%',
-      'Peak RAM': memory(sample.peak),
-      if (startup != null)
-        'Dart start → first frame': '${startup.inMilliseconds} ms',
-      'Frames this interval': '$count',
-      'Build · mean': count == 0 ? '—' : ms(sample.buildMicros / count),
-      'Raster · mean': count == 0 ? '—' : ms(sample.rasterMicros / count),
-      'Slowest build or raster': count == 0 ? '—' : ms(sample.worstStageMicros),
-      'Image cache': sample.imageBytes == 0
-          ? '0 MiB'
-          : memory(sample.imageBytes),
-      'Live images': '${sample.liveImages}',
-      'Cached messages': '$messages in ${histories.length} channels',
-      'Profiles': '${workspace.profiles.length}',
-      'Realtime': workspace.connectionState.name,
-      'Voice': voice.call?.phase.name ?? 'No call',
-      if (voice.call != null)
-        'Cameras / shares':
-            '${voice.cameras.length} / ${voice.screenShares.length}',
-    };
     const mode = kReleaseMode
         ? 'Release'
         : (kProfileMode ? 'Profile' : 'Debug');
@@ -105,7 +114,15 @@ class _PerformanceMonitorState extends ConsumerState<PerformanceMonitor> {
                       LucideIcons.copy,
                       'Copy performance snapshot',
                       () async {
+                        final sample = ref.read(performanceProvider);
+                        if (sample == null) return;
                         try {
+                          final metrics = _buildMetricsMap(
+                            sample,
+                            ref.read(firstFrameProvider).asData?.value,
+                            ref.read(workspaceControllerProvider),
+                            ref.read(voiceControllerProvider),
+                          );
                           final report = [
                             'Piko · $mode',
                             for (final item in metrics.entries)
@@ -148,41 +165,9 @@ class _PerformanceMonitorState extends ConsumerState<PerformanceMonitor> {
                     ),
                   ],
                 ),
-                for (final item in metrics.entries.take(
-                  _compact ? 2 : metrics.length,
-                ))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.key,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.textSecondary,
-                            ),
-                          ),
-                        ),
-                        Flexible(
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              item.value,
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colors.textPrimary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                RepaintBoundary(
+                  child: _PerformanceMetricsRows(compact: _compact),
+                ),
                 if (!_compact)
                   Padding(
                     padding: const EdgeInsets.only(top: 9),
@@ -200,6 +185,62 @@ class _PerformanceMonitorState extends ConsumerState<PerformanceMonitor> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PerformanceMetricsRows extends ConsumerWidget {
+  const _PerformanceMetricsRows({required this.compact});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sample = ref.watch(performanceProvider);
+    if (sample == null) return const SizedBox.shrink();
+    final startup = ref.watch(firstFrameProvider).asData?.value;
+    final colors = context.pikoColors;
+    final metrics = _buildMetricsMap(
+      sample,
+      startup,
+      ref.read(workspaceControllerProvider),
+      ref.read(voiceControllerProvider),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final item in metrics.entries.take(compact ? 2 : metrics.length))
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    item.key,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      item.value,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colors.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

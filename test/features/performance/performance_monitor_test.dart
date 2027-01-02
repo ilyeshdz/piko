@@ -143,4 +143,42 @@ void main() {
       expect(find.text('RAM · footprint'), findsNothing);
     },
   );
+
+  testWidgets(
+    'performanceMonitorSuppressedProvider defaults false and hides monitor',
+    (tester) async {
+      final defaultContainer = ProviderContainer.test();
+      expect(defaultContainer.read(performanceMonitorSuppressedProvider), isFalse);
+
+      final suppressedContainer = ProviderContainer.test(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(null),
+          performanceMonitorSuppressedProvider.overrideWithValue(true),
+        ],
+      );
+      suppressedContainer
+          .read(settingsControllerProvider.notifier)
+          .setPerformanceMonitor(true);
+      await tester.pump();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: suppressedContainer,
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.light),
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) =>
+                    !ref.watch(performanceMonitorSuppressedProvider) &&
+                        ref.watch(settingsControllerProvider).performanceMonitor
+                    ? const PerformanceMonitor()
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PerformanceMonitor), findsNothing);
+    },
+  );
 }

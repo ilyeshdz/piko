@@ -20,6 +20,7 @@ import 'package:piko/core/network/piko_http_overrides.dart';
 import 'package:piko/core/platform/window_bridge.dart';
 import 'package:piko/features/auth/auth_controller.dart';
 import 'package:piko/features/performance/performance_controller.dart';
+import 'package:piko/features/settings/settings_controller.dart';
 import 'package:piko/features/settings/settings_modal.dart';
 import 'package:piko/features/workspace/widgets/message_embeds.dart';
 import 'package:piko/features/workspace/widgets/profile_popover.dart';
@@ -51,6 +52,10 @@ const int _tourLoops = int.fromEnvironment(
 const String _recoveryCheckpointsCsv = String.fromEnvironment(
   'PIKO_TOUR_CHECKPOINTS',
   defaultValue: '',
+);
+const bool _keepMonitor = bool.fromEnvironment(
+  'PIKO_TOUR_KEEP_MONITOR',
+  defaultValue: false,
 );
 
 List<int> _parseCheckpoints() {
@@ -144,6 +149,7 @@ Future<void> _printPhase(
   int? timeBefore,
   int? wsStateChanges,
   PikoCacheStats? cacheStats,
+  bool? performanceMonitorVisible,
 }) async {
   final cpuAfter = await bridge.processCpuMicros();
   final fp = await bridge.processFootprintBytes();
@@ -170,6 +176,7 @@ Future<void> _printPhase(
     'p95BuildMs': _p95Ms(builds),
     'p95RasterMs': _p95Ms(rasters),
     'wsStateChanges': wsStateChanges,
+    'performanceMonitorVisible': performanceMonitorVisible,
     'primaryFocus': focus == null
         ? null
         : '${focus.runtimeType}(${focus.debugLabel ?? ""})',
@@ -225,7 +232,11 @@ Future<void> main() async {
     );
   }
 
-  final container = ProviderContainer();
+  final container = ProviderContainer(
+    overrides: [
+      if (!_keepMonitor) performanceMonitorSuppressedProvider.overrideWithValue(true),
+    ],
+  );
   runApp(
     UncontrolledProviderScope(
       container: container,
@@ -313,6 +324,9 @@ Future<void> main() async {
     timeBefore: t0,
     wsStateChanges: wsStateChanges,
     cacheStats: await cacheStore.getStats(),
+    performanceMonitorVisible:
+        !container.read(performanceMonitorSuppressedProvider) &&
+        container.read(settingsControllerProvider).performanceMonitor,
   );
 
   // Phase 2: Read-only full account tour (optionally repeated for plateau testing).
@@ -576,6 +590,9 @@ Future<void> main() async {
       timeBefore: t0,
       wsStateChanges: wsStateChanges,
       cacheStats: await cacheStore.getStats(),
+      performanceMonitorVisible:
+          !container.read(performanceMonitorSuppressedProvider) &&
+          container.read(settingsControllerProvider).performanceMonitor,
     );
   }
   wsSub.close();
