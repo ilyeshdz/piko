@@ -172,9 +172,13 @@ class _Session implements VoiceSession {
     cameraActive = enabled;
   }
 
+  int listSourcesCalls = 0;
+
   @override
-  Future<List<VoiceScreenShareSource>> listScreenShareSources() async =>
-      availableSources;
+  Future<List<VoiceScreenShareSource>> listScreenShareSources() async {
+    listSourcesCalls++;
+    return availableSources;
+  }
 
   @override
   Future<void> setScreenShare(
@@ -1163,6 +1167,91 @@ void main() {
         expect(repo.sessions.last.actions, contains('close'));
       }
       expect(repo.sessions, hasLength(3));
+    },
+  );
+
+  testWidgets(
+    'VoiceScreenShareDialog loads once without polling, refreshes manually, and forwards main display metadata',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final repo = _Repository();
+      repo.session.availableSources = const <VoiceScreenShareSource>[
+        VoiceScreenShareSource(
+          id: 'disp-1',
+          name: 'Built-in Retina Display',
+          kind: VoiceScreenShareSourceKind.screen,
+          width: 2940,
+          height: 1846,
+          isMainDisplay: true,
+        ),
+        VoiceScreenShareSource(
+          id: 'win-1',
+          name: 'Code Editor',
+          appName: 'VS Code',
+          kind: VoiceScreenShareSourceKind.window,
+          width: 1920,
+          height: 1080,
+        ),
+      ];
+      final container = ProviderContainer(
+        overrides: [
+          workspaceRepositoryProvider.overrideWithValue(repo),
+          workspaceControllerProvider.overrideWith(_MultiPeerWorkspace.new),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await repo.dispose();
+      });
+
+      await container.read(voiceControllerProvider.notifier).join(_channel);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PikoTheme.forPreset(PikoThemePreset.oled),
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => PikoButton(
+                  label: 'Open share picker',
+                  onPressed: () =>
+                      unawaited(handleVoiceScreenShareAction(context, ref)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open share picker'));
+      await tester.pumpAndSettle();
+      expect(find.byType(VoiceScreenShareDialog), findsOneWidget);
+      expect(repo.session.listSourcesCalls, 1);
+
+      // Must NOT auto-poll every 3 seconds (old RTCDesktopMediaList leak).
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(repo.session.listSourcesCalls, 1);
+
+      // Manual refresh reloads sources on demand.
+      await tester.tap(find.bySemanticsLabel('Refresh sources'));
+      await tester.pumpAndSettle();
+      expect(repo.session.listSourcesCalls, 2);
+
+      // Selecting the main display forwards sourceKind & isMainDisplay.
+      await tester.tap(find.text('Built-in Retina Display'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go live'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VoiceScreenShareDialog), findsNothing);
+      final opts = repo.session.lastScreenShareOptions;
+      expect(opts?.sourceId, 'disp-1');
+      expect(opts?.sourceKind, VoiceScreenShareSourceKind.screen);
+      expect(opts?.isMainDisplay, isTrue);
     },
   );
 }

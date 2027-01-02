@@ -119,6 +119,28 @@ abstract final class VoiceAudioBridge {
     }
   }
 
+  /// Lists macOS screens and windows natively via ScreenCaptureKit with
+  /// strictly aspect-fit JPEG thumbnails, avoiding `flutter_webrtc`'s
+  /// `RTCDesktopMediaList` recreation and uncompressed TIFF resizing bug.
+  /// Returns `null` when unavailable (non-macOS, macOS < 14, or tests).
+  static Future<List<Map<String, Object?>>?> listDesktopSources() async {
+    if (!isMacOS) return null;
+    _ensureHandler();
+    try {
+      final result = await _channel.invokeListMethod<Object?>(
+        'listDesktopSources',
+      );
+      if (result == null) return null;
+      return [
+        for (final item in result)
+          if (item is Map)
+            {for (final entry in item.entries) '${entry.key}': entry.value},
+      ];
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   static Future<List<Map<String, Object?>>?> enrichDesktopSources(
     List<Map<String, Object?>> rawSources,
   ) async {

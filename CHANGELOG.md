@@ -25,6 +25,10 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 - Edit messages directly in their chat row, with the composer’s mention and emoji autocomplete.
 - GitHub release notes and the in-app updater use the same curated changelog. Alpha build numbers come from the versioned changelog entry.
 
+### Fixed
+
+- Fixed a multi-gigabyte memory spike when opening the macOS screen-share picker by listing screens and windows natively with bounded thumbnails, guarding WebRTC thumbnail resizing against extreme window aspect ratios, and stopping background 3-second source polling.
+
 ## [0.1.0-alpha.9] - 2026-12-31
 
 [Download Alpha 9](https://github.com/ilyeshdz/piko/releases/tag/alpha-9) · [Compare with Alpha 7](https://github.com/ilyeshdz/piko/compare/alpha-7...alpha-9)

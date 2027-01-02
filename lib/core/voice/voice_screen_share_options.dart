@@ -12,6 +12,7 @@ class VoiceScreenShareSource {
     this.appIconBytes,
     this.width,
     this.height,
+    this.isMainDisplay = false,
   });
 
   final String id;
@@ -22,6 +23,7 @@ class VoiceScreenShareSource {
   final Uint8List? appIconBytes;
   final int? width;
   final int? height;
+  final bool isMainDisplay;
 
   String? get resolutionLabel =>
       (width != null && height != null && width! > 0 && height! > 0)
@@ -123,6 +125,8 @@ class VoiceScreenSharePreferences {
 class VoiceScreenShareOptions {
   const VoiceScreenShareOptions({
     this.sourceId,
+    this.sourceKind,
+    this.isMainDisplay = false,
     this.sourceWidth,
     this.sourceHeight,
     this.mode = VoiceScreenShareMode.detail,
@@ -131,6 +135,8 @@ class VoiceScreenShareOptions {
   });
 
   final String? sourceId;
+  final VoiceScreenShareSourceKind? sourceKind;
+  final bool isMainDisplay;
   final int? sourceWidth;
   final int? sourceHeight;
   final VoiceScreenShareMode mode;

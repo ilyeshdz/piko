@@ -1247,10 +1247,65 @@ class LiveKitVoiceSession implements VoiceSession {
     }
   }
 
+  List<VoiceScreenShareSource> _parseDesktopSources(
+    List<Map<String, Object?>> items,
+  ) {
+    final screens = <VoiceScreenShareSource>[];
+    final windows = <VoiceScreenShareSource>[];
+    for (final item in items) {
+      if (item['skip'] == true) continue;
+      final id = item['id'];
+      final kindRaw = item['kind'];
+      if (id is! String || id.isEmpty) continue;
+      final kind = kindRaw == 'screen'
+          ? VoiceScreenShareSourceKind.screen
+          : VoiceScreenShareSourceKind.window;
+      final nameRaw = item['name'] as String?;
+      final trimmedName = nameRaw?.trim() ?? '';
+      final appNameRaw = item['appName'] as String?;
+      final appName = appNameRaw != null && appNameRaw.trim().isNotEmpty
+          ? appNameRaw.trim()
+          : null;
+      final thumbRaw = item['thumbnail'];
+      final iconRaw = item['appIcon'];
+      final widthRaw = item['width'];
+      final heightRaw = item['height'];
+      final source = VoiceScreenShareSource(
+        id: id,
+        name: trimmedName.isNotEmpty
+            ? trimmedName
+            : (kind == VoiceScreenShareSourceKind.screen
+                  ? 'Screen ${screens.length + 1}'
+                  : (appName ?? 'Application')),
+        kind: kind,
+        appName: appName,
+        thumbnailBytes: thumbRaw is Uint8List && thumbRaw.isNotEmpty
+            ? thumbRaw
+            : null,
+        appIconBytes: iconRaw is Uint8List && iconRaw.isNotEmpty
+            ? iconRaw
+            : null,
+        width: widthRaw is num && widthRaw > 0 ? widthRaw.toInt() : null,
+        height: heightRaw is num && heightRaw > 0 ? heightRaw.toInt() : null,
+        isMainDisplay: item['isMain'] == true,
+      );
+      if (kind == VoiceScreenShareSourceKind.screen) {
+        screens.add(source);
+      } else {
+        windows.add(source);
+      }
+    }
+    return <VoiceScreenShareSource>[...screens, ...windows];
+  }
+
   @override
   Future<List<VoiceScreenShareSource>> listScreenShareSources() async {
     await _preparePlatform();
     if (VoiceAudioBridge.isMacOS) {
+      final nativeSources = await VoiceAudioBridge.listDesktopSources();
+      if (nativeSources != null) {
+        return _parseDesktopSources(nativeSources);
+      }
       try {
         await rtc.Helper.requestCapturePermission();
       } on Object {
@@ -1290,53 +1345,7 @@ class LiveKitVoiceSession implements VoiceSession {
     final enriched = VoiceAudioBridge.isMacOS
         ? await VoiceAudioBridge.enrichDesktopSources(payload)
         : null;
-    final items = enriched ?? payload;
-
-    final screens = <VoiceScreenShareSource>[];
-    final windows = <VoiceScreenShareSource>[];
-    for (final item in items) {
-      if (item['skip'] == true) continue;
-      final id = item['id'];
-      final kindRaw = item['kind'];
-      if (id is! String || id.isEmpty) continue;
-      final kind = kindRaw == 'screen'
-          ? VoiceScreenShareSourceKind.screen
-          : VoiceScreenShareSourceKind.window;
-      final nameRaw = item['name'] as String?;
-      final trimmedName = nameRaw?.trim() ?? '';
-      final appNameRaw = item['appName'] as String?;
-      final appName = appNameRaw != null && appNameRaw.trim().isNotEmpty
-          ? appNameRaw.trim()
-          : null;
-      final thumbRaw = item['thumbnail'];
-      final iconRaw = item['appIcon'];
-      final widthRaw = item['width'];
-      final heightRaw = item['height'];
-      final source = VoiceScreenShareSource(
-        id: id,
-        name: trimmedName.isNotEmpty
-            ? trimmedName
-            : (kind == VoiceScreenShareSourceKind.screen
-                  ? 'Screen ${screens.length + 1}'
-                  : (appName ?? 'Application')),
-        kind: kind,
-        appName: appName,
-        thumbnailBytes: thumbRaw is Uint8List && thumbRaw.isNotEmpty
-            ? thumbRaw
-            : null,
-        appIconBytes: iconRaw is Uint8List && iconRaw.isNotEmpty
-            ? iconRaw
-            : null,
-        width: widthRaw is num && widthRaw > 0 ? widthRaw.toInt() : null,
-        height: heightRaw is num && heightRaw > 0 ? heightRaw.toInt() : null,
-      );
-      if (kind == VoiceScreenShareSourceKind.screen) {
-        screens.add(source);
-      } else {
-        windows.add(source);
-      }
-    }
-    return <VoiceScreenShareSource>[...screens, ...windows];
+    return _parseDesktopSources(enriched ?? payload);
   }
 
   @override
@@ -1395,8 +1404,29 @@ class LiveKitVoiceSession implements VoiceSession {
     final targetWidth = options.resolution.maxWidth ?? options.sourceWidth ?? 1920;
     final targetHeight =
         options.resolution.maxHeight ?? options.sourceHeight ?? 1080;
+    String? effectiveSourceId = options.sourceId;
+    if (VoiceAudioBridge.isMacOS) {
+      if (options.sourceKind == VoiceScreenShareSourceKind.screen &&
+          options.isMainDisplay) {
+        // Bypass RTCDesktopMediaList completely for the main display so
+        // FlutterRTCDesktopCapturer uses FlutterScreenCaptureKitCapturer directly.
+        effectiveSourceId = null;
+      } else if (effectiveSourceId != null && effectiveSourceId.isNotEmpty) {
+        // Since the picker lists sources natively on macOS 14+, prime only
+        // the selected source type once so getSourceById can locate it.
+        final type = options.sourceKind == VoiceScreenShareSourceKind.screen
+            ? rtc.SourceType.Screen
+            : rtc.SourceType.Window;
+        try {
+          await rtc.desktopCapturer.getSources(types: [type]);
+        } on Object {
+          // Proceeding lets createScreenShareTrack surface a clean error.
+        }
+        if (_closed) return;
+      }
+    }
     final captureOptions = lk.ScreenShareCaptureOptions(
-      sourceId: options.sourceId,
+      sourceId: effectiveSourceId,
       maxFrameRate: fps.toDouble(),
       captureScreenAudio: false,
       params: lk.VideoParameters(

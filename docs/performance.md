@@ -220,6 +220,20 @@ Footprint min/median/max: 0.08 / **93.86** / **98.08 MiB**; second-half recovery
 - **Visibility hide/restore (`macos_bench.py visibility`)**: visible baseline **74.41 MiB** fp / **137.05 MiB** RSS → hidden **74.44 MiB** fp / **137.11 MiB** RSS / **0.20%** CPU → restored +5 s **74.56 MiB** fp / **137.30 MiB** RSS.
 - **Resize storm**: `macos_bench.py resize` exited with AppleScript Accessibility error `-1719` (`window 1` unavailable via `System Events` on the unactivated `/tmp/piko-stage3-demo.app`). Resize baseline was measured on the minimal Flutter app (`10×` `1000×700` ↔ `1920×1050`: Skia **50.5 / 58.1 peak MiB** vs Impeller **78.9 / 104.2 peak MiB**).
 
+### Screen share picker memory explosion fix
+
+On live signed-in PID `60929`, opening the macOS screen-share picker drove memory to **10.1 GiB peak physical footprint** (**1.7 GiB** retained after closing, 65 threads, 767 ports). `vmmap`, `heap`, `leaks --outputGraph`, and `CGWindowListCopyWindowInfo` traced two independent root causes:
+
+1. **`flutter_webrtc` 1.8.0 `resizeImage:forSize:` aspect-fill blowup (`~941.3 MiB` TIFF inside a `1.0 GiB` buffer)**: `FlutterRTCDesktopCapturer.m` scales thumbnails with `max(320/w, 180/h)` (aspect-fill instead of aspect-fit), draws into a 2× Retina `[NSImage lockFocus]` bitmap, and returns uncompressed `TIFFRepresentation`. On-screen `Cra` window `wid=97` (`1904×1` px) expanded to `342,720×180` (`~941.3 MiB` at 2×), stayed pinned in `DesktopCapturerNative._sources`, and crossed two Flutter `MethodChannel`s.
+2. **3-second `Timer.periodic` source polling leak**: `VoiceScreenShareDialog` re-invoked `listScreenShareSources()` every 3 s, causing `getDesktopSources` (`forceReload: YES`) to recreate `RTCDesktopMediaList` repeatedly — leaking 2+ `webrtc::Thread`s per tick and accumulating `10 × 22.5 MiB` `RTCDesktopSource._nativeMediaSource` bitmaps plus `77 MiB` `Mach Message` buffers.
+
+Fix:
+
+- Replaced `VoiceScreenShareDialog` polling with one-shot loading on open plus manual refresh.
+- Added native macOS 14+ `listDesktopSources` using `SCShareableContent` + `SCScreenshotManager` (`scalesToFit = true`, `<= 320×180` JPEG encoded inside `autoreleasepool`, filtering tiny/system windows before capture and capping thumbnails to displays + first 24 windows).
+- Installed a one-time defensive `FlutterWebRTCPlugin` `resizeImage:forSize:` IMP guard using strict aspect-fit (`min`) and capped `convertThumbnailToJPEG` input at 32 MiB inside `autoreleasepool`.
+- Bypassed `RTCDesktopMediaList` entirely when sharing the main display on macOS (`sourceId = null` → `FlutterScreenCaptureKitCapturer` directly), and primed only the selected single source type once for secondary displays or windows.
+
 ### Key Phase 2 engineering improvements
 
 - **Skia Metal & native lifecycle (`4cb094c`, `656e1d4`)**: switched macOS to Skia Metal (`FLTEnableImpeller=false`), added `NSWindow`/`NSApplication` visibility observers (miniaturize/occlusion/hide) trimming both raster keep-alive and SVG caches (`256 / 8 MiB`, down from `1024 / 24 MiB`), disabled AppKit window snapshot bitmaps (`self.isRestorable = false`), removed the synchronous `awakeFromNib()` platform channel call that logged `kInvalidArguments`, bounded `PikoVoiceAudioBridge.appIconCache` to 64, and exposed `processFootprintBytes` to the in-app monitor.

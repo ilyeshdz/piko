@@ -45,7 +45,6 @@ class VoiceScreenShareDialog extends ConsumerStatefulWidget {
 class _VoiceScreenShareDialogState
     extends ConsumerState<VoiceScreenShareDialog> {
   final _filterController = TextEditingController();
-  Timer? _refreshTimer;
   List<VoiceScreenShareSource> _sources = const <VoiceScreenShareSource>[];
   VoiceScreenShareSourceKind _tab = VoiceScreenShareSourceKind.screen;
   String? _selectedId;
@@ -67,15 +66,10 @@ class _VoiceScreenShareDialogState
       if (mounted) setState(() {});
     });
     unawaited(_loadSources(initial: true));
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) => unawaited(_loadSources()),
-    );
   }
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
     _filterController.dispose();
     super.dispose();
   }
@@ -159,6 +153,8 @@ class _VoiceScreenShareDialogState
     Navigator.of(context).pop(
       VoiceScreenShareOptions(
         sourceId: source?.id,
+        sourceKind: source?.kind,
+        isMainDisplay: source?.isMainDisplay ?? false,
         sourceWidth: source?.width,
         sourceHeight: source?.height,
         mode: _mode,

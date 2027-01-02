@@ -5,7 +5,11 @@ import UniformTypeIdentifiers
 import WebKit
 import WebRTC
 import flutter_webrtc
+import ObjectiveC.runtime
 import os.lock
+#if canImport(ScreenCaptureKit)
+import ScreenCaptureKit
+#endif
 
 private final class PikoVoiceCaptureGain: NSObject, ExternalAudioProcessingDelegate {
   private let lock: UnsafeMutablePointer<os_unfair_lock>
@@ -282,6 +286,8 @@ private final class PikoNativeMicTester {
 /// Minimal macOS bridge for capabilities not exposed in livekit_client / flutter_webrtc:
 /// capture-stage input gain, standalone local mic monitor, and desktop thumbnail conversion.
 private final class PikoVoiceAudioBridge {
+  private static var resizeGuardInstalled = false
+
   private let captureGain = PikoVoiceCaptureGain()
   private var gainAttached = false
   private let workQueue = DispatchQueue(label: "dev.piko.voice-audio.work", qos: .userInitiated)
@@ -290,45 +296,255 @@ private final class PikoVoiceAudioBridge {
 
   init(channel: FlutterMethodChannel? = nil) {
     self.micTester = PikoNativeMicTester(channel: channel)
+    Self.installSafeWebRTCResizeGuard()
   }
 
   deinit {
     micTester.stop()
   }
 
-  private func convertThumbnailToJPEG(_ tiffData: Data, maxSize: NSSize = NSSize(width: 360, height: 202)) -> Data? {
-    guard !tiffData.isEmpty, let image = NSImage(data: tiffData) else { return nil }
-    let srcSize = image.size
-    guard srcSize.width > 0 && srcSize.height > 0 else { return nil }
-    let scale = min(1.0, min(maxSize.width / srcSize.width, maxSize.height / srcSize.height))
-    let targetW = max(1, Int(round(srcSize.width * scale)))
-    let targetH = max(1, Int(round(srcSize.height * scale)))
-    guard let rep = NSBitmapImageRep(
-      bitmapDataPlanes: nil,
-      pixelsWide: targetW,
-      pixelsHigh: targetH,
-      bitsPerSample: 8,
-      samplesPerPixel: 4,
-      hasAlpha: true,
-      isPlanar: false,
-      colorSpaceName: .deviceRGB,
-      bytesPerRow: 0,
-      bitsPerPixel: 0
-    ) else {
-      return nil
+  private static func installSafeWebRTCResizeGuard() {
+    guard !resizeGuardInstalled else { return }
+    resizeGuardInstalled = true
+    guard let pluginClass: AnyClass = NSClassFromString("FlutterWebRTCPlugin") else { return }
+    let selector = NSSelectorFromString("resizeImage:forSize:")
+    guard let method = class_getInstanceMethod(pluginClass, selector) else { return }
+    let safeResize: @convention(block) (AnyObject, NSImage?, NSSize) -> NSImage? = { _, sourceImage, targetSize in
+      guard let sourceImage = sourceImage else { return nil }
+      return autoreleasepool {
+        let src = sourceImage.size
+        let maxW = max(1.0, min(640.0, targetSize.width > 0 ? targetSize.width : 320.0))
+        let maxH = max(1.0, min(360.0, targetSize.height > 0 ? targetSize.height : 180.0))
+        guard src.width > 0 && src.height > 0 else {
+          return NSImage(size: NSSize(width: 1, height: 1))
+        }
+        // Strictly aspect-fit (min, never max) so extreme aspect ratios
+        // like 1904x1 never blow up into hundreds of thousands of pixels.
+        let scale = min(1.0, min(maxW / src.width, maxH / src.height))
+        let w = max(1, min(Int(ceil(maxW)), Int(round(src.width * scale))))
+        let h = max(1, min(Int(ceil(maxH)), Int(round(src.height * scale))))
+        guard let rep = NSBitmapImageRep(
+          bitmapDataPlanes: nil,
+          pixelsWide: w,
+          pixelsHigh: h,
+          bitsPerSample: 8,
+          samplesPerPixel: 4,
+          hasAlpha: true,
+          isPlanar: false,
+          colorSpaceName: .deviceRGB,
+          bytesPerRow: 0,
+          bitsPerPixel: 0
+        ) else {
+          return NSImage(size: NSSize(width: 1, height: 1))
+        }
+        rep.size = NSSize(width: w, height: h)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSGraphicsContext.current?.imageInterpolation = .medium
+        sourceImage.draw(
+          in: NSRect(x: 0, y: 0, width: w, height: h),
+          from: NSRect(origin: .zero, size: src),
+          operation: .copy,
+          fraction: 1.0
+        )
+        NSGraphicsContext.restoreGraphicsState()
+        let result = NSImage(size: NSSize(width: w, height: h))
+        result.addRepresentation(rep)
+        return result
+      }
     }
-    rep.size = NSSize(width: targetW, height: targetH)
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    NSGraphicsContext.current?.imageInterpolation = .high
-    image.draw(
-      in: NSRect(x: 0, y: 0, width: targetW, height: targetH),
-      from: NSRect(origin: .zero, size: srcSize),
-      operation: .copy,
-      fraction: 1.0
-    )
-    NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.78])
+    method_setImplementation(method, imp_implementationWithBlock(safeResize))
+  }
+
+  private func encodeCGImageJPEG(_ cgImage: CGImage) -> Data? {
+    return autoreleasepool {
+      let rep = NSBitmapImageRep(cgImage: cgImage)
+      return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.72])
+    }
+  }
+
+  private func listDesktopSources(completion: @escaping ([[String: Any]]?) -> Void) {
+    #if canImport(ScreenCaptureKit)
+    if #available(macOS 14.0, *) {
+      if !CGPreflightScreenCaptureAccess() {
+        CGRequestScreenCaptureAccess()
+      }
+      let mainDisplayID = CGMainDisplayID()
+      var screenInfoByID: [UInt32: (name: String, width: Int, height: Int)] = [:]
+      for screen in NSScreen.screens {
+        if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+          let displayID = CGDirectDisplayID(number.uint32Value)
+          var pixelWidth = Int(round(screen.frame.width * screen.backingScaleFactor))
+          var pixelHeight = Int(round(screen.frame.height * screen.backingScaleFactor))
+          if let mode = CGDisplayCopyDisplayMode(displayID) {
+            pixelWidth = mode.pixelWidth
+            pixelHeight = mode.pixelHeight
+          }
+          screenInfoByID[number.uint32Value] = (
+            name: screen.localizedName,
+            width: pixelWidth,
+            height: pixelHeight
+          )
+        }
+      }
+      let ignoredBundles: Set<String> = [
+        "com.apple.WindowServer",
+        "com.apple.dock",
+        "com.apple.controlcenter",
+        "com.apple.notificationcenterui",
+      ]
+
+      SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [weak self] content, error in
+        guard let self = self else {
+          completion([])
+          return
+        }
+        guard error == nil, let content = content else {
+          completion([])
+          return
+        }
+
+        let eligibleWindows = content.windows.filter { window in
+          guard window.windowLayer == 0,
+                window.isOnScreen,
+                window.frame.width >= 80,
+                window.frame.height >= 48
+          else { return false }
+          let bundleId = window.owningApplication?.bundleIdentifier ?? ""
+          if ignoredBundles.contains(bundleId) { return false }
+          let title = window.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+          let appName = window.owningApplication?.applicationName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+          return !title.isEmpty || !appName.isEmpty
+        }
+
+        var screenEntries = [[String: Any]?](repeating: nil, count: content.displays.count)
+        var windowEntries = [[String: Any]?](repeating: nil, count: eligibleWindows.count)
+        let group = DispatchGroup()
+
+        for (index, display) in content.displays.enumerated() {
+          let displayID = display.displayID
+          let info = screenInfoByID[displayID]
+          let pixelWidth = info?.width ?? Int(display.width)
+          let pixelHeight = info?.height ?? Int(display.height)
+          let displayName = (info?.name.isEmpty == false) ? info!.name : "Screen \(index + 1)"
+          var entry: [String: Any] = [
+            "id": String(displayID),
+            "kind": "screen",
+            "name": displayName,
+            "width": pixelWidth,
+            "height": pixelHeight,
+            "isMain": displayID == mainDisplayID,
+          ]
+          let filter = SCContentFilter(display: display, excludingWindows: [])
+          let cfg = SCStreamConfiguration()
+          cfg.width = 320
+          cfg.height = 180
+          cfg.scalesToFit = true
+          cfg.showsCursor = false
+          group.enter()
+          SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) { cgImage, _ in
+            self.workQueue.async {
+              if let cgImage = cgImage, let jpeg = self.encodeCGImageJPEG(cgImage) {
+                entry["thumbnail"] = FlutterStandardTypedData(bytes: jpeg)
+              }
+              screenEntries[index] = entry
+              group.leave()
+            }
+          }
+        }
+
+        for (index, window) in eligibleWindows.enumerated() {
+          let rawTitle = window.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+          let appName = window.owningApplication?.applicationName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+          let scale = self.backingScaleForRect(window.frame)
+          var entry: [String: Any] = [
+            "id": String(window.windowID),
+            "kind": "window",
+            "name": !rawTitle.isEmpty ? rawTitle : appName,
+            "width": Int(round(window.frame.width * scale)),
+            "height": Int(round(window.frame.height * scale)),
+            "isMain": false,
+          ]
+          if !appName.isEmpty {
+            entry["appName"] = appName
+          }
+          if let pid = window.owningApplication?.processID,
+             let iconData = self.appIconPNG(for: pid) {
+            entry["appIcon"] = FlutterStandardTypedData(bytes: iconData)
+          }
+          if index < 24 {
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let cfg = SCStreamConfiguration()
+            cfg.width = 320
+            cfg.height = 180
+            cfg.scalesToFit = true
+            cfg.showsCursor = false
+            group.enter()
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) { cgImage, _ in
+              self.workQueue.async {
+                if let cgImage = cgImage, let jpeg = self.encodeCGImageJPEG(cgImage) {
+                  entry["thumbnail"] = FlutterStandardTypedData(bytes: jpeg)
+                }
+                windowEntries[index] = entry
+                group.leave()
+              }
+            }
+          } else {
+            self.workQueue.async {
+              windowEntries[index] = entry
+            }
+          }
+        }
+
+        group.notify(queue: self.workQueue) {
+          let combined = screenEntries.compactMap { $0 } + windowEntries.compactMap { $0 }
+          DispatchQueue.main.async {
+            completion(combined)
+          }
+        }
+      }
+      return
+    }
+    #endif
+    completion(nil)
+  }
+
+  private func convertThumbnailToJPEG(_ tiffData: Data, maxSize: NSSize = NSSize(width: 360, height: 202)) -> Data? {
+    guard !tiffData.isEmpty, tiffData.count <= 32 * 1024 * 1024 else { return nil }
+    return autoreleasepool {
+      guard let image = NSImage(data: tiffData) else { return nil }
+      let srcSize = image.size
+      guard srcSize.width > 0 && srcSize.height > 0 else { return nil }
+      let scale = min(1.0, min(maxSize.width / srcSize.width, maxSize.height / srcSize.height))
+      let targetW = max(1, Int(round(srcSize.width * scale)))
+      let targetH = max(1, Int(round(srcSize.height * scale)))
+      guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: targetW,
+        pixelsHigh: targetH,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+      ) else {
+        return nil
+      }
+      rep.size = NSSize(width: targetW, height: targetH)
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+      NSGraphicsContext.current?.imageInterpolation = .high
+      image.draw(
+        in: NSRect(x: 0, y: 0, width: targetW, height: targetH),
+        from: NSRect(origin: .zero, size: srcSize),
+        operation: .copy,
+        fraction: 1.0
+      )
+      NSGraphicsContext.restoreGraphicsState()
+      return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.78])
+    }
   }
 
   private func appIconPNG(for pid: pid_t) -> Data? {
@@ -564,6 +780,10 @@ private final class PikoVoiceAudioBridge {
             result(FlutterError(code: "device_unavailable", message: "The voice audio device is unavailable.", details: nil))
           }
         }
+      }
+    case "listDesktopSources":
+      listDesktopSources { sources in
+        DispatchQueue.main.async { result(sources) }
       }
     case "enrichDesktopSources":
       guard let rawSources = call.arguments as? [[String: Any]] else {
