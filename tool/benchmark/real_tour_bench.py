@@ -172,6 +172,7 @@ def run_piko(args, helper):
   exe = binary_in_app(args.app)
   phase_lock = threading.Lock()
   current_phase = ["boot"]
+  current_loop = [None]
   app_events = []
   dart_telemetry = []
   error_lines = []
@@ -206,10 +207,15 @@ def run_piko(args, helper):
               current_phase[0] = "initial_idle"
             elif name == "tour_start":
               current_phase[0] = "tour_active"
+            elif name.startswith("tour_loop_"):
+              current_phase[0] = "tour_active"
+              current_loop[0] = name
             elif name == "tour_peak":
               current_phase[0] = "tour_peak"
+              current_loop[0] = None
             elif name == "recovery_idle_start":
               current_phase[0] = "recovery_idle"
+              current_loop[0] = None
             elif name.startswith("recovery_checkpoint_"):
               checkpoint_vmmaps[name] = vmmap_highlights(pid)
             elif name == "recovery_idle_end":
@@ -267,12 +273,13 @@ def run_piko(args, helper):
 
         with phase_lock:
           phase = current_phase[0]
+          loop_name = current_loop[0]
 
         ru = helper.read([pid]).get(pid)
         ps = read_ps([pid]).get(pid)
         gs = gpu_stats()
         if ru:
-          samples.append({
+          row = {
               "elapsed_s": round(elapsed, 2),
               "phase": phase,
               "fp_mib": ru[0],
@@ -281,7 +288,10 @@ def run_piko(args, helper):
               "gpu_device_pct": gs.get("Device Utilization %"),
               "gpu_renderer_pct": gs.get("Renderer Utilization %"),
               "gpu_tiler_pct": gs.get("Tiler Utilization %"),
-          })
+          }
+          if loop_name:
+            row["loop"] = loop_name
+          samples.append(row)
 
         if phase == "initial_idle" and not vm_idle:
           # Wait briefly into initial_idle.
@@ -317,6 +327,51 @@ def run_piko(args, helper):
 
   peak_fp = max((s["fp_mib"] for s in samples), default=None)
   peak_rss = max((s["rss_mib"] for s in samples), default=None)
+  loop_names = []
+  for s in samples:
+    ln = s.get("loop")
+    if ln and ln not in loop_names:
+      loop_names.append(ln)
+  loop_summaries = {}
+  for ln in loop_names:
+    rows = [s for s in samples if s.get("loop") == ln]
+    fps = [r["fp_mib"] for r in rows if r.get("fp_mib") is not None]
+    rss = [r["rss_mib"] for r in rows if r.get("rss_mib") is not None]
+    cpu = None
+    if len(rows) >= 2 and rows[0].get("cpu_s") is not None and rows[-1].get("cpu_s") is not None:
+      dt = rows[-1]["elapsed_s"] - rows[0]["elapsed_s"]
+      if dt > 0:
+        cpu = round((rows[-1]["cpu_s"] - rows[0]["cpu_s"]) * 100.0 / dt, 2)
+    loop_summaries[ln] = {
+        "samples": len(rows),
+        "duration_s": round(rows[-1]["elapsed_s"] - rows[0]["elapsed_s"], 2) if len(rows) >= 2 else 0.0,
+        "cpu_1core_pct": cpu,
+        "fp_median_mib": round(statistics.median(fps), 2) if fps else None,
+        "fp_max_mib": round(max(fps), 2) if fps else None,
+        "fp_end_mib": fps[-1] if fps else None,
+        "rss_median_mib": round(statistics.median(rss), 2) if rss else None,
+        "rss_max_mib": round(max(rss), 2) if rss else None,
+        "rss_end_mib": rss[-1] if rss else None,
+    }
+  checkpoint_summaries = {}
+  for ts, name in app_events:
+    if not name.startswith("recovery_checkpoint_"):
+      continue
+    ev_elapsed = round(ts - start, 2)
+    near = [s for s in samples if s["phase"] == "recovery_idle" and s["elapsed_s"] <= ev_elapsed + 0.5]
+    recent = [s for s in near if s["elapsed_s"] >= ev_elapsed - 10.5]
+    recent_cpu = None
+    if len(recent) >= 2 and recent[0].get("cpu_s") is not None and recent[-1].get("cpu_s") is not None:
+      dt = recent[-1]["elapsed_s"] - recent[0]["elapsed_s"]
+      if dt > 0:
+        recent_cpu = round((recent[-1]["cpu_s"] - recent[0]["cpu_s"]) * 100.0 / dt, 2)
+    checkpoint_summaries[name] = {
+        "elapsed_s": ev_elapsed,
+        "fp_mib": near[-1]["fp_mib"] if near else None,
+        "rss_mib": near[-1]["rss_mib"] if near else None,
+        "recent_10s_cpu_pct": recent_cpu,
+        "vmmap": parse_vmmap_metrics(checkpoint_vmmaps.get(name, [])),
+    }
   out_data = {
       "kind": "piko",
       "app": args.app,
@@ -330,6 +385,8 @@ def run_piko(args, helper):
           p: summarize_phase(samples, p)
           for p in ("initial_idle", "tour_active", "recovery_idle")
       },
+      "loop_summaries": loop_summaries,
+      "checkpoint_summaries": checkpoint_summaries,
       "overall_peak_fp_mib": peak_fp,
       "overall_peak_rss_mib": peak_rss,
       "vmmap_idle": parse_vmmap_metrics(vm_idle),
@@ -374,6 +431,8 @@ def run_piko(args, helper):
       "overall_peak_fp_mib": peak_fp,
       "overall_peak_rss_mib": peak_rss,
       "phases": out_data["phase_summaries"],
+      "loop_summaries": loop_summaries,
+      "checkpoint_summaries": checkpoint_summaries,
   }, indent=2))
 
 
