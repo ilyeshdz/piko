@@ -18,7 +18,8 @@ Changes are grouped by published Piko alpha build. The number in `0.1.0-alpha.9`
 ### Changed
 
 - Animated avatars, decorations, names, server icons and sidebar banners now play on hover. Turn on continuous playback in Settings → Appearance → Autoplay decorative animations.
-- Reduced memory usage, peak RAM, and idle CPU on desktop by switching macOS to the Skia Metal backend, releasing offscreen image and SVG caches when hidden or minimized, pausing text cursor animations while unfocused, and isolating workspace pane rebuilds during live activity.
+- Reduced memory usage, peak RAM, and idle CPU on desktop by switching macOS to the Skia Metal backend, capping Skia's GPU resource cache, releasing offscreen image and SVG caches when hidden or switching servers, pausing text cursor animations while unfocused, evicting stale server caches, and isolating workspace pane rebuilds during live activity.
+- Inline image, banner, forum, profile, and staged attachment previews now decode smaller display-sized bitmaps, load verified first-party CDN thumbnails with automatic fallback to originals, and evict full-resolution lightbox images when closed.
 - Piko now keeps live message histories bounded in busy conversations. Loading older messages can now extend beyond 400 rows while the channel stays open.
 - Server member lists now apply live joins, leaves, and nickname updates, and refresh after reconnects.
 - Clicking a channel mention in a message now jumps straight to that channel.

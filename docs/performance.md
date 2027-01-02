@@ -300,6 +300,50 @@ The shared host serves other views (including T3 Code's UI), so the 6-PID total 
 - `93e346c` — `test(benchmark): expand workspace microbenchmarks and add repeatable macOS benchmark suite`
 - `59f9a88` — `fix(benchmark): compile self-contained rusage helper in macos_bench.py`
 
+## Matched real-account 50-server tour (Piko vs `yapin.gg`)
+
+A strictly read-only end-to-end tour (`test/benchmark/real_tour.dart` + `tool/benchmark/real_tour_bench.py`) ran inside the real signed-in account at `1280×800` on the MacBook Air M2 (`Mac14,2`, macOS 27.0.1, 16 GiB RAM):
+
+- **Piko (`00addbf` before, `4c0c85f` after):** 50 servers, 96 channels (2 visible text channels per server), history scroll per channel, 48 member profile popovers, 3 full profile modals, inline image preview lightboxes (`4` before / `9–10` after), DMs, and Settings modal, then returned to the initial server/channel for 20 s recovery idle. (No private server, channel, or user names are recorded here.)
+- **`yapin.gg` (T3 Code embedded Electron browser, renderer PID `2230`):** 52 servers, 103 channels, 37 member profile popovers, 4 image lightboxes, DMs, Settings, then returned to the initial server/channel. Two dialogs left open by synthetic `Escape` were closed via their buttons before taking a clean 20 s 0-dialog post-tour idle sample.
+
+| Metric (`1280×800`) | Piko before (1,975 frames) | **Piko optimized** (5,933 frames, frontmost) | `yapin.gg` renderer only (PID `2230`) |
+| --- | ---: | ---: | ---: |
+| Initial idle footprint (median) | 117.11 MiB | **119.42 MiB** | 181.91 MiB |
+| Initial idle RSS (median) | 177.84 MiB | **182.74 MiB** | 292.95 MiB |
+| Initial idle CPU (1 core) | 0.96% | **1.20%** | 0.45% |
+| Tour peak footprint | 317.39 MiB | **266.72 MiB** *(-16.0%)* | 846.91 MiB *(3.17× larger)* |
+| Tour median footprint | 264.44 MiB | **203.94 MiB** *(-22.9%)* | 702.89 MiB *(3.45× larger)* |
+| Tour peak RSS | 345.14 MiB | **350.16 MiB** | 1,082.00 MiB *(3.09× larger)* |
+| Tour CPU (1 core) | 10.87% | 28.70% *(frontmost, 3× frames)* | 33.46% |
+| `vmmap` peak footprint | 391.3 MiB | **294.2 MiB** *(-97.1 MiB)* | 850.5 MiB *(2.89× larger)* |
+| Post-tour recovery footprint (median) | 264.92 MiB | **208.41 MiB** *(-21.3%, -56.5 MiB)* | 623.24 MiB *(2.99× larger)* |
+| Post-tour recovery RSS (median) | 340.89 MiB | **336.84 MiB** | 597.62 MiB *(1.77× larger)* |
+| Post-tour idle CPU (1 core) | 0.21% | **1.17%** | 21.00% *(18× higher)* |
+| `cachedMemberRolesServers` @ peak | 45 *(leaked)* | **2** *(-95.6%)* | — |
+| `cachedCommandsServers` @ peak | 50 *(leaked)* | **4** *(-92.0%)* | — |
+| `cachedChannels` @ peak | 12 | **8** | — |
+| `vmmap` `owned unmapped (graphics)` | 82.4 MiB | **24.2 MiB** *(-70.6%)* | — |
+| `vmmap` `Untagged` (Dart/runtime) | 53.2 MiB | **36.7 MiB** *(-31.0%)* | — |
+
+### Shared browser helper context (reported separately)
+
+The `yapin.gg` preview ran inside T3 Code's embedded Electron host (`dpr=1`, CSS viewport `2019×1262` scaled into a `1280×800` frame). These shared processes serve non-Yapin views too and are **not** added to `yapin.gg`'s renderer total:
+
+- GPU Helper (`1088`): median **267.69 MiB** footprint, peak **1,087.6 MiB**, median 244.08 MiB RSS, 21.15% CPU.
+- Network Service (`1089`): median **17.47 MiB** footprint, peak 19.49 MiB, 1.24% CPU.
+
+### Key findings & fixes (`d5c88ce`, `4c0c85f`, `00addbf`, `5df0f8a`)
+
+- **Skia Metal GPU resource cache cap**: `SystemChannels.skia` (`Skia.setResourceCacheMaxBytes`) now limits Skia's pool to **16 MiB** active and **4 MiB** background/hidden, with a trim pulse when clearing keep-alive caches on server switches and dialog closes. That cut post-tour `owned unmapped (graphics)` from **82.4 MiB → 24.2 MiB** (-58.2 MiB).
+- **Verified first-party CDN responsive thumbnails**: inspecting `yapin.gg`'s production bundle confirmed `files.yapper.website` serves pre-resized `<path>.w<width>.webp` variants (`avatars`/`icons`: `48,96,192`; `emojis`: `48,96`; `stickers`: `96,160,320`; `banners`: `480,960`; `attachments`: `400,800`) and `.still.webp` stills for `avatars`, `icons`, and `banners` GIF/WebP uploads (sampled live at HTTP `200 image/webp`). `PikoFallbackNetworkImage` loads the matching variant first, falls back to the original on error, and memoizes failed variants in a bounded 512-entry set.
+- **Lean inline image previews & lightbox eviction**: `PikoImagePreview` now decodes via `PikoImageCache.previewProvider` (`<= 320×256` ≈ 320 KiB for single chat previews and `<= 256×192` ≈ 192 KiB for gallery tiles, vs `768×768` ≈ 2.25 MiB before — **7.2×–12× less decoded bitmap RAM**), and lightboxes evict their full-resolution provider immediately on close. Tightened forum (`320×256`), invite banner (`384×128`), sidebar banner (`384×192`), lobby banner (`640×320`), server profile banner (`512×256`), profile banner (`384×192` popover / `512×256` modal with `decorativeProvider`), and staged local `Image.file` preview (`256×192`) bounds. `PikoMediaImage` now defaults omitted `cacheHeight` to `maxW` (capped at `512`) instead of `maxW * 2`.
+- **Multi-server workspace eviction**: tightened `maxCachedChannels` (`12 → 8`), `maxMessagesPerInactiveChannel` (`120 → 80`), `maxRetainedServerMemberLists` (`8 → 4`), and `maxRetainedProfiles` (`4000 → 1200`), and extended `_enforceServerMemberListBudget()` to evict stale servers from `memberRolesByServer` and `commandsByServer`.
+- **Native `heap -s` diagnosis of remaining `Malloc Small` (`114.2 MiB` dirty)**: a follow-up tour run (`--capture-heap`, 215.7 MiB recovery footprint) confirmed `All zones` grew from `37.6 MiB` (`135,589` nodes) at `initial_idle` to `62.7 MiB` (`192,863` nodes) at `recovery_idle` (+25.1 MiB live malloc objects: `+15.4 MiB` `non-object` Skia/CoreText/runtime structs, `+4.5 MiB` Apple Metal `AGX::G14` compiled shader pipelines, `+1.8 MiB` `CFData`/`__DataStorage`), with no single >20 MiB class leak; the remaining delta reflects macOS `libsystem_malloc` small magazine retention/fragmentation and empty pages (`16.0 MiB` `Malloc Small (empty)`, `14.4 MiB` `Malloc Large (empty)`).
+- **Caveat on occluded run**: an earlier unactivated optimized run hit 41/50 servers with `97.14 MiB` idle / `120.16 MiB` peak (`1.27%` CPU, `imageCacheEntries: 0`) because macOS occlusion triggered `trimBackgroundCaches()`; it was discarded from the headline table and replaced by the frontmost 50-server runs above. Also note `yapin.gg` rendered at `dpr=1` in the preview frame (`2019×1262` CSS viewport scaled into `1280×800`).
+
+---
+
 ## Reproduction commands
 
 ```bash
